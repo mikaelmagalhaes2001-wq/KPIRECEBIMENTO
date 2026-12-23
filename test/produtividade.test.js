@@ -18,6 +18,11 @@ test('bipes: repassa por POST com a tela e a origem do JMS, e devolve só os cam
   assert.match((await posta(consulta, 'outro')).j.msg, /token/, 'a recusa do JMS chega à tela');
 });
 
+test('token também pode vir como Authorization: Bearer, para conferir os números por fora da página', async () => {
+  const pede = async (h) => (await fetch(base + BIPES, { method: 'POST', headers: { 'Content-Type': 'application/json', ...h }, body: JSON.stringify(consulta) })).json();
+  assert.equal((await pede({ Authorization: 'Bearer ' + TOKEN })).code, 1); assert.equal(falso.pedidos.at(-1).cab.authorization, undefined, 'ao JMS vai só o authToken'); assert.notEqual((await pede({ Authorization: 'Basic ' + TOKEN })).code, 1);
+});
+
 test('bipes: sem token, por GET, com corpo inválido ou grande demais não chega ao JMS', async () => {
   const antes = falso.pedidos.length;
   assert.equal((await posta(consulta)).status, 401); assert.equal((await fetch(base + BIPES, { headers: { authToken: TOKEN } })).status, 405);

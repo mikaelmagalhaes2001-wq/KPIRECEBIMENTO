@@ -118,7 +118,7 @@ function criarServidor(op = {}) {
       const u = new URL(req.url, 'http://x'), consulta = u.pathname.startsWith('/api/jms/') ? CONSULTAS.get(u.pathname.slice('/api/jms/'.length)) : null;
       const post = !!(consulta && consulta.corpo);
       if (post ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') throw new Falha(405, 'só consulta');
-      const token = String(req.headers.authtoken || '').trim(), agente = req.headers['user-agent'];
+      const token = String(req.headers.authtoken || '').trim() || (/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '') || [])[1] || '', agente = req.headers['user-agent'];
       if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado }));
       if (u.pathname === '/api/planilha') {
         await exigirToken(token, agente);
