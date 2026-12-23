@@ -1,0 +1,12 @@
+{
+  "name": "kpi-recebimento",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KPI Recebimento · CGE: página web dos tempos de saída, chegada, pátio e descarga",
+  "scripts": {
+    "start": "node server.js",
+    "simulado": "node test/simulado.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": { "node": ">=20.12" }
+}

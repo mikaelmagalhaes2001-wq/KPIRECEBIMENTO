@@ -1,0 +1,20 @@
+# Publicação no Render (render.com): New > Blueprint > escolha este repositório.
+# O Render pede os três valores do Feishu na criação; eles não ficam no GitHub.
+services:
+  - type: web
+    name: kpi-recebimento
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /saude
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: FEISHU_APP_ID
+        sync: false
+      - key: FEISHU_APP_SECRET
+        sync: false
+      - key: FEISHU_PLANILHA
+        sync: false

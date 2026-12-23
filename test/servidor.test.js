@@ -1,0 +1,55 @@
+'use strict';
+const { test, before, after } = require('node:test'), assert = require('node:assert/strict');
+const { criarServidor } = require('../servidor/app.js'), { subir, TOKEN, SEGREDO } = require('./falso.js');
+
+let falso, base; const abertos = [];
+async function abrir(op) { const s = criarServidor(op); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); abertos.push(s); return 'http://127.0.0.1:' + s.address().port; }
+const cfg = (x) => Object.assign({ jms: falso.url, feishu: falso.url, appId: 'app', secret: SEGREDO, planilha: 'https://x/sheets/abc?sheet=1' }, x);
+const pega = async (url, token) => { const r = await fetch(url, { headers: token ? { authToken: token } : {} }); return { status: r.status, h: r.headers, j: await r.json() }; };
+const PAGE = '/api/jms/tmsShipment/page?current=1&size=1000&startDateTime=2000-01-01 00:00:00&endDateTime=2100-01-01 00:00:00';
+
+before(async () => { falso = await subir(60); base = await abrir(cfg()); });
+after(() => { falso.fechar(); abertos.forEach((s) => { s.closeAllConnections(); s.close(); }); });
+
+test('entrega a página, com proteção de conteúdo e sem reenviar o que não mudou', async () => {
+  const r = await fetch(base + '/'), t = await r.text();
+  assert.equal(r.status, 200); assert.match(t, /KPI Recebimento/); assert.match(r.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal((await fetch(base + '/', { headers: { 'if-none-match': r.headers.get('etag') } })).status, 304);
+});
+
+test('não entrega nada fora de public/', async () => {
+  for (const c of ['/server.js', '/servidor/app.js', '/.env', '/..%2fserver.js', '/%2e%2e/server.js', '/lib/../../package.json']) assert.equal((await fetch(base + c)).status, 404, c);
+});
+
+test('repassa ao JMS só as duas consultas da tela, com o token de quem pediu e a origem do JMS', async () => {
+  const r = await pega(base + PAGE, TOKEN); assert.equal(r.j.code, 1); assert.equal(r.j.data.records.length, 60);
+  const p = falso.pedidos.at(-1); assert.equal(p.cab.authtoken, TOKEN); assert.equal(p.cab.origin, 'https://jmsbr.jtjms-br.com'); assert.equal(p.cab.routename, 'monitoringSearch');
+  const antes = falso.pedidos.length;
+  assert.equal((await pega(base + '/api/jms/tmsShipment/delete?id=1', TOKEN)).status, 404);
+  assert.equal((await fetch(base + PAGE, { method: 'POST', headers: { authToken: TOKEN } })).status, 405);
+  assert.equal((await pega(base + PAGE)).status, 401);
+  assert.equal(falso.pedidos.length, antes, 'nada disso pode chegar ao JMS');
+});
+
+test('planilha: só com token que o JMS aceita, e só com as quatro colunas usadas', async () => {
+  assert.equal((await pega(base + '/api/planilha')).status, 401);
+  const ruim = await pega(base + '/api/planilha', 'outro'); assert.equal(ruim.status, 401); assert.equal(ruim.j.linhas, undefined);
+  const r = await pega(base + '/api/planilha', TOKEN); assert.equal(r.status, 200); assert.equal(r.j.linhas.length, 60);
+  assert.deepEqual(Object.keys(r.j.linhas[0]).sort(), ['C', 'N', 'O', 'T']); assert.equal(r.j.linhas[0].C, 'TESTE00001');
+  assert.doesNotMatch(JSON.stringify(r.j), /comentário interno|segredo/);
+});
+
+test('planilha: uma leitura do Feishu serve a vários pedidos seguidos', async () => {
+  const b = await abrir(cfg()), leituras = () => falso.pedidos.filter((p) => p.caminho.includes('/values/')).length, antes = leituras();
+  await Promise.all([1, 2, 3].map(() => pega(b + '/api/planilha', TOKEN))); await pega(b + '/api/planilha', TOKEN);
+  assert.equal(leituras(), antes + 1);
+});
+
+test('planilha: segredo errado vira aviso; sem configuração a página segue só com o JMS', async () => {
+  const e = await pega(await abrir(cfg({ secret: 'errado' })) + '/api/planilha', TOKEN); assert.equal(e.status, 502); assert.match(e.j.erro, /Secret errado/); assert.doesNotMatch(e.j.erro, /errado-|segredo-de-teste/);
+  const s = await pega(await abrir(cfg({ secret: '' })) + '/api/planilha', TOKEN); assert.deepEqual(s.j, { configurada: false, linhas: [] });
+});
+
+test('JMS fora do ar vira mensagem clara', async () => {
+  const r = await pega(await abrir(cfg({ jms: 'http://127.0.0.1:1' })) + PAGE, TOKEN); assert.equal(r.status, 502); assert.match(r.j.erro, /não alcançou o JMS/);
+});

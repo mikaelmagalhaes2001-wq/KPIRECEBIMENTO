@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KPI Recebimento · CGE</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon32.png"><link rel="apple-touch-icon" href="icons/icon128.png">
+<link rel="stylesheet" href="painel.css"><style>
+/* Paleta J&T Express. Sobrepõe a do painel.css */
+.ar,.fs,.dica{--primary:#E60012;--primary-hover:#B8000E;--primary-light:#FDE8EA;--sidebar:#212529;--success:#16A34A;--warning:#F59E0B;--danger:#DC2626;--info:#2563EB;
+  --bg:#F4F5F7;--paper:#FFFFFF;--rule:#DEE2E6;--rule-2:#DEE2E6;--head:#F4F5F7;--hover:#F4F5F7;--ink:#212529;--ink-2:#212529;--ink-3:#6B7280;--ink-4:#6B7280;--red:#E60012;--red-2:#B8000E;--ok:#16A34A;--bad:#DC2626;--rail:#212529;color:var(--ink)}
+#painel.content.ar button.ghost{border-color:var(--rule)}.ar .hint{color:var(--ink)}
+#painel.content.ar{container-type:inline-size;display:flex;flex-direction:column;gap:14px;padding:14px 18px 28px;background:var(--bg);overflow-y:auto}
+#painel.ar>*{flex:none}
+.hero{position:relative;overflow:hidden;border-radius:16px;padding:14px 20px 18px;color:#fff;background:var(--sidebar);display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+.hero h1{margin:0;font-size:24px}.hero .cam{width:118px;height:50px}
+.hero .res{color:#DEE2E6;font-size:13px}.hero .res b{color:#fff;font-size:15px}
+.hero-r{margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.live{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;border:1px solid var(--success);font-weight:700;font-size:12px;letter-spacing:.4px;color:#fff}
+.live i{width:10px;height:10px;border-radius:50%;background:var(--success)}
+.live.ler{border-color:var(--warning)}.live.ler i{background:var(--warning);animation:pisca .9s infinite}
+.live.par{border-color:var(--danger)}.live.par i{background:var(--danger)}
+@keyframes pisca{50%{opacity:.35}}
+.hero button{border:1px solid #6B7280;background:transparent;color:#fff;height:32px;padding:0 13px;border-radius:9px;cursor:pointer;font-weight:600}
+.hero button:hover:not(:disabled){background:#fff;border-color:#fff;color:var(--ink)}.hero button.primary{background:var(--primary);border-color:var(--primary)}.hero button.primary:hover:not(:disabled){background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+.hero #token{display:inline-flex;align-items:center;gap:9px;height:44px;padding:0 20px;border:0;border-radius:11px;background:#fff;color:var(--ink);font-size:16px;font-weight:800}
+.hero #token svg{width:20px;height:20px;color:var(--primary)}.hero #token:hover{background:#FFE8EA}.hero #token.falta{animation:chama 1.4s infinite}
+@keyframes chama{0%{box-shadow:0 0 0 0 rgba(255,255,255,.75)}100%{box-shadow:0 0 0 14px rgba(255,255,255,0)}}
+@media (prefers-reduced-motion:reduce){.hero #token.falta{animation:none;box-shadow:0 0 0 4px var(--warning)}}
+.prog{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.12)}
+.prog i{display:block;height:100%;width:0;background:var(--primary);transition:width .35s}.prog.off i{opacity:0}
+.fresh{width:100%;color:#DEE2E6;font-size:12px;display:flex;gap:14px;flex-wrap:wrap}.fresh b{color:#fff}.fresh .erro:not(:empty){padding:1px 8px;border-radius:6px;background:var(--danger);color:#fff;font-weight:600}
+.filtros{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.filtros input,.filtros select{padding:6px 10px;width:auto!important;border-radius:9px}.filtros #busca{width:290px!important}.filtros .ate{color:var(--ink-3)}
+.filtros input,.filtros select{border-color:var(--rule)}.seg{display:inline-flex;background:#fff;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;height:32px;padding:0 13px;font-weight:600;color:var(--ink-2)}.seg button+button{border-left:1px solid var(--rule)}
+.seg button:hover{background:var(--hover)}.seg button.on{background:var(--primary);color:#fff}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.cd{background:#fff;border:1px solid var(--rule);border-radius:16px;padding:16px 18px 12px;display:grid;grid-row:span 7;grid-template-rows:subgrid;row-gap:12px;min-width:0}.cd.sg{grid-row:span 6}.cd .fx{align-content:flex-start}   /* os quatro cartões dividem as mesmas linhas: números e blocos ficam alinhados */
+.cd h2{margin:0;font-size:15px;font-weight:700}.cd h2 small{display:block;font-size:12px;font-weight:400;color:var(--ink-3);margin-top:1px}
+.cd .gr{display:flex;align-items:baseline;gap:10px}.cd .gr b{white-space:nowrap;font-size:38px;line-height:1;font-weight:700;letter-spacing:-.5px}.cd .gr span{font-size:13px;color:var(--ink-2)}
+.cd .fx{display:flex;flex-wrap:wrap;gap:6px}
+.fb{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;border:1px solid var(--rule);background:#fff;font-size:12px;font-weight:600;color:var(--ink-2)}
+.fb:hover{background:var(--hover)}.fb.on{border-color:var(--primary);background:var(--primary-light)}
+.fb b{color:var(--ink);font-variant-numeric:tabular-nums}
+.ic{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;color:#fff;font-size:10px;font-weight:800;line-height:1;flex:none}
+.ic.ok{background:var(--success)}.ic.fora{background:var(--danger)}.ic.inv{background:var(--warning);color:var(--ink)}.ic.sem{background:var(--ink-3)}
+.st{display:grid;grid-template-columns:1fr 1fr;grid-row:span 2;grid-template-rows:subgrid;gap:10px}
+.kv{--c:var(--info);display:flex;flex-direction:column;gap:6px;min-width:0;padding:10px 12px 11px;border:1px solid var(--rule);border-top:3px solid var(--c);border-radius:10px;background:var(--bg)}.kv.at{--c:var(--warning)}.kv.ad{--c:var(--success)}.kv.mx{--c:var(--primary)}.kv.me,.kv.mx{grid-column:1/-1}
+.kv small{color:var(--ink);font-size:12.5px;font-weight:650;line-height:1.3}.kv em{margin-top:-4px;color:var(--ink-2);font-size:11.5px;font-style:normal;line-height:1.35}.kv span{margin-top:auto;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}.kv b{font-size:22px;line-height:1.1;font-weight:700;white-space:nowrap}.kv.nd b{color:var(--ink-3)}
+.gf{margin-top:auto;display:flex;flex-direction:column;gap:4px}.gf>small{color:var(--ink-3);font-size:11.5px}
+.bs{display:flex;align-items:flex-end;gap:2px;height:78px;border-bottom:1px solid var(--rule)}
+.bs .b{flex:1;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;border-radius:3px 3px 0 0;min-width:0;cursor:default}.bs .b:hover,.bs .b:focus-visible{background:var(--bg)}
+.bs .b em{font-style:normal;font-size:11px;line-height:16px;color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.bs .b i{display:block;width:100%;max-width:26px;background:var(--info);border-radius:4px 4px 0 0}
+.ex{display:flex;gap:2px}.ex span{flex:1;min-width:0;text-align:center;font-size:10.5px;color:var(--ink-3);white-space:nowrap;overflow:visible;font-variant-numeric:tabular-nums}
+.tbl{background:var(--paper);border:1px solid var(--rule);border-radius:16px;overflow:hidden}
+.th{display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap}.th b{font-size:15px}.th span{color:var(--ink-3)}.th button{height:28px;margin-left:auto}
+.rol{overflow:auto;max-height:max(320px,calc(100vh - 140px))}
+.tbl table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
+.tbl th{position:sticky;top:0;z-index:2;background:var(--head);text-align:left;font-weight:600;color:var(--ink-2);padding:8px;border-block:1px solid var(--rule);white-space:nowrap;cursor:pointer;user-select:none}
+.tbl th:hover{color:var(--ink)}.tbl th.i{background:var(--rule)}
+.tbl td{padding:8px;border-bottom:1px solid var(--rule-2);vertical-align:top;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tbl td.i{background:rgba(244,245,247,.6)}.tbl td small{display:block;color:var(--ink-3);font-size:11px}.tbl td.q{color:var(--ink-4)}
+.tbl tbody tr:hover td{background:var(--hover)}
+.tg{display:inline-flex;align-items:center;gap:6px;font-weight:650;color:var(--ink)}.tg.sem,.tg.inv{font-weight:500;color:var(--ink-3)}.tg.inv{max-width:124px;white-space:normal;align-items:flex-start;line-height:1.3}
+.vazio{text-align:center!important;color:var(--ink-3);padding:36px 12px!important}
+#mais{display:block;margin:12px auto}#mais[hidden],#limpar[hidden]{display:none}
+.mid{display:block;height:auto;padding:0;border:0;border-radius:3px;background:none;font-size:11.5px;font-weight:500;color:var(--info);font-variant-numeric:tabular-nums}.mid:hover:not(:disabled){text-decoration:underline}
+.fsh{display:inline-block;flex:none;padding:0 6px;border-radius:5px;background:var(--info);color:#fff;font-size:10.5px;font-weight:700;line-height:17px}
+.fonte{display:flex;align-items:flex-start;gap:8px;height:auto;width:100%;padding:7px 9px;border:1px solid var(--rule);border-left:3px solid var(--info);border-radius:9px;background:var(--bg);color:var(--ink-2);font-size:12px;font-weight:400;line-height:17px;text-align:left;white-space:normal}.fonte.jms{border-left-color:var(--ink-3)}.fonte.jms .fsh{background:var(--sidebar)}.fonte b{color:var(--ink)}.fonte:hover:not(:disabled){background:var(--rule)}.fonte.on{border-color:var(--primary);background:var(--primary-light)}
+.th .leg{display:inline-flex;align-items:center;gap:6px;font-size:12px}.th .leg[hidden]{display:none}.th .leg .fsh{color:#fff}
+.fs{border:0;border-radius:14px;padding:20px 22px;width:min(480px,92vw);color:var(--ink);box-shadow:0 18px 60px rgba(0,0,0,.35)}.fs::backdrop{background:rgba(33,37,41,.5)}
+.fs h3{margin:0 0 6px;font-size:17px}.fs p{margin:0 0 6px;color:var(--ink-2)}.fs small{display:block;margin-top:4px;color:var(--ink-3);font-size:11.5px}
+.fs .aviso{margin:12px 0 0;min-height:20px;font-weight:600}.fs .aviso.ruim{color:var(--bad)}.fs .aviso.bom::before{content:"✓ ";color:var(--success)}
+.fs code{padding:1px 5px;border-radius:5px;background:var(--bg);font-size:12px;user-select:all}.fs .f{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.dica{position:fixed;z-index:50;pointer-events:none;background:var(--sidebar);color:#fff;border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.25);max-width:260px}.dica[hidden]{display:none}
+@container (max-width:1160px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:680px){.cards{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.app{grid-template-columns:minmax(0,1fr)}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="main">
+    <div class="content ar" id="painel">
+      <section class="hero">
+        <img class="cam" src="icons/caminhao-jt.png" alt=""><h1>KPI Recebimento</h1><span class="res" id="resumo"></span>
+        <div class="hero-r">
+          <span id="vivo" class="live ler"><i></i><b id="liveTxt">LENDO O JMS…</b></span>
+          <button id="token" type="button" title="Token de acesso ao JMS"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3M16 7l3.5 3.5M13 10l2.5 2.5"/></svg>Inserir token JMS</button>
+          <button id="excel" type="button">Excel</button>
+          <button id="atualizar" class="primary" type="button">Atualizar</button>
+        </div>
+        <div class="fresh"><span id="frescor"></span><span id="erro" class="erro"></span></div>
+        <div class="prog off" id="progBox"><i id="prog"></i></div>
+      </section>
+      <div class="filtros">
+        <div class="seg" id="periodos"><button type="button" data-p="hoje">Hoje</button><button type="button" data-p="ontem">Ontem</button><button type="button" data-p="7">7 dias</button><button type="button" data-p="30">30 dias</button></div>
+        <input type="date" id="de" aria-label="Chegada ao CGE de"><span class="ate">até</span><input type="date" id="ate" aria-label="Chegada ao CGE até">
+        <select id="origem" aria-label="Origem"><option value="">Todas as origens</option></select>
+        <input id="busca" type="search" placeholder="Viagem, linha, placa ou transportadora">
+      </div>
+      <section class="cards" id="cards"></section>
+      <section class="tbl">
+        <div class="th"><b id="tTit">Viagens</b><span id="tSub"></span><span class="leg" id="legFs" hidden><span class="fsh">Feishu</span>horário não achado no JMS; veio da planilha do Feishu</span><button type="button" id="limpar" class="ghost" hidden>Mostrar todas</button></div>
+        <div class="rol" id="rol" tabindex="0" role="region" aria-label="Viagens"><table><thead><tr id="cab"></tr></thead><tbody id="corpo"></tbody></table></div>
+        <button type="button" id="mais" class="ghost" hidden></button>
+      </section>
+      <p class="hint">Horários do interno da viagem no JMS. O dia é o da chegada ao CGE (sem chegada registrada, o do deslacre). <b>Sem registro</b>: falta um dos dois horários; a viagem fica fora do percentual e da média. <b>Horários invertidos</b> (como “fim antes do deslacre”): o segundo horário está registrado antes do primeiro; a viagem também fica fora do percentual e da média. A chegada planejada é a da parada do CGE no JMS; chegar no minuto planejado ou antes conta como “até o horário”. Só entram viagens que já chegaram. O fim da descarga é a “Hora de término do descarregamento da operação” do JMS; quando ela, o deslacre ou a chegada não são achados no JMS, valem o TÉRMINO DESCARGA, o DESLACRE e o CHECK-IN da planilha CGE Controle de Pátio do Feishu, com a marca “Feishu”; se o horário da planilha se cruzar com os outros (fim antes do deslacre, chegada antes da saída da origem), ele não é usado e o campo fica vazio. Quando o check-in da planilha é igual ao deslacre, ele vale como chegada, mas não conta na espera no pátio. Entram as viagens que terminam no CGE e as que param aqui e seguem; nestas valem os horários da parada do CGE. Só viagens principais: as secundárias não trazem esses horários.</p>
+    </div>
+  </div>
+</div>
+<dialog id="dlgTk" class="fs"><form id="tkForm">
+  <h3>Token do JMS</h3>
+  <p>1. Abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter: o token vai para a área de transferência.<br>3. Cole aqui embaixo.</p>
+  <label for="tkValor">Token</label><input id="tkValor" type="password" autocomplete="off" spellcheck="false">
+  <small>Fica guardado só neste navegador e vale enquanto a sessão do JMS valer. O servidor desta página usa o token para consultar o JMS e não o guarda. Quem tem o token entra com o seu acesso: não mande para ninguém nem salve em computador de outra pessoa.</small>
+  <p id="tkInfo" class="aviso" role="status"></p>
+  <div class="f"><button type="button" class="ghost" id="tkApagar" hidden>Apagar token</button><button type="button" class="ghost" id="tkFechar">Fechar</button><button type="submit" class="primary" id="tkOk">Testar e salvar</button></div>
+</form></dialog>
+<div id="dica" class="dica" hidden></div>
+<script src="ignorar.js"></script>
+<script src="lib/exceljs.min.js"></script><script src="analiserecebcore.js"></script><script src="analisereceb.js"></script>
+</body></html>
