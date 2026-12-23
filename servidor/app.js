@@ -100,7 +100,7 @@ function criarServidor(op = {}) {
   function enxugar({ json, texto }, campos) {
     if (!campos || json.code !== 1 || !json.data || !Array.isArray(json.data.records)) return texto;
     const { total, pages, records } = json.data;
-    return JSON.stringify({ code: 1, data: { total, pages, records: records.map((x) => Object.fromEntries(campos.map((c) => [c, x[c]]))) } });
+    return JSON.stringify({ code: 1, data: { total, pages, records: records.map((x) => Object.fromEntries((x.shipmentNo ? campos.concat(Object.keys(x).filter((c) => /(Time|State|Status)$/.test(c))) : campos).map((c) => [c, x[c]]))) } });
   }
 
   function responder(req, res, status, texto) {
