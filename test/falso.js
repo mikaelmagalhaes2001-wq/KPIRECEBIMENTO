@@ -19,41 +19,12 @@ function viagens(n) {
   return l;
 }
 
-/** chave de NF-e (modelo 55) deste mês, com dígito verificador certo */
-function chave(n) {
-  const h = A.agoraBR(), c = '31' + h.slice(2, 4) + h.slice(5, 7) + '11222333000181' + '55' + '001' + String(n).padStart(9, '0') + '1' + '12345678';
-  let soma = 0, peso = 2; for (let i = 42; i >= 0; i--) { soma += Number(c[i]) * peso; peso = peso === 9 ? 2 : peso + 1; }
-  const r = soma % 11; return c + (r < 2 ? 0 : 11 - r);
-}
-/** pedidos sem movimentação: 6 de cada 200 parados no CGE, o resto a caminho ou parado fora */
-function parados(n) {
-  const bipe = [['Escanear chegadas ao centro', 'MG CGE'], ['Encomenda inserida em lote', 'MG CGE'], ['Pacote problemático', 'MG CGE'], ['Pacote problemático', 'SP BRE'], ['Bipe de expedição', 'SP BRE']];
-  return Array.from({ length: n }, (_, i) => { const t = i % 200 < 6 ? bipe[i % 3] : bipe[3 + (i % 2)]; return { billcode: '8880' + String(i).padStart(8, '0'), operateType: t[0], scanName: t[1], nextStation: 'MG CGE', operateTime: A.somaDia(A.agoraBR().slice(0, 10), -1 - (i % 9)) + ' 10:00:00', overType: 'Exceed ' + [1, 2, 7][i % 3] + ' days', orderSourceName: 'LOJA TESTE' }; });
-}
-const xml = (c) => `<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe${c}"><det nItem="1"><prod><xProd>CAFETEIRA TESTE</xProd><qCom>2.0000</qCom><vUnCom>50.00</vUnCom><vProd>100.00</vProd></prod></det><det nItem="2"><prod><xProd>FILTRO TESTE</xProd><qCom>1.0000</qCom><vUnCom>9.90</vUnCom><vProd>9.90</vProd></prod></det></infNFe></NFe></nfeProc>`;
-
 /** devolve { url, pedidos, viagens, fechar } */
 async function subir(n = 60) {
-  const vs = viagens(n), pedidos = [], sm = parados(1200);
-  const lerCorpo = async (req) => { let c = ''; for await (const p of req) c += p; return JSON.parse(c); };
-  const srv = http.createServer(async (req, res) => {
+  const vs = viagens(n), pedidos = [];
+  const srv = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'), json = (o, s = 200) => res.writeHead(s, { 'Content-Type': 'application/json' }).end(JSON.stringify(o));
     pedidos.push({ caminho: u.pathname, cab: req.headers });
-    if (u.pathname === '/api/v1/consulta') {
-      const { chave: c } = await lerCorpo(req), k = Number(c.slice(25, 34)); pedidos.at(-1).chave = c;
-      if (req.headers.origin) return res.writeHead(403).end('origem recusada');
-      if (k === 429) return res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '7', 'X-Error-Code': 'cota_dia' }).end('{}');
-      return k === 404 ? json({ erro: 'não encontrada' }, 404) : json({ xml_base64: Buffer.from(xml(c)).toString('base64'), outro: 'não usado' });
-    }
-    if (u.pathname.startsWith('/businessindicator/')) {
-      const q = await lerCorpo(req), rota = req.headers.routename; pedidos.at(-1).corpo = q;
-      if (req.headers.origin !== 'https://jmsbr.jtjms-br.com') return res.writeHead(403).end('<html>bloqueado</html>');
-      if (req.headers.authtoken !== TOKEN) return json({ code: 401, msg: 'login', data: null }, 401);
-      const todos = u.pathname.endsWith('/trajectory_monitor_detail') && rota === 'TrackRealTimeMonitoringNew' ? sm
-        : u.pathname.endsWith('/consolidated_statements') && rota === 'MergeBill' ? q.waybillNo.map((w, i) => ({ waybillNo: w, invoiceAccessKey: i % 4 === 3 ? '' : chave(i + 1), goodsName: 'nome no JMS', goodsValue: '109.90', customerName: 'CLIENTE TESTE' })) : null;
-      if (!todos) return json({ code: 999007000, msg: '当前按钮没有访问权限' });
-      return json({ code: 1, data: { records: todos.slice((q.current - 1) * q.size, q.current * q.size), total: todos.length, pages: Math.ceil(todos.length / q.size) } });
-    }
     if (u.pathname.startsWith('/transportation/')) {
       if (req.headers.origin !== 'https://jmsbr.jtjms-br.com') return res.writeHead(403).end('<html>bloqueado</html>');
       if (req.headers.authtoken !== TOKEN) return json({ code: 135010037, msg: 'token inválido', data: null });
@@ -84,4 +55,4 @@ async function subir(n = 60) {
   return { url: 'http://127.0.0.1:' + srv.address().port, pedidos, viagens: vs, fechar: () => { srv.closeAllConnections(); srv.close(); } };
 }
 
-module.exports = { subir, chave, TOKEN, SEGREDO };
+module.exports = { subir, TOKEN, SEGREDO };

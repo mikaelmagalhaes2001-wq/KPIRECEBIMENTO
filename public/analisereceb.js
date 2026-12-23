@@ -47,7 +47,9 @@
 
   // ---------- JMS (somente consulta) ----------
   class SemSessao extends Error {} // falta o token ou o JMS recusou: quem resolve é o botão do token
-  const { limpa: limpaTk, ler: tkSalvo } = window.TokenJms;
+  const limpaTk = (s) => String(s || '').trim().replace(/^["']+|["']+$/g, '').replace(/^\s*authtoken\s*[:=]?\s*/i, '').replace(/^["']+|["']+$/g, '').trim();
+  const CHAVE_TK = 'kpi-recebimento.tokenJms'; // { valor, em }, só neste navegador
+  const tkSalvo = () => { try { return JSON.parse(localStorage.getItem(CHAVE_TK)); } catch (_) { return null; } };
   /** consulta o servidor da página: { status, json } */
   async function buscar(url, token, seg) {
     let r;
@@ -246,13 +248,13 @@
   }
   $('token').addEventListener('click', abrirTk); $('trocar').addEventListener('click', abrirTk);
   $('tkFechar').addEventListener('click', () => $('dlgTk').close());
-  $('tkApagar').addEventListener('click', () => { window.TokenJms.apagar(); $('dlgTk').close(); ler(false); });
+  $('tkApagar').addEventListener('click', () => { localStorage.removeItem(CHAVE_TK); $('dlgTk').close(); ler(false); });
   $('tkForm').addEventListener('submit', async (e) => { // só guarda o token depois de o JMS aceitar
     e.preventDefault(); const valor = limpaTk($('tkValor').value); if (!valor) return infoTk('Cole o token.', 'ruim');
     $('tkOk').disabled = true; infoTk('Testando no JMS…');
     try {
       await api('tmsShipment/page', { current: 1, size: 1, searchType: 'manage', pointNetworkCode: A.BASE, startDateTime: hoje() + ' 00:00:00', endDateTime: hoje() + ' 23:59:59' }, valor);
-      window.TokenJms.guardar(valor); $('tkValor').value = ''; $('dlgTk').close(); ler(true);
+      localStorage.setItem(CHAVE_TK, JSON.stringify({ valor, em: Date.now() })); $('tkValor').value = ''; $('dlgTk').close(); ler(true);
     } catch (x) { infoTk('Não salvou: ' + ((x && x.message) || x) + '.', 'ruim'); } finally { $('tkOk').disabled = false; }
   });
   $('atualizar').addEventListener('click', () => ler(true));
