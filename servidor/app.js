@@ -16,11 +16,19 @@ const SEGURANCA = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex'
 };
 // nada além do que as telas usam. corpo: consulta que o JMS recebe por POST (continua sendo só leitura); campos: só o que a tela usa de cada linha
+const REMESSAS = ['billCode', 'packageCode', 'scanTime', 'nextStation', 'destsite'];
 const CONSULTAS = new Map(Object.entries({
   'tmsShipment/page': { url: '/transportation/tmsShipment/page', rota: 'monitoringSearch' },
   'tmsShipment/traceDetail': { url: '/transportation/tmsShipment/traceDetail', rota: 'monitoringSearch' },
   'scanRecordQuery/listPage': { url: '/operatingplatform/scanRecordQuery/listPage', rota: 'scanQueryConstantlyNew', corpo: true, prazo: 40,
-    campos: ['billNo', 'scanDate', 'inputDate', 'dataSource', 'baGunId', 'transferCode', 'scanEmp', 'belongNo', 'dispatchNetworkName', 'upOrNextStation'] }
+    campos: ['billNo', 'scanDate', 'inputDate', 'dataSource', 'baGunId', 'transferCode', 'scanEmp', 'belongNo', 'dispatchNetworkName', 'upOrNextStation'] },
+  // carga e descarga de cada viagem, principal ("trackingDeatil" é assim mesmo no JMS) e secundária
+  'tmsBranchTrackingDetail/page': { url: '/transportation/tmsBranchTrackingDetail/page', rota: 'brancTaskTrackSearch', corpo: true, prazo: 90,
+    campos: ['shipmentNo', 'shipmentState', 'startCode', 'endCode', 'endName', 'actualUnlockTime', 'unlockTime', 'actualArrivalTime', 'appTrackArrivalTime', 'appArrivalTime', 'shipmentName', 'lineName', 'plateNumber', 'carrierName', 'actualDepartureTime', 'plannedDepartureTime', 'plannedArrivalTime'] },
+  'trackingDeatil/loading/scan/list': { url: '/transportation/trackingDeatil/loading/scan/list', rota: 'monitoringSearchView' },
+  'trackingDeatil/loading/scan/page': { url: '/transportation/trackingDeatil/loading/scan/page', rota: 'monitoringSearchLoading', prazo: 90, campos: REMESSAS },
+  'tmsBranchTrackingDetail/loading/scan/list': { url: '/transportation/tmsBranchTrackingDetail/loading/scan/list', rota: 'monitoringSearchView' },
+  'tmsBranchTrackingDetail/loading/scan/page': { url: '/transportation/tmsBranchTrackingDetail/loading/scan/page', rota: 'brancTaskTrackSearchLoading', prazo: 90, campos: REMESSAS }
 }));
 const LISTA = CONSULTAS.get('tmsShipment/page'), MAX_CORPO = 64 * 1024;
 const VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 60e3;
