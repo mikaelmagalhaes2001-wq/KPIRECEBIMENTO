@@ -121,8 +121,20 @@ document.querySelectorAll('#selT button').forEach((b) => (b.onclick = () => { se
 function cartoesTurno(s) {
   const campo = { prod: ['Produção', s.prod.turnos], rec: ['Recebido', s.rec.turnos], pro: ['Produção', s.prod.turnos], exp: ['Carregado', s.car.turnos], piso: ['Piso', s.piso.turnos] }[aba];
   if (!campo || selT !== 'dia') return '';
-  return `<div class="kpis">${['T3', 'T1', 'T2'].map((t) => `<div class="kpi"><small>${t} · ${faixaTurno(t)}</small><b>${fmt(campo[1][t])}</b><span>${campo[0]}</span></div>`).join('')}</div>`;
+  return `<div class="kpis">${['T3', 'T1', 'T2'].map((t) => {
+    const hs = s.horas.filter((h) => turnoDe(h) === t), f = falta(s, hs);
+    return `<div class="kpi${f ? ' parc' : ''}"><small>${t} · ${faixaTurno(t)}</small><b>${f === 100 ? '…' : fmt(campo[1][t])}</b><span>${campo[0]}${f === 100 ? ': ainda não lido' : f ? ` até agora: falta ler ${f}% do turno` : hs.length ? '' : ': ainda não começou'}</span></div>`;
+  }).join('')}</div>`;
 }
+/** quanto falta ler do JMS nessas horas, em % (0 = tudo lido) */
+function falta(s, horas) {
+  const n = horas.reduce((x, h) => x + ((s.falta && s.falta[h]) || 0), 0), tot = horas.reduce((x, h) => x + 3 * Math.min(6, Math.ceil((Math.min(s.aoVivo ? s.at : Infinity, h + 3600000) - h) / 600000)), 0);
+  return n ? Math.min(100, Math.max(1, Math.floor(100 * n / Math.max(1, tot)))) : 0;
+}
+/** hora que ainda não foi lida por inteiro: marca nas tabelas e nos gráficos */
+const lendo = (h) => !!(snap && snap.falta && snap.falta[h]);
+const rotT = (t) => `${t} ${faixaTurno(t)}` + (snap && falta(snap, snap.horas.filter((h) => turnoDe(h) === t)) ? ' · falta ler' : '');
+const rotHora = (h) => hh(h) + (lendo(h) ? ' · falta ler' : '');
 
 function telaTurnos(s) {
   const G = new Map();
@@ -137,7 +149,7 @@ function telaTurnos(s) {
   const INDIC = [['Recebido', 'rec'], ['Sorter (sem rejeito)', 'sorter'], ['Rejeito do sorter', 'rejSorter'], ['Processamento manual', 'manual'], ['Rejeito manual', 'rejManual'], ['Produção total', 'total'], ['Carregado', 'car'], ['Piso', 'piso']];
   return dias.map((dia) => {
     const l = [...G.values()].filter((g) => g.dia === dia).sort((a, b) => ordem[a.t] - ordem[b.t]);
-    const situacao = (g) => { const [a, b] = janelaTurno(dia, g.t.toLowerCase()); return a < s.ini || b > s.fim ? (b > Date.now() && a >= s.ini ? 'em andamento' : 'parcial') : 'completo'; };
+    const situacao = (g) => { if (falta(s, horasDe(s).filter((h) => diaOpDe(h) + turnoDe(h) === dia + g.t))) return 'falta ler parte do JMS'; const [a, b] = janelaTurno(dia, g.t.toLowerCase()); return a < s.ini || b > s.fim ? (b > Date.now() && a >= s.ini ? 'em andamento' : 'parcial') : 'completo'; };
     return `<div class="card"><h2>Dia operacional ${br(dia)}</h2><div class="kpis">${l.map((g) => `<div class="kpi"><small>${g.t} · ${faixaTurno(g.t)}</small><b>${fmt(g.total)}</b><span>produção · ${situacao(g)}</span></div>`).join('')}</div>
       ${tabela(['Indicador', ...l.map((g) => g.t), 'Total'], INDIC.map(([n, c]) => [n, ...l.map((g) => g[c]), l.reduce((x, g) => x + g[c], 0)]))}</div>`;
   }).join('') + '<div class="nota">T3 começa na noite do dia anterior e conta no dia em que termina. Turno "parcial" = a janela escolhida não cobre o turno inteiro. Para ver um dia inteiro, clique em Dia completo no topo.</div>';
@@ -189,7 +201,7 @@ function barras(horas, series, h = 220) {       // series: [{nome, cor, v:(hora)
   horas.forEach((t, i) => {
     let y = h - pb; const x = pl + i * bw;
     const tip = `${hh(t)} — ` + series.map((s) => `${s.nome}: ${fmt(s.v(t))}`).join(' · ') + ` · total ${fmt(tot[i])}`;
-    g += `<g><title>${esc(tip)}</title>`;
+    g += `<g><title>${esc(tip)}${lendo(t) ? ' · falta ler' : ''}</title>` + (lendo(t) ? `<rect x="${x}" y="${pt}" width="${bw}" height="${h - pt - pb}" fill="#ffffff" opacity=".07"/>` : '');
     for (const s of series) { const v = s.v(t) || 0, alt = ((h - pt - pb) * v) / mx; y -= alt; if (alt > 0) g += `<rect x="${x + bw * .1}" y="${y}" width="${bw * .8}" height="${alt}" fill="${s.cor}"/>`; }
     g += '</g>';
     if (i % ev === 0) g += `<text x="${x + bw / 2}" y="${h - 9}" text-anchor="middle">${new Date(t).getHours()}h</text>`;
@@ -199,8 +211,8 @@ function barras(horas, series, h = 220) {       // series: [{nome, cor, v:(hora)
 const kpi = (t, v, s = '') => `<div class="kpi"><small>${esc(t)}</small><b>${fmt(v)}</b><span>${s}</span></div>`;
 const tabela = (cab, linhas, totalLinha) => `<table><tr>${cab.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${linhas.map((l) => `<tr>${l.map((c) => `<td>${typeof c === 'number' ? fmt(c) : esc(c)}</td>`).join('')}</tr>`).join('')}${totalLinha ? `<tr class="tot">${totalLinha.map((c) => `<td>${typeof c === 'number' ? fmt(c) : esc(c)}</td>`).join('')}</tr>` : ''}</table>`;
 const horasDe = (s) => (s.horas || []);
-const porHora = (s, bloco) => tabela(['Hora', 'Total', 'Remessas', 'Sacas'], horasDe(s).map((t) => { const o = bloco.horas[t] || {}; return [hh(t), o.n || 0, o.rem || 0, o.sac || 0]; }), ['Total', bloco.total, bloco.remessas, bloco.sacas]);
-const turnos = (b) => tabela(['Turno', 'Volume'], ['T3', 'T1', 'T2'].map((t) => [`${t} ${faixaTurno(t)}`, b.turnos[t]]));
+const porHora = (s, bloco) => tabela(['Hora', 'Total', 'Remessas', 'Sacas'], horasDe(s).map((t) => { const o = bloco.horas[t] || {}; return [rotHora(t), o.n || 0, o.rem || 0, o.sac || 0]; }), ['Total', bloco.total, bloco.remessas, bloco.sacas]);
+const turnos = (b) => tabela(['Turno', 'Volume'], ['T3', 'T1', 'T2'].map((t) => [rotT(t), b.turnos[t]]));
 const contas = (b) => tabela(['Conta', 'Volume'], (b.contas || []).map((c) => [c[0] || '—', c[1]]));
 /** falta a planilha do sorter, ou a que foi importada não cobre o dia */
 function avisoSorter(s) {
@@ -212,7 +224,7 @@ function avisoSorter(s) {
   return falta.length ? `A planilha do sorter deste dia não tem peças ${falta.join(' nem ')}. Se o sorter rodou nesse horário, importe também a planilha que falta.` : '';
 }
 const semSor = (s) => !s.prod.sorterOk && !s.prod.sorterEm;
-const media = (n, s) => { const h = Math.max(1 / 60, (Math.min(s.fim, Date.now()) - s.ini) / 3600000); return fmt(Math.round(n / h)) + ' por hora'; };
+const media = (n, s) => { const f = falta(s, s.horas); if (f) return `até agora: falta ler ${f}% do JMS`; const h = Math.max(1 / 60, (Math.min(s.fim, Date.now()) - s.ini) / 3600000); return fmt(Math.round(n / h)) + ' por hora'; };
 
 // ---------- abas ----------
 const hm = (ms) => `${p2(new Date(ms).getDate())}/${p2(new Date(ms).getMonth() + 1)} ${p2(new Date(ms).getHours())}:${p2(new Date(ms).getMinutes())}`;
@@ -221,6 +233,13 @@ function tabelaVeiculos(titulo, b, colParada) {
   const com = b.viagens.filter((v) => v[0]), sem = b.viagens.find((v) => !v[0]);
   return `<div class="card"><h2>${titulo} · ${fmt(com.length)} veículos</h2><div style="max-height:520px;overflow:auto">${tabela(['ID do veículo', colParada, 'Remessas', 'Sacas', '1º bipe', 'Último bipe'],
     com.map((v) => [v[0], v[5] || '—', v[1], v[2], hm(v[3]), hm(v[4])]))}</div>${sem ? `<div class="nota">Sem ID de veículo no bipe: ${fmt(sem[1])} remessas e ${fmt(sem[2])} sacas.</div>` : ''}</div>`;
+}
+/** o que tem bipe de descarga no JMS e a regra deixa fora do recebido, por turno (sempre do dia inteiro) */
+function tabelaConf() {
+  const c = dia && dia.rec.conf; if (!c) return '';
+  const l = (n, x) => [n, x.T3, x.T1, x.T2, x.T3 + x.T1 + x.T2];
+  return `<div class="card"><h2>Conferência do recebido no dia</h2>${tabela(['O que o JMS tem de descarga', 'T3', 'T1', 'T2', 'Total'], [l('Recebido (remessas e sacas, uma vez cada)', dia.rec.turnos), l('Fora da conta: só têm bipe do EQUIPAMENTO CGE', c.equip), l('Fora da conta: só têm bipe de balança', c.bal), l('Bipes de descarga no JMS, com repetição', c.bipes)])}
+    <div class="nota">Se um turno parece baixo, veja aqui se o volume dele está numa linha fora da conta.</div></div>`;
 }
 function bloco(titulo, s, b, cor, extra = '') {
   return `<div class="kpis">${kpi(titulo, b.total, media(b.total, s))}${kpi('Remessas', b.remessas)}${kpi('Sacas (etiqueta BR)', b.sacas)}${extra}</div>
@@ -242,28 +261,28 @@ function desenhar() {
   if (!snap) { el.innerHTML = '<div class="card">' + semDados() + '</div>'; $('#aviso').textContent = ''; return; }
   if (snap.erro) { el.innerHTML = ''; $('#aviso').textContent = snap.erro; return; }
   const s = snap, pr = s.prod;
-  $('#aviso').textContent = [s.jms.erro && !(s.jms.erro === 'Falta o token do JMS.' && token()) ? s.jms.erro : '', s.jms.faltam ? textoFalta(s.jms.faltam, s.jms.blocos) + '. Os números ainda sobem.' : '', s.jms.inexatos ? `${s.jms.inexatos} bloco(s) com paginação do JMS incompleta (conferir).` : '', avisoSorter(s)].filter(Boolean).join(' · ');
+  $('#aviso').textContent = [s.completo && s.v !== 2 ? 'Este dia foi lido com a conta antiga e será relido; os números mudam quando a leitura terminar.' : '', s.jms.erro && !(s.jms.erro === 'Falta o token do JMS.' && token()) ? s.jms.erro : '', s.jms.faltam ? textoFalta(s.jms.faltam, s.jms.blocos) + '. Os números ainda sobem.' : '', s.jms.inexatos ? `${s.jms.inexatos} bloco(s) com paginação do JMS incompleta (conferir).` : '', avisoSorter(s)].filter(Boolean).join(' · ');
   let h = '';
   if (aba === 'turnos') h = telaTurnos(s);
   else if (aba === 'prod') {
     h = `<div class="kpis">${kpi('Recebido', s.rec.total, media(s.rec.total, s))}${kpi('Produção total', pr.total, semSor(s) ? 'SEM o sorter: só o manual' : media(pr.total, s))}${kpi('Expedido (carregado)', s.car.total, media(s.car.total, s))}${kpi('PISO AGORA', pisoAgora ? pisoAgora.total : 0, pisoAgora ? 'parado neste momento' : 'conferindo…')}</div>
     <div class="card"><h2>Recebido × Produzido × Carregado por hora</h2>${linhas(s)}</div>
-    <div class="grid2"><div class="card"><h2>Por turno</h2>${tabela(['Turno', 'Recebido', 'Produção', 'Carregado'], ['T3', 'T1', 'T2'].map((t) => [t, s.rec.turnos[t], pr.turnos[t], s.car.turnos[t]]), ['Total', s.rec.total, pr.total, s.car.total])}</div>
+    <div class="grid2"><div class="card"><h2>Por turno</h2>${tabela(['Turno', 'Recebido', 'Produção', 'Carregado'], ['T3', 'T1', 'T2'].map((t) => [rotT(t), s.rec.turnos[t], pr.turnos[t], s.car.turnos[t]]), ['Total', s.rec.total, pr.total, s.car.total])}</div>
     <div class="card"><h2>Resumo</h2>${tabela(['Indicador', 'Valor'], [['Sorter (triado, com rejeito)', pr.sorterTotal], ['Processamento manual (DWS 1–8)', pr.manual], ['Rejeito manual', pr.rejManual], ['Produção total', pr.total]])}<div class="nota">Janela: ${dh(s.ini)} até ${dh(s.fim)}${s.aoVivo ? ' (ao vivo)' : ''}</div></div></div>`;
-  } else if (aba === 'rec') h = tabelaVeiculos('Veículos recebidos (descarga)', s.rec, 'Parada anterior') + bloco('Recebido', s, s.rec, COR.a) + '<div class="nota">Digitalização de descarga, base 53102, remessas únicas. Contas de balança/DWS ficam de fora (são produção manual).</div>';
+  } else if (aba === 'rec') h = tabelaVeiculos('Veículos recebidos (descarga)', s.rec, 'Parada anterior') + bloco('Recebido', s, s.rec, COR.a) + tabelaConf() + '<div class="nota">Digitalização de descarga, base 53102, remessas únicas, na hora do 1º bipe. Contas de balança/DWS ficam de fora (são produção manual).</div>';
   else if (aba === 'exp') h = tabelaVeiculos('Veículos carregados', s.car, 'Próxima parada') + bloco('Carregado', s, s.car, COR.c) + '<div class="nota">Digitalização de carregamento, base 53102, remessas únicas (1º bipe).</div>';
   else if (aba === 'piso') { const p = s.piso, t = p.tipo || {};
     h = telaPisoAgora() + `<h2>Piso do dia escolhido, no fechamento do dia</h2><div class="kpis">${kpi('Piso do dia', p.total, `de ${fmt(p.processados)} processados na janela`)}${kpi('Em saca (sorter/ensacamento)', t.saca, `${fmt(p.sacas)} sacas diferentes`)}${kpi('Processamento manual (DWS 1–8)', t.dws, 'sem bipe de veículo')}${kpi('Rejeito manual', t.rej, 'sem bipe de veículo')}${kpi('Já carregados', Math.max(0, p.processados - p.total), 'tiveram bipe em ID de veículo')}</div>
     <div class="card">${tabelasEmbarque(p.porBase, 'Piso do dia')}<h2 style="margin-top:14px">Piso do dia por segmento</h2>${tabelaSegmento(p.porBase)}</div>
     <div class="card"><h2>Piso por hora do processamento</h2>${barras(horasDe(s), [{ nome: 'Piso', cor: COR.e, v: (t) => (p.horas[t] || {}).n }])}</div>
-    <div class="grid2"><div class="card"><h2>Por turno do processamento</h2>${turnos(p)}<h2 style="margin-top:14px">Por conta (12 maiores)</h2>${contas(p)}</div><div class="card"><h2>Hora a hora</h2>${tabela(['Hora', 'Piso'], horasDe(s).map((t) => [hh(t), (p.horas[t] || {}).n || 0]), ['Total', p.total])}</div></div>
+    <div class="grid2"><div class="card"><h2>Por turno do processamento</h2>${turnos(p)}<h2 style="margin-top:14px">Por conta (12 maiores)</h2>${contas(p)}</div><div class="card"><h2>Hora a hora</h2>${tabela(['Hora', 'Piso'], horasDe(s).map((t) => [rotHora(t), (p.horas[t] || {}).n || 0]), ['Total', p.total])}</div></div>
     <div class="nota">Piso = remessa processada na janela (ensacada, nos DWS 1–8 ou rejeito manual) sem nenhum bipe de carregamento na janela. Peças do sorter que ainda não entraram em saca não aparecem aqui (o JMS só as conhece quando ensacadas).</div>`; }
   else {
     const md = s.manualDet;
     h = `<div class="kpis">${kpi('PRODUÇÃO TOTAL', pr.total, semSor(s) ? 'SEM o sorter: só o manual' : media(pr.total, s))}${kpi('Sorter (sem rejeito)', pr.sorterNormal, 'peças triadas e aproveitadas')}${kpi('Rejeito do sorter', pr.rejSorter, `dele, Chute block: ${fmt(pr.bloqueio)}`)}${kpi('Processamento manual', pr.manual, 'BALANÇA CGE 01–08 (DWS 1–8)')}${kpi('Rejeito manual', pr.rejManual, 'balanças 23,24,25,31,32,33 + Laiane')}</div>
     <div class="card"><h2>Produção por hora e por tipo</h2>${barras(horasDe(s), [{ nome: 'Sorter', cor: COR.a, v: (t) => pr.horas[t].sorter }, { nome: 'Rejeito do sorter', cor: COR.b, v: (t) => pr.horas[t].rejSorter }, { nome: 'Processamento manual', cor: COR.c, v: (t) => pr.horas[t].manual }, { nome: 'Rejeito manual', cor: COR.d, v: (t) => pr.horas[t].rejManual }])}</div>
-    <div class="grid2"><div class="card"><h2>Por tipo</h2>${tabela(['Tipo', 'Volume', '%'], [['Sorter (sem rejeito)', pr.sorterNormal], ['Rejeito do sorter', pr.rejSorter], ['Processamento manual', pr.manual], ['Rejeito manual', pr.rejManual]].map((l) => [l[0], l[1], pr.total ? (100 * l[1] / pr.total).toFixed(1).replace('.', ',') + '%' : '—']), ['Total', pr.total, '100%'])}<h2 style="margin-top:14px">Por turno</h2>${tabela(['Turno', 'Produção'], ['T3', 'T1', 'T2'].map((t) => [t, pr.turnos[t]]))}</div>
-    <div class="card"><h2>Hora a hora</h2>${tabela(['Hora', 'Sorter', 'Rej. sorter', 'Manual', 'Rej. manual', 'Total'], horasDe(s).map((t) => { const o = pr.horas[t]; return [hh(t), o.sorter, o.rejSorter, o.manual, o.rejManual, o.total]; }), ['Total', pr.sorterNormal, pr.rejSorter, pr.manual, pr.rejManual, pr.total])}</div></div>
+    <div class="grid2"><div class="card"><h2>Por tipo</h2>${tabela(['Tipo', 'Volume', '%'], [['Sorter (sem rejeito)', pr.sorterNormal], ['Rejeito do sorter', pr.rejSorter], ['Processamento manual', pr.manual], ['Rejeito manual', pr.rejManual]].map((l) => [l[0], l[1], pr.total ? (100 * l[1] / pr.total).toFixed(1).replace('.', ',') + '%' : '—']), ['Total', pr.total, '100%'])}<h2 style="margin-top:14px">Por turno</h2>${tabela(['Turno', 'Produção'], ['T3', 'T1', 'T2'].map((t) => [rotT(t), pr.turnos[t]]))}</div>
+    <div class="card"><h2>Hora a hora</h2>${tabela(['Hora', 'Sorter', 'Rej. sorter', 'Manual', 'Rej. manual', 'Total'], horasDe(s).map((t) => { const o = pr.horas[t]; return [rotHora(t), o.sorter, o.rejSorter, o.manual, o.rejManual, o.total]; }), ['Total', pr.sorterNormal, pr.rejSorter, pr.manual, pr.rejManual, pr.total])}</div></div>
     <div class="grid2"><div class="card"><h2>Contas do processamento manual</h2>${contas(md.dws)}</div><div class="card"><h2>Contas do rejeito manual</h2>${contas(md.rej)}</div></div>
     <div class="nota">Produção = sorter (o rejeito dele é produção e já está no total do sorter) + processamento manual + rejeito manual. Cada remessa conta uma vez nos manuais (1º bipe).</div>`;
   }
@@ -275,6 +294,7 @@ function linhas(s) {                              // linhas: recebido, produçã
   const mx = Math.max(1, ...ser.flatMap((x) => hs.map(x[2]))), bw = (W - pl) / n, ev = Math.ceil(n / 24);
   let g = '';
   for (let i = 0; i <= 4; i++) { const y = pt + ((H - pt - pb) * i) / 4; g += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="#2a3142"/><text x="${pl - 6}" y="${y + 4}" text-anchor="end">${fmt(Math.round(mx * (1 - i / 4)))}</text>`; }
+  hs.forEach((t, i) => { if (lendo(t)) g += `<rect x="${pl + i * bw}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="#ffffff" opacity=".07"><title>${hh(t)}: falta ler</title></rect>`; });
   for (const [nome, cor, f] of ser) g += `<polyline fill="none" stroke="${cor}" stroke-width="2.5" points="${hs.map((t, i) => `${pl + i * bw + bw / 2},${H - pb - ((H - pt - pb) * f(t)) / mx}`).join(' ')}"/>` + hs.map((t, i) => `<circle cx="${pl + i * bw + bw / 2}" cy="${H - pb - ((H - pt - pb) * f(t)) / mx}" r="3" fill="${cor}"><title>${nome} ${hh(t)}: ${fmt(f(t))}</title></circle>`).join('');
   hs.forEach((t, i) => { if (i % ev === 0) g += `<text x="${pl + i * bw + bw / 2}" y="${H - 9}" text-anchor="middle">${new Date(t).getHours()}h</text>`; });
   return `<svg viewBox="0 0 ${W} ${H}" width="100%">${g}</svg><div class="leg">${ser.map((x) => `<span><i style="background:${x[1]}"></i>${x[0]}</span>`).join('')}</div>`;

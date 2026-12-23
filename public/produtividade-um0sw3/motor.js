@@ -38,18 +38,25 @@ async function lerFaixa(tipo, ini, fim) {
   } catch (e) { if (e instanceof SemSessao) { recusar(); return { erro: RECUSADO }; } return { erro: String((e && e.message) || e).slice(0, 160) }; }
 }
 
+/** só o total da faixa, para saber se chegou bipe depois da leitura */
+async function totalFaixa(tipo, ini, fim) {
+  try { return { total: Number((await Jms.pagina(token, Jms.corpo(tipo, diaTxt(ini), diaTxt(fim - 1000), { size: 1 }))).total) || 0 }; }
+  catch (e) { if (e instanceof SemSessao) { recusar(); return { erro: RECUSADO }; } return { erro: String((e && e.message) || e).slice(0, 160) }; }
+}
+
 async function carregarBloco(k) { if (cache.has(k)) return cache.get(k); const g = await Guarda.ler('b3:' + k); if (g) cache.set(k, g); return g; }
 
 // Lê os blocos que faltam da janela. Para no meio se o usuário escolher outro dia (abortar) ou se acabar o tempo (até).
-async function lerBlocos(ini, fim, estado, { abortar, ate = Infinity, mostrar = '', parcial } = {}) {
+async function lerBlocos(ini, fim, estado, { abortar, ate = Infinity, mostrar = '', parcial, primeiro = '' } = {}) {
   const agora = Date.now(), lista = [];
   for (let t = Math.floor(ini / BLOCO) * BLOCO; t < Math.min(fim, agora); t += BLOCO) for (const ty of ['d', 'c', 'e']) lista.push([ty, t]);
   const busca = [];
-  for (const [ty, t] of lista) { const b = await carregarBloco(`${ty}:${t}`); if (!b || (!b.final && agora - b.em >= 20000)) busca.push([ty, t, !!b]); }
+  for (const [ty, t] of lista) { const b = await carregarBloco(`${ty}:${t}`); if (!b || (!b.final && agora - b.em >= 20000) || (b.final && b.em < t + BLOCO + TARDE && agora > t + BLOCO + TARDE)) busca.push([ty, t, !!b]); }
   estado.blocos = lista.length; estado.faltam = busca.filter((x) => !x[2]).length;
   if (!busca.length) return;
   if (!token || recusado) { estado.erro = token ? RECUSADO : SEM_TOKEN; return; }
-  busca.sort((a, b) => b[1] - a[1]);                       // do mais novo para o mais antigo
+  const vez = (t) => (primeiro && turno(t) === primeiro ? 1 : 0);
+  busca.sort((a, b) => vez(b[1]) - vez(a[1]) || b[1] - a[1]);   // primeiro o turno escolhido na tela; depois, do mais novo para o mais antigo
   let feito = 0, idx = 0, parar = false, ultimaParcial = 0;
   const comeco = Date.now(), jaTinha = lista.length - busca.length;
   const barra = () => mostrar && progresso({ fase: mostrar, feito: jaTinha + feito, total: lista.length, lidos: feito, comeco });
@@ -59,11 +66,17 @@ async function lerBlocos(ini, fim, estado, { abortar, ate = Infinity, mostrar = 
       if (abortar && await abortar()) { parar = true; estado.interrompido = true; return; }
       const item = busca[idx++]; if (!item) return;          // a outra leitura pode ter pegado o último enquanto esta esperava
       const [ty, t, tinha] = item;
+      const antes = cache.get(`${ty}:${t}`);
+      if (antes && antes.final && antes.total !== undefined) {   // já lido: só relê se o total mudou
+        const c = await totalFaixa(TIPO[ty], t, t + BLOCO);
+        if (c.erro) { estado.erro = c.erro; parar = true; return; }
+        if (c.total === antes.total) { antes.em = Date.now(); await Guarda.gravar({ [`b3:${ty}:${t}`]: antes }); feito++; barra(); continue; }
+      }
       const r = await lerFaixa(TIPO[ty], t, t + BLOCO);
       if (r.erro) { estado.erro = r.erro; parar = true; return; }
       // bloco que veio incompleto é relido (até 3 vezes) antes de fechar; se continuar, o dia mostra o aviso
       const tent = ((cache.get(`${ty}:${t}`) || {}).tent || 0) + (r.exato ? 0 : 1);
-      const b = { r: r.r, exato: r.exato, tent, final: Date.now() > t + BLOCO + ATRASO && (r.exato || tent >= 3), em: Date.now() };
+      const b = { r: r.r, exato: r.exato, total: r.total, tent, final: Date.now() > t + BLOCO + ATRASO && (r.exato || tent >= 3), em: Date.now() };
       cache.set(`${ty}:${t}`, b);
       if (b.final) await Guarda.gravar({ [`b3:${ty}:${t}`]: b });
       if (!tinha) estado.faltam = Math.max(0, estado.faltam - 1);
@@ -119,7 +132,7 @@ async function conferirPiso(hoje, abortar) {
 
 // ---------- um dia operacional ----------
 const lerDia = (dia) => Guarda.ler('dia:' + dia);
-const escolhido = async () => ((await Guarda.ler('cfgJanela')) || {}).dia || '';
+const escolhido = async () => { const c = (await Guarda.ler('cfgJanela')) || {}; return { dia: c.dia || '', turno: /^t[123]$/.test(c.sel) ? c.sel.toUpperCase() : '' }; };
 /** números do sorter do dia (os de antes de mudar o início do T3 não servem: a janela do dia é outra) */
 const lerSor = async (dia) => { const sc = await Guarda.ler('sor:' + dia); return sc && sc.t3 === TURNOS.t3 ? { de: janelaDia(dia)[0], ate: sc.em, ...sc } : undefined; };
 let fila = Promise.resolve();                              // o motor e a planilha do sorter mexem no mesmo dia: um de cada vez
@@ -133,24 +146,24 @@ async function processarDia(dia, opcoes) {
   const valido = velho && velho.turnosKey === chaveTurnos();
   // dia recente sem a lista de candidatas ao "piso agora" precisa ser lido (uma vez)
   const faltaPend = dia >= somaDia(diaAtualOp(), -(DIAS_PISO - 1)) && ((await Guarda.ler('pend:' + dia)) || {}).v !== 3;
-  const semViagens = opcoes.escolhido && valido && !velho.rec.viagens;       // dia escolhido lido antes de existir o ID do veículo
-  if (valido && velho.completo && !faltaPend && !semViagens) return { erro: '' };
+  const antigo = opcoes.escolhido && valido && velho.v !== VERSAO;           // dia escolhido que foi lido com a conta antiga
+  if (valido && velho.completo && !faltaPend && !antigo) return { erro: '' };
   const horas = []; for (let h = hCheia(ini); h < fim; h += HORA) horas.push(h);
   const estado = { erro: '', faltam: 0, blocos: 0 };
   const parcial = async () => {
     if (valido && velho.completo) return;                  // não troca um dia fechado por números pela metade
     const p = resumir(ini, fim, horas, null, '');
     await guardarPend(dia, p.pend); delete p.pend;
-    Object.assign(p, { dia, at: Date.now(), completo: false, turnosKey: chaveTurnos(), aoVivo: fimDia > Date.now(), jms: { erro: estado.erro, faltam: estado.faltam, blocos: estado.blocos, inexatos: p.inexatos } });
+    Object.assign(p, { v: VERSAO, falta: faltaPorHora(horas, fim), dia, at: Date.now(), completo: false, turnosKey: chaveTurnos(), aoVivo: fimDia > Date.now(), jms: { erro: estado.erro, faltam: estado.faltam, blocos: estado.blocos, inexatos: p.inexatos } });
     await gravarDia(p);
   };
   if (opcoes.mostrar) progresso({ fase: opcoes.mostrar + ': conectando ao JMS', feito: 0, total: 0 });
   await lerBlocos(ini, fim, estado, { ...opcoes, parcial });
   const r = resumir(ini, fim, horas, null, '');
   const pend = r.pend; delete r.pend;
-  let fechado = !estado.erro && !estado.faltam && !estado.interrompido && Date.now() > fimDia + ATRASO;
-  for (let t = ini; fechado && t < fimDia; t += BLOCO) for (const ty of ['d', 'c', 'e']) { const b = cache.get(`${ty}:${t}`); if (!b || !b.final) fechado = false; }
-  Object.assign(r, { dia, at: Date.now(), completo: fechado, turnosKey: chaveTurnos(), aoVivo: fimDia > Date.now(), jms: { erro: estado.erro, faltam: estado.faltam, blocos: estado.blocos, inexatos: r.inexatos } });
+  let fechado = !estado.erro && !estado.faltam && !estado.interrompido && Date.now() > fimDia + TARDE + ATRASO;
+  for (let t = ini; fechado && t < fimDia; t += BLOCO) for (const ty of ['d', 'c', 'e']) { const b = cache.get(`${ty}:${t}`); if (!b || !b.final || b.em < t + BLOCO + TARDE) fechado = false; }
+  Object.assign(r, { v: VERSAO, falta: faltaPorHora(horas, fim), dia, at: Date.now(), completo: fechado, turnosKey: chaveTurnos(), aoVivo: fimDia > Date.now(), jms: { erro: estado.erro, faltam: estado.faltam, blocos: estado.blocos, inexatos: r.inexatos } });
   // um dia fechado só é trocado por outra leitura completa
   if (!(valido && velho.completo && !fechado)) {
     await gravarDia(r);
@@ -176,12 +189,12 @@ async function ciclo() {
 async function rodada() {
   TURNOS = (await Guarda.ler('cfgTurnos')) || TURNOS;
   if (!token || recusado) { semProgresso(); return false; }
-  const sel = await escolhido(), hoje = diaAtualOp(), mudou = async () => (await escolhido()) !== sel;
+  const { dia: sel, turno: primeiro } = await escolhido(), hoje = diaAtualOp(), mudou = async () => { const e = await escolhido(); return e.dia !== sel || e.turno !== primeiro; };
   const comHist = !!(await Guarda.ler('cfgHist'));
   let erro = '', continuar = false;
   for (const [dia, rotulo] of [[sel, 'Lendo o dia escolhido'], [hoje === sel ? '' : hoje, sel ? '' : 'Lendo o dia de hoje']]) {
     if (!dia || await mudou()) continue;
-    const r = await processarDia(dia, { abortar: mudou, mostrar: rotulo, escolhido: dia === sel });
+    const r = await processarDia(dia, { abortar: mudou, mostrar: rotulo, escolhido: dia === sel, primeiro });
     erro = erro || r.erro;
   }
   semProgresso();
@@ -191,7 +204,7 @@ async function rodada() {
     const d = somaDia(hoje, -n), v = await lerDia(d);
     const semLista = n < DIAS_PISO && ((await Guarda.ler('pend:' + d)) || {}).v !== 3;
     if (v && v.completo && v.turnosKey === chaveTurnos() && !semLista) prontos++;
-    else if (!pendente && (comHist || n < DIAS_PISO)) pendente = d;
+    else if (!pendente && (comHist || n < DIAS_PISO) && (semLista || Date.now() > janelaDia(d)[1] + TARDE + ATRASO)) pendente = d;   // o dia que acabou agora espera os bipes atrasados
   }
   await Guarda.gravar({ hist: { prontos, total: DIAS_HIST, lendo: pendente, erro } });
   if (!erro) { const r = await conferirPiso(hoje, mudou); erro = r.erro; if (r.resta) continuar = true; }

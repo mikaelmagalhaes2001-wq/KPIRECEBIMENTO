@@ -26,6 +26,7 @@ input[type=date]{cursor:pointer;min-width:160px;font-size:15px}
 input[type=date]::-webkit-calendar-picker-indicator{filter:none;cursor:pointer;opacity:1;background-color:#e60012;border-radius:4px;padding:3px}
 #barra{height:24px;border-bottom:1px solid #2b2b2b;overflow:hidden}#barraTxt{top:4px;color:#fff;font-size:13px;text-shadow:0 0 3px #000}
 #barra.girando #barraIn{position:relative;animation:vai 1.4s ease-in-out infinite alternate}@keyframes vai{from{left:0}to{left:70%}}
+.kpi.parc{border-top-color:#8a6d1f}.kpi.parc b{color:#b5b5b5}.kpi.parc span{color:#ffd27a}
 /* página web: token, sorter e telas pequenas */
 [hidden]{display:none!important}button.chip{border-radius:99px;padding:4px 10px;border:1px solid #3a3a3a}button.chip.ok{border-color:#1d5a30}button.chip.pri{background:#e60012;border-color:#e60012;color:#fff}
 .status{flex-wrap:wrap}.botoes{display:flex;gap:8px;flex-wrap:wrap}footer{padding:0 18px 24px}.lk{background:none;border:0;padding:0;color:#9a9a9a;text-decoration:underline}.lk:hover{background:none;color:#fff}

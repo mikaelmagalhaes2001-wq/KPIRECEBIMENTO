@@ -63,3 +63,41 @@ test('planilha do sorter: data do Excel serve; arquivo errado é explicado', asy
   await assert.rejects(async () => api.lerTrace(new Blob(['texto qualquer']), () => {}), /não é uma planilha/);
   await assert.rejects(async () => api.lerTrace(await planilha([['a', 'b', 'c']], ['x', 'y', 'z']), () => {}), /não achei as colunas/);
 });
+
+test('auditoria: bipes embaralhados, contados de novo por fora, dão os mesmos números por dia, turno e hora', () => {
+  let s = 7; const ale = (n) => (s = (s * 48271) % 2147483647) % n; // sempre os mesmos bipes
+  const x = vm.createContext({}); vm.runInContext(fs.readFileSync(path.join(PUB, PASTA, 'calculo.js'), 'utf8') + ';globalThis.api = { resumir, aplicarSorter, faltaPorHora, cache };', x);
+  const H = 3600e3, B = 600e3, contas = ['DESCARGA 01', 'JOAO', 'EQUIPAMENTOCGE', 'BALANÇA CGE 03', 'BALANCA CGE 08', 'BALANÇA CGE 23', 'BALANÇA CGE 40', 'LAIANE'], bipes = [];
+  for (let i = 0; i < 6000; i++) {
+    const tipo = 'dce'[ale(3)], b = (ale(12) ? '888' : 'BR') + ale(6000), ms = ini - H + ale(26 * 3600) * 1000; // 1 h a mais de cada lado: tem de ficar de fora
+    bipes.push([tipo, b, ms, contas[ale(contas.length)], 'BR9' + ale(80), 'BASE ' + ale(6), ale(3) ? 'V' + ale(20) : '', 'SP']);
+  }
+  for (let t = ini - H; t < fim + H; t += B) for (const ty of 'dce') x.api.cache.set(ty + ':' + t, { exato: true, r: bipes.filter((p) => p[0] === ty && p[2] >= t && p[2] < t + B).map((p) => p.slice(1)) });
+  const horas = Array.from({ length: 24 }, (_, i) => ini + i * H), r = x.api.resumir(ini, fim, horas, null, ''); r.dia = DIA; x.api.aplicarSorter(r, undefined);
+  // a conta por fora: menor horário de cada remessa em cada grupo
+  const dentro = bipes.filter((p) => p[2] >= ini && p[2] < fim), prim = (f) => { const m = {}; for (const p of dentro) if (f(p)) m[p[1]] = Math.min(m[p[1]] ?? Infinity, p[2]); return m; };
+  const saca = (b) => b.startsWith('BR'), bal = (p) => /BALAN|LAIANE/.test(p[3]), tur = (ms) => { const h = new Date(ms).getHours(); return h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; };
+  const rec = prim((p) => p[0] === 'd' && !bal(p) && p[3] !== 'EQUIPAMENTOCGE'), car = prim((p) => p[0] === 'c'), ens = prim((p) => p[0] === 'e' && !saca(p[1]));
+  const dws = prim((p) => p[0] === 'd' && / 0[1-8]$/.test(p[3]) && bal(p) && !saca(p[1])), rej = prim((p) => p[0] === 'd' && /( 23$|LAIANE)/.test(p[3]));
+  const proc = { ...rej, ...dws, ...ens }, piso = Object.fromEntries(Object.entries(proc).filter(([b]) => !(b in car)));
+  const confere = (nome, bloco, m, sacas) => {
+    const v = Object.entries(m), por = (f) => v.reduce((o, [, ms]) => { const k = f(ms); o[k] = (o[k] || 0) + 1; return o; }, { T1: 0, T2: 0, T3: 0 });
+    assert.equal(bloco.total, v.length, nome); assert.equal(bloco.sacas, sacas ?? v.filter(([b]) => saca(b)).length, nome + ': sacas'); assert.equal(bloco.remessas, v.filter(([b]) => !saca(b)).length); assert.deepEqual({ ...bloco.turnos }, por(tur), nome + ': turnos');
+    for (const h of horas) assert.equal(bloco.horas[h].n, v.filter(([, ms]) => ms >= h && ms < h + H).length, nome + ': hora');
+  };
+  confere('recebido', r.rec, rec); confere('carregado', r.car, car); // no piso, sacas = quantas sacas diferentes têm pacote parado
+  confere('piso', r.piso, piso, new Set(dentro.filter((p) => p[0] === 'e' && p[1] in piso && p[2] === ens[p[1]]).map((p) => p[4])).size); confere('manual', r.manualDet.dws, dws); confere('rejeito manual', r.manualDet.rej, rej);
+  assert.ok(r.rec.total > 300 && r.piso.total > 300); assert.equal(r.prod.total, Object.keys(dws).length + Object.keys(rej).length); assert.equal(r.piso.processados, Object.keys(proc).length);
+  for (const b of [r.rec, r.car]) assert.equal(b.viagens.reduce((n, v) => n + v[1] + v[2], 0), b.total, 'a soma dos veículos dá o total');
+  const equip = prim((p) => p[0] === 'd' && p[3] === 'EQUIPAMENTOCGE'), soma = (o) => o.T1 + o.T2 + o.T3; assert.equal(soma(r.rec.conf.equip), Object.keys(equip).filter((b) => !(b in rec)).length); assert.equal(soma(r.rec.conf.bipes), dentro.filter((p) => p[0] === 'd').length);
+  assert.equal(soma(r.rec.conf.equip) + soma(r.rec.conf.bal) + r.rec.total, new Set(dentro.filter((p) => p[0] === 'd').map((p) => p[1])).size, 'recebido + fora da conta = tudo que tem bipe de descarga');
+  for (const t of ['T1', 'T2', 'T3']) assert.equal(Object.values(r.piso.tipoT[t]).reduce((a, b) => a + b), r.piso.turnos[t]);
+  assert.deepEqual({ ...x.api.faltaPorHora(horas, fim) }, {}); x.api.cache.delete('d:' + ini); x.api.cache.delete('c:' + ini); assert.deepEqual({ ...x.api.faltaPorHora(horas, fim) }, { [ini]: 2 });
+});
+
+test('recebido: remessa bipada no T3 sem veículo e de novo no T1 com veículo conta no T3, e o veículo aparece', () => {
+  const x = vm.createContext({}); vm.runInContext(fs.readFileSync(path.join(PUB, PASTA, 'calculo.js'), 'utf8') + ';globalThis.api = { resumir, cache };', x);
+  const noite = ini + 3600e3, manha = ini + 9 * 3600e3, bipe = (ms, v) => ['888', ms, 'JOAO', '', 'BASE', v, 'SP'];
+  x.api.cache.set('d:' + noite, { exato: true, r: [bipe(noite, '')] }); x.api.cache.set('d:' + manha, { exato: true, r: [bipe(manha, 'V1')] });
+  const r = x.api.resumir(ini, fim, Array.from({ length: 24 }, (_, i) => ini + i * 3600e3), null, ''); assert.deepEqual({ ...r.rec.turnos }, { T1: 0, T2: 0, T3: 1 }); assert.equal(r.rec.viagens.length, 1); assert.equal(r.rec.viagens[0][0], 'V1'); assert.equal(r.rec.viagens[0][3], manha);
+});
