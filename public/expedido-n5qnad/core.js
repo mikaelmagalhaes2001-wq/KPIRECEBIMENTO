@@ -7,7 +7,7 @@
    Prazo (só no que CHEGA no CGE): 5 h depois do deslacre REGISTRADO no JMS (bipe de descarga não substitui: há bipe solto antes de o caminhão chegar); aviso a partir de 4h30. Não são lidos nomes de pessoas. */
 (function (root) {
   const BASE = '53102';
-  const VERSAO = 5;   // muda quando a regra muda: o que foi lido com a regra antiga é relido
+  const VERSAO = 6;   // muda quando a regra muda: o que foi lido com a regra antiga é relido
   const PRAZO_MIN = 300, AVISO_MIN = 270, CANCELADA = 5;
   const txt = (v) => (v == null || v === 'null' ? '' : String(v).trim());
   const num = (v) => Number(v) || 0;
@@ -120,9 +120,9 @@
           const c = Math.max(n, divide ? await paraCge(o) : num(o.scanWaybillNum)); carregado += c;
           nomes.push({ nome: o.scanNetworkName || String(o.scanNetworkCode), falta: n, carregado: c });
         }
-        if (direta && desl && itens.length) {   // o término só está nas paradas: um pedido a mais, e só enquanto ele muda a conta
+        if (direta && desl && itens.length) {   // o término só está nas paradas: um pedido a mais, até ele aparecer
           const ja = (((antiga && antiga.pernas) || []).find((p) => p.dir === 'chega') || { grupos: [] }).grupos[0]; fim = (ja && ja.fim) || '';
-          if (msBR(agoraBR()) - msBR(desl) < PRAZO_MIN * 60000) try { const p = (await lerParadas()).find((x) => String(x.networkCode) === BASE); if (p) fim = txt(p.optUnloadEndTime); } catch (_) { /* sem as paradas valem a planilha e as 5 h */ }
+          if (!fim) try { const p = (await lerParadas()).find((x) => String(x.networkCode) === BASE); if (p) fim = txt(p.optUnloadEndTime); } catch (_) { /* sem as paradas valem a planilha e as 5 h */ }
         }
         if (carregado) {
           const principal = nomes.slice().sort((a, b) => b.falta - a.falta || b.carregado - a.carregado)[0];
@@ -134,21 +134,25 @@
       saida: txt(r.actualDepartureTime) || txt(r.plannedDepartureTime), chegada: chegadaDe(r), previsto: txt(r.plannedArrivalTime), pernas, base, completa, lidoEm: agoraBR() };
   }
 
-  /** término da descarga que vale: o do JMS ou, sem ele, o da planilha (t.fimPlan, posto pela tela). Antes do deslacre ou no futuro não é término */
+  /** término da descarga que vale: o do JMS, sempre (há deslacre registrado horas depois da descarga: DKGX26122200055 em 23/12/2026) ou, sem ele,
+      o da planilha (t.fimPlan, posto pela tela), que é digitada: antes do deslacre ou no futuro é erro */
   function terminoDe(t, g, agora) {
-    const d = msBR(g.deslacre), a = msBR(agora), vale = (f) => { const m = msBR(f); return m !== null && d !== null && m >= d && m <= a; };
-    return vale(g.fim) ? { fim: g.fim } : vale(t.fimPlan) ? { fim: t.fimPlan, planilha: true } : { fim: '' };
+    const m = msBR(t.fimPlan);
+    return g.fim ? { fim: g.fim } : m !== null && m >= msBR(g.deslacre) && m <= msBR(agora) ? { fim: t.fimPlan, planilha: true } : { fim: '' };
   }
-  /** chave: ok | transito | prazo = em descarga | concluido = descarga concluída com falta | alerta | vencido | enc = ENC já lançado, marcado na tela (chegando no CGE) ; falta (saiu do CGE: sem prazo nem alerta).
-      fechado = o que falta já conta como "expedido e não chegou"; parte = em que pedaço da barra entra ; min = minutos desde o deslacre */
+  /** chave: ok | transito | concluido = descarga concluída com falta, a qualquer hora ; sem conclusão: prazo = em descarga | alerta = passou de 4h30 | vencido = passou das 5 h ;
+      enc = ENC já lançado, marcado na tela (chegando no CGE) ; falta (saiu do CGE: sem prazo nem alerta).
+      fechado = o que falta já conta como "expedido e não chegou" ; min = minutos desde o deslacre ;
+      fase = prazo | alerta | vencido, só pelo relógio e até lançar o ENC: é o que move alerta e cronômetro, também no concluído */
   function situacao(t, p, g, agora) {
     agora = agora || agoraBR();
-    const d = msBR(g.deslacre), min = d === null ? null : Math.max(0, Math.floor((msBR(agora) - d) / 60000)), s = (chave, fechado, parte) => ({ chave, min, fechado, parte: parte || chave });
+    const d = msBR(g.deslacre), min = d === null ? null : Math.max(0, Math.floor((msBR(agora) - d) / 60000)), s = (chave, fechado) => ({ chave, min, fechado });
     if (!g.itens.length) return s(d === null ? 'transito' : 'ok', d !== null);
     if (min === null) return s('transito', false);
     if (p.dir === 'sai') return s('falta', true);
-    const f = terminoDe(t, g, agora), x = t.enc ? s('enc', true) : min >= PRAZO_MIN ? s('vencido', true) : min >= AVISO_MIN ? s('alerta', !!f.fim, f.fim ? 'concluido' : 'alerta') : f.fim ? s('concluido', true) : s('prazo', false);
-    return Object.assign(x, f);
+    const f = terminoDe(t, g, agora); if (t.enc) return Object.assign(s('enc', true), f);
+    const fase = min >= PRAZO_MIN ? 'vencido' : min >= AVISO_MIN ? 'alerta' : 'prazo';
+    return Object.assign(f.fim ? s('concluido', true) : s(fase, fase === 'vencido'), f, { fase });
   }
 
   /** uma linha por veículo × destino. pend = sem bipe de descarga; falta = a parte dele que já é "expedido e não chegou" */
@@ -178,7 +182,7 @@
       const c = conta(t, p, agora);
       if (!c.desl) s.semVeic++; else { s.viagens++; if (c.falta) s.comFalta++; else if (c.aberto) s.emDescarga++; else s.completos++; }
       s.carregado += c.carregado; s.recebido += c.recebido; s.aberto += c.aberto; s.falta += c.falta;
-      for (const g of p.grupos) { const k = situacao(t, p, g, agora).parte; if (k !== 'ok') s[k === 'falta' ? 'falta_' : k] += g.itens.length; }
+      for (const g of p.grupos) { const k = situacao(t, p, g, agora).chave; if (k !== 'ok') s[k === 'falta' ? 'falta_' : k] += g.itens.length; }
     }
     return s;
   }
@@ -216,7 +220,7 @@
     const ls = linhas([t], agora);
     if (!ls.length) return idade >= 15;
     const horasSaida = (msBR(agora) - (msBR(t.saida) || msBR(agora))) / 3600e3, tem = (...k) => ls.some((x) => k.includes(x.sit.chave));
-    if (tem('prazo', 'concluido', 'alerta')) return idade >= 2.5;
+    if (ls.some((x) => x.sit.fase === 'prazo' || x.sit.fase === 'alerta')) return idade >= 2.5;
     if (tem('transito')) return idade >= (t.passagem ? 5 : 30);   // de passagem, o deslacre do CGE só aparece lendo a viagem
     if (ls.every((x) => x.sit.chave === 'ok')) return horasSaida < 48 && idade >= 30;
     return horasSaida < 96 ? idade >= 15 : idade >= 240;

@@ -44,7 +44,8 @@ function bipes(q, passo) {
 const CGE = [A.BASE, 'MG CGE'], CASOS = [
   [['1', 'SP BRE'], CGE, 0, 1, 300, 40], [['2', 'PR CWB'], CGE, 0, 4.7, 200, 25], [['3', 'RJ DCX'], CGE, 0, 5.5, 500, 80], [['4', 'GO GYN'], CGE, 1, 2, 150, 0], [['5', 'SP RBP'], CGE, 0, null, 400, 400],
   [CGE, ['6', 'BHM-MG'], 1, 3, 250, 30], [CGE, ['7', 'UDI -MG'], 1, 2, 120, 0], [CGE, ['8', 'MG CHV'], 0, null, 90, 90], [['1', 'SP BRE'], ['8', 'MG CHV'], 0, null, 180, 60, 1.5],
-  [['3', 'RJ DCX'], CGE, 0, 2.5, 220, 12, 0, 0.5], [['4', 'GO GYN'], CGE, 1, 3, 160, 9, 0, 1, true]];
+  [['3', 'RJ DCX'], CGE, 0, 2.5, 220, 12, 0, 0.5], [['4', 'GO GYN'], CGE, 1, 3, 160, 9, 0, 1, true],
+  [['1', 'SP BRE'], CGE, 0, 6, 260, 15, 0, 4], [['5', 'SP RBP'], ['8', 'MG CHV'], 0, null, 200, 40, 1, 8]];   // concluída há mais de 5 h do deslacre; deslacre registrado depois da descarga
 function expedicao() {
   const agora = A.agoraBR(), antes = (h) => (h === null ? null : mais(agora, -Math.round(h * 60)));
   return CASOS.map(([de, para, sec, desl, carregadas, faltam, passa, fim, soPlanilha], i) => {
@@ -53,7 +54,7 @@ function expedicao() {
     const itens = Array.from({ length: carregadas }, (_, k) => ({ billCode: '999' + String(i * 1000 + k).padStart(11, '0'), packageCode: k % 3 ? 'BR' + (100 + Math.floor(k / 40)) : null, scanTime: mais(saida, -30), nextStation: passa ? (k % 2 ? 'MG CHV' : 'MG CGE') : para[1], destsite: 'BASE ' + (k % 7), receiverPhone: 'dado que a tela não usa' }));
     return { id, sec: !!sec, de, itens, pendentes: itens.slice(0, faltam), fimPlanilha: soPlanilha && antes(fim),
       r: { shipmentNo: id, shipmentState: desl === null ? 3 : 4, startCode: de[0], endCode: para[0], endName: para[1], shipmentName: de[1] + '-' + para[1], plateNumber: 'TST' + i + 'A00', carrierName: 'TRANSPORTADORA TESTE', actualDepartureTime: saida, plannedDepartureTime: saida, plannedArrivalTime: antes((desl || passa || 1) + 1), actualUnlockTime: antes(desl), unlockTime: antes(desl), driverName: 'dado que a tela não usa' },
-      paradas: [{ sortNum: 1, networkCode: de[0], networkName: de[1] }, ...(passa ? [{ sortNum: 2, networkCode: A.BASE, networkName: 'MG CGE', unlockTime: antes(passa) }] : []), { sortNum: 3, networkCode: para[0], networkName: para[1], unlockTime: antes(desl), optUnloadEndTime: fim && !soPlanilha ? antes(fim) : null }] };
+      paradas: [{ sortNum: 1, networkCode: de[0], networkName: de[1] }, ...(passa ? [{ sortNum: 2, networkCode: A.BASE, networkName: 'MG CGE', unlockTime: antes(passa), optUnloadEndTime: fim ? antes(fim) : null }] : []), { sortNum: 3, networkCode: para[0], networkName: para[1], unlockTime: antes(desl), optUnloadEndTime: fim && !soPlanilha && !passa ? antes(fim) : null }] };
   });
 }
 

@@ -59,7 +59,7 @@
   }
   /** guarda o que faltava na primeira leitura depois do prazo: quem sumir da lista depois disso "chegou depois do prazo" */
   function marcarPrazo(t) {
-    for (const x of E.linhas([t])) if (x.sit.chave === 'vencido' && !S.prazo[x.chave]) S.prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens };
+    for (const x of E.linhas([t])) if (x.sit.fase === 'vencido' && !S.prazo[x.chave]) S.prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens };
   }
   /** TÉRMINO DESCARGA da planilha do Feishu, para o veículo sem término no JMS. Com falha, segue o que já tinha lido e avisa */
   async function lerPlanilha() {
@@ -96,7 +96,7 @@
       const total = fila.length; let feitas = 0, inteiro = false;
       S.novos = new Set(fila.filter((v) => ordem.get(v.id) < 3 && !S.cache.has(v.id)).map((v) => v.id)); S.listou = true; desenhar();   // enquanto não zera, a tela avisa que o número é parcial
       // primeiro o que corre o prazo e o que foi deslacrado no período; depois as viagens mais novas
-      const peso = (v) => { const t = S.cache.get(v.id); return t && E.linhas([t]).some((x) => ['prazo', 'concluido', 'alerta'].includes(x.sit.chave)) ? 0 : ordem.get(v.id); };
+      const peso = (v) => { const t = S.cache.get(v.id); return t && E.linhas([t]).some((x) => x.sit.fase === 'prazo' || x.sit.fase === 'alerta') ? 0 : ordem.get(v.id); };
       fila.sort((a, b) => peso(a) - peso(b) || String(b.r.actualDepartureTime || b.r.plannedDepartureTime).localeCompare(String(a.r.actualDepartureTime || a.r.plannedDepartureTime)));
       await Promise.all(Array.from({ length: PARALELO }, async () => {
         while (fila.length && vale() && Date.now() < limite) {
@@ -141,9 +141,9 @@
   const DURA = 30e3;          // cada alerta: 30 s de sirene e voz, depois some sozinho (pré-alerta uma vez, tempo esgotado uma vez)
   const DURA_VENCIDO = 360;   // ao abrir a tela, só avisa o esgotado de até 1 h atrás
   /** chegadas que pedem ação agora: pré-alerta e tempo esgotado há pouco */
-  const emAlerta = () => E.linhas(todas()).filter((x) => x.dir === 'chega' && x.pend && (x.sit.chave === 'alerta' || (x.sit.chave === 'vencido' && x.sit.min <= DURA_VENCIDO)))
-    .sort((a, b) => (a.sit.chave === b.sit.chave ? (a.sit.chave === 'alerta' ? b.sit.min - a.sit.min : a.sit.min - b.sit.min) : a.sit.chave === 'alerta' ? -1 : 1));
-  const idAlerta = (x) => x.chave + '|' + x.sit.chave;
+  const emAlerta = () => E.linhas(todas()).filter((x) => x.dir === 'chega' && x.pend && (x.sit.fase === 'alerta' || (x.sit.fase === 'vencido' && x.sit.min <= DURA_VENCIDO)))
+    .sort((a, b) => (a.sit.fase === b.sit.fase ? (a.sit.fase === 'alerta' ? b.sit.min - a.sit.min : a.sit.min - b.sit.min) : a.sit.fase === 'alerta' ? -1 : 1));
+  const idAlerta = (x) => x.chave + '|' + x.sit.fase;
   const comSom = () => S.voz && S.aba === 'tv';   // o som sai só do Painel de TV; no gerencial o alerta é só visual
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   /** os que estão no quadro agora */
@@ -154,7 +154,7 @@
     S.tocando = noAr().concat(novos).map(idAlerta);
     S.fimAlerta = agora + Math.max(DURA, 10e3 * S.tocando.length);   // muitos de uma vez: tempo para falar todos
     for (const x of novos) {
-      const id = idAlerta(x), k = x.sit.chave; S.avisados[id] = agora;
+      const id = idAlerta(x), k = x.sit.fase; S.avisados[id] = agora;
       Aviso.mostrar(id, (k === 'alerta' ? 'PRÉ-ALERTA 4h30 · ' : 'TEMPO ESGOTADO · ') + (x.t.placa || x.t.id),
         nf(x.pend) + ' remessas sem descarga. ' + x.origem + ' → CGE. ID ' + x.t.id + '. Deslacre ' + hora(x.g.deslacre) + '.');
     }
@@ -168,12 +168,12 @@
     soando = true;
     let vez = 0, fala = 12e3;
     for (let l; (l = noAr()).length;) {
-      if (comSom()) sirene(l.some((x) => x.sit.chave === 'vencido'));
+      if (comSom()) sirene(l.some((x) => x.sit.fase === 'vencido'));
       await espera(1900);
       l = noAr();
       if (!comSom() || !l.length || (vez && S.fimAlerta - Date.now() < fala)) continue;   // não começa uma frase que seria cortada no meio
       const x = l[vez++ % l.length], t0 = Date.now();
-      await Promise.race([Voz.falar(fraseDe(x, x.sit.chave)), espera(Math.max(0, S.fimAlerta - t0))]);
+      await Promise.race([Voz.falar(fraseDe(x, x.sit.fase)), espera(Math.max(0, S.fimAlerta - t0))]);
       fala = Date.now() - t0 + 500;
     }
     soando = false; encerrar(S.tocando);
@@ -190,7 +190,7 @@
     const l = noAr();
     $('alertas').className = l.length ? 'soando' : '';
     $('alertas').innerHTML = !l.length ? '' : `<div class="alT"><b>⚠ ${nf(l.length)} ${l.length === 1 ? 'veículo pede' : 'veículos pedem'} ação no recebimento</b><button type="button" data-ciente="*">${l.length > 1 ? 'Ciente de todos' : 'Ciente'}</button></div>` +
-      l.slice(0, 6).map((x) => `<div class="al ${x.sit.chave}"><span class="alF">${x.sit.chave === 'alerta' ? 'PRÉ-ALERTA' : 'TEMPO ESGOTADO'}</span><span class="alC" data-fim="${fimDoPrazo(x)}"></span>
+      l.slice(0, 6).map((x) => `<div class="al ${x.sit.fase}"><span class="alF">${x.sit.fase === 'alerta' ? 'PRÉ-ALERTA' : 'TEMPO ESGOTADO'}</span><span class="alC" data-fim="${fimDoPrazo(x)}"></span>
         <span class="alI"><b>${esc(x.t.placa || '—')}</b> · ${esc(x.origem)} → CGE · ID ${esc(x.t.id)} · <b>${nf(x.pend)}</b> remessas</span>${l.length > 1 ? `<button type="button" data-ciente="${esc(idAlerta(x))}">Ciente</button>` : '<span></span>'}</div>`).join('') +
       (l.length > 6 ? `<div>e mais ${nf(l.length - 6)} na lista</div>` : '');
     document.title = (l.length ? '⚠ (' + l.length + ') ' : '') + 'Expedido e Não Chegou · CGE';
@@ -215,7 +215,7 @@
     }
     return l;
   }
-  const porUrgencia = (a, b) => ORDEM[a.sit.chave] - ORDEM[b.sit.chave] || (['alerta', 'concluido', 'prazo'].includes(a.sit.chave) ? b.sit.min - a.sit.min : 0) || b.c.pend - a.c.pend || (b.p.carregado || 0) - (a.p.carregado || 0);
+  const porUrgencia = (a, b) => ORDEM[a.sit.chave] - ORDEM[b.sit.chave] || (['alerta', 'prazo'].includes(a.sit.chave) ? b.sit.min - a.sit.min : 0) || b.c.pend - a.c.pend || (b.p.carregado || 0) - (a.p.carregado || 0);
   function filtradas(dir) {
     const b = $('busca').value.trim().toUpperCase(), f = $('fsit').value;
     return veiculos(dir)
@@ -230,9 +230,9 @@
   const quandoEnc = (t, c) => hora(E.agoraBR(t.enc)) + (atrasoEnc(t, c.deslacre) <= 0 ? ' · no prazo' : ' · ' + dur(atrasoEnc(t, c.deslacre)) + ' depois do prazo');
   /** a mesma linha de veículo em todas as listas */
   function linhaVeic(v) {
-    const { t, p, c, sit } = v, cor = ['prazo', 'concluido', 'alerta'].includes(sit.chave), varios = v.ls.filter((x) => x.pend).length > 1;
+    const { t, p, c, sit } = v, cor = sit.fase === 'prazo' || sit.fase === 'alerta', varios = v.ls.filter((x) => x.pend).length > 1;
     const quase = v.dir === 'chega' && c.falta > 0.9 * p.carregado;
-    return `<tr class="${sit.chave}"><td><span class="tag ${sit.chave}">${ROTULO[sit.chave]}</span>${cor ? `<small>${sit.fim ? 'prazo de 5 h acaba em ' : 'faltam '}${dur(E.PRAZO_MIN - sit.min)}</small>` : sit.chave === 'vencido' ? `<small>há ${dur(sit.min - E.PRAZO_MIN)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>` : ''}</td>
+    return `<tr class="${sit.chave}"><td><span class="tag ${sit.chave}">${ROTULO[sit.chave]}</span>${cor ? `<small>${sit.fim ? 'prazo de 5 h acaba em ' : 'faltam '}${dur(E.PRAZO_MIN - sit.min)}</small>` : sit.fase ? `<small>${sit.fim ? 'passou das 5 h ' : ''}há ${dur(sit.min - E.PRAZO_MIN)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>` : ''}</td>
       <td><b class="pl">${esc(t.placa || '—')}</b><small>${esc(t.id)}</small></td><td>${esc(p.origem)} → <b>${esc(v.destinos.join(', '))}</b><small>${esc(t.nome)}</small></td>
       <td>${c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}</small>` : '—'}</td><td class="q">${nf(p.carregado)}</td>
       <td class="q rec">${c.desl ? nf(c.recebido) : '—'}${!c.desl && p.carregado > c.sem ? `<small>${nf(p.carregado - c.sem)} já bipadas, falta o deslacre</small>` : ''}</td>
@@ -358,18 +358,18 @@
   const relogio = (seg) => { const a = Math.abs(seg); return Math.floor(a / 3600) + ':' + String(Math.floor((a % 3600) / 60)).padStart(2, '0') + ':' + String(a % 60).padStart(2, '0'); };
   const fimDoPrazo = (x) => E.msBR(x.g.deslacre) + E.PRAZO_MIN * 60e3;
   const faseDe = (fim) => { const r = fim - Date.now(); return r <= 0 ? 'vencido' : r <= (E.PRAZO_MIN - E.AVISO_MIN) * 60e3 ? 'alerta' : 'prazo'; };
-  const textoFase = { prazo: 'EM DESCARGA', concluido: 'CONCLUÍDO COM FALTA', alerta: 'PRÉ-ALERTA · 4h30', vencido: 'TEMPO ESGOTADO' };
+  const textoFase = { prazo: 'EM DESCARGA', alerta: 'PRÉ-ALERTA · 4h30', vencido: 'TEMPO ESGOTADO' }, textoConcluido = { prazo: 'CONCLUÍDO COM FALTA', alerta: 'CONCLUÍDO · 4h30', vencido: 'CONCLUÍDO · 5 h' };
   let pagina = 0;
   /** cronômetros: os veículos do dia e, à parte, os do T3 anterior cujo prazo de 5 h termina hoje (não entram nos números) */
   const anterior = (x) => E.diaOp(x.g.deslacre) !== hoje();
   function comTimer() {
-    const prio = { alerta: 0, concluido: 1, prazo: 2, vencido: 3, enc: 4 }, h = hoje();
+    const prio = ({ sit }) => (!sit.fase ? 4 : sit.fase === 'vencido' ? 3 : sit.fase === 'alerta' ? 0 : sit.fim ? 1 : 2), h = hoje();
     return E.linhas(todas()).filter((x) => x.dir === 'chega' && x.g.deslacre && x.pend && (!anterior(x) || E.diaOp(E.agoraBR(fimDoPrazo(x))) === h))
-      .sort((a, b) => prio[a.sit.chave] - prio[b.sit.chave] || (a.sit.chave === 'vencido' ? a.sit.min - b.sit.min : b.sit.min - a.sit.min));
+      .sort((a, b) => prio(a) - prio(b) || (a.sit.fase === 'vencido' ? a.sit.min - b.sit.min : b.sit.min - a.sit.min));
   }
   function tv() {
     const dia = hoje();
-    const r = E.somar(viagens(), 'chega'), l = comTimer(), n = (k) => l.filter((x) => !anterior(x) && x.sit.parte === k).length, ant = l.filter(anterior).length;
+    const r = E.somar(viagens(), 'chega'), l = comTimer(), n = (k) => l.filter((x) => !anterior(x) && x.sit.chave === k).length, ant = l.filter(anterior).length;
     const partes = partesDe(r, 'chega').map((p) => (p[0] === 'ok' ? p : [p[0], { prazo: 'Em descarga', alerta: 'Pré-alerta', concluido: 'Concluído com falta', vencido: 'Tempo esgotado', enc: 'ENC lançado' }[p[0]], p[2], n(p[0])]));
     $('tvCorpo').innerHTML = `<div class="tvH">${trio(r, 'chega')}${pilha(partes)}</div>${turnos('chega')}
       <div class="tvT"><h2>Veículos em descarga ou com remessas que não chegaram</h2>${ant ? `<span class="ant">+ <b>${nf(ant)}</b> do T3 anterior</span>` : ''}<small id="tvPag"></small></div><div class="tvV" id="tvV"></div>`;
@@ -383,7 +383,7 @@
     const celular = innerWidth <= 700, min = innerHeight < 900 ? 1 : 1.2, G = 12, mw = 300 * min, mh = 168 * min, W = area.clientWidth;
     let H = innerHeight - area.getBoundingClientRect().top - scrollY - G; if (H < mh) H = 2 * mh + G;
     const maxC = Math.max(1, Math.floor((W + G) / (mw + G))), maxL = Math.max(1, Math.floor((H + G) / (mh + G))), cabe = celular ? 20 : maxC * maxL;
-    const fixos = l.filter((x) => x.sit.chave === 'alerta').slice(0, Math.ceil(cabe / 2)), resto = l.filter((x) => !fixos.includes(x));
+    const fixos = l.filter((x) => x.sit.fase === 'alerta').slice(0, Math.ceil(cabe / 2)), resto = l.filter((x) => !fixos.includes(x));
     const vagas = Math.max(1, cabe - fixos.length), paginas = Math.max(1, Math.ceil(resto.length / vagas)), n = Math.max(1, paginas > 1 ? cabe : l.length);
     let melhor = { e: 0, c: 1, f: 1 };
     for (let f = 1; f <= maxL; f++) { const c = Math.ceil(n / f), w = (W - (c - 1) * G) / c, h = (H - (f - 1) * G) / f, e = Math.min(w / 300, h / 168, 2.6) * (h > 0.8 * w ? 0.8 : 1); if (c <= maxC && e > melhor.e + 0.01) melhor = { e, c, f, r: Math.min(w / 300, h / 168, 2.6) }; }
@@ -400,9 +400,9 @@
     $('tvRel').textContent = E.agoraBR().slice(11, 16);
     for (const c of document.querySelectorAll('#alertas .alC')) c.textContent = textoRelogio(Number(c.dataset.fim));
     for (const c of document.querySelectorAll('#tvV .tc:not(.enc)')) {
-      const fim = Number(c.dataset.fim), t = faseDe(fim), fase = t === 'prazo' && 'concluido' in c.dataset ? 'concluido' : t;
-      c.className = 'tc ' + fase;
-      c.querySelector('.tcF').textContent = textoFase[fase];
+      const fim = Number(c.dataset.fim), fase = faseDe(fim), conc = 'concluido' in c.dataset;
+      c.className = 'tc ' + (conc && fase === 'prazo' ? 'concluido' : fase);
+      c.querySelector('.tcF').textContent = (conc ? textoConcluido : textoFase)[fase];
       c.querySelector('.tcC').textContent = textoRelogio(fim);
       c.querySelector('.tcB i').style.width = (fase === 'vencido' ? 100 : Math.min(100, (100 * (fim - Date.now())) / (E.PRAZO_MIN * 60e3))) + '%';   // esvazia com o tempo
     }
@@ -428,7 +428,7 @@
   const COLS = [['Remessa', 20], ['Saca / lote', 18], ['Situação', 34], ['Bipe de carregamento', 20], ['Próxima parada', 22], ['Destino final', 22], ['Placa', 11], ['Viagem', 24], ['Linha', 30], ['Tipo', 12], ['Origem', 22], ['Destino da descarga', 22], ['Saída', 18], ['Deslacre', 18], ['Dia (06h às 06h)', 16], ['Turno', 8], ['Prazo (deslacre + 5 h)', 20]];
   const limite = (d) => (E.msBR(d) === null ? '' : E.agoraBR(E.msBR(d) + E.PRAZO_MIN * 60e3));
   function remessas(x) {
-    const sit = { vencido: 'Expedido e não chegou (tempo esgotado)', alerta: x.sit.fechado ? 'Expedido e não chegou (descarga concluída, pré-alerta)' : 'Em descarga (pré-alerta)', concluido: 'Expedido e não chegou (descarga concluída)', prazo: 'Em descarga', enc: 'Expedido e não chegou (ENC lançado)', transito: 'Sem deslacre no destino', falta: 'Expedido e não chegou', ok: '' }[x.sit.chave];
+    const sit = { vencido: 'Expedido e não chegou (tempo esgotado)', alerta: 'Em descarga (pré-alerta)', concluido: 'Expedido e não chegou (descarga concluída)', prazo: 'Em descarga', enc: 'Expedido e não chegou (ENC lançado)', transito: 'Sem deslacre no destino', falta: 'Expedido e não chegou', ok: '' }[x.sit.chave];
     const linha = (i, s) => [i[0], i[1], s, i[2], i[3], i[4], x.t.placa, x.t.id, x.t.nome, x.t.sec ? 'secundária' : 'principal', x.origem, x.destino, x.t.saida, x.g.deslacre, E.diaOp(x.g.deslacre), E.turno(x.g.deslacre), x.dir === 'chega' ? limite(x.g.deslacre) : ''];
     const l = x.g.itens.map((i) => linha(i, sit));
     const antes = x.dir === 'chega' && S.prazo[x.chave];   // o que faltava quando o prazo venceu e já foi registrado
