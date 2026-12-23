@@ -20,6 +20,8 @@ test('lê principais e secundárias e fecha a conta de cada veículo: planejado 
   assert.deepEqual(conta('DKGXTESTE10'), [['chega', 220, 0, 12, 'concluido']], 'descarga concluída no JMS: o que falta já não chegou');
   assert.deepEqual(conta('SRTRTESTE11'), [['chega', 160, 9, 0, 'prazo']], 'secundária não traz o término no JMS'); t.SRTRTESTE11.fimPlan = casos.find((c) => c.id === 'SRTRTESTE11').fimPlanilha; assert.deepEqual(conta('SRTRTESTE11'), [['chega', 160, 0, 9, 'concluido']], 'com o término da planilha, fecha');
   assert.ok(Object.values(t).every((x) => x.completa));
+  // deslacre só na planilha: fora da conta sem ela; com ela, entra e fecha com o término da planilha
+  assert.deepEqual(conta('DKGXTESTE16'), [['chega', 0, 0, 0, 'transito']]); const so = casos.find((c) => c.id === 'DKGXTESTE16'); t.DKGXTESTE16 = E.comPlanilha({ ...t.DKGXTESTE16, deslPlan: so.deslPlanilha, fimPlan: so.fimPlanilha }); assert.deepEqual(conta('DKGXTESTE16'), [['chega', 130, 0, 10, 'concluido']]);
   assert.deepEqual(conta('DKGXTESTE12'), [['chega', 260, 0, 15, 'concluido']], 'concluída continua concluída depois das 5 h'); assert.deepEqual(conta('DKGXTESTE13'), [['chega', 100, 0, 20, 'concluido']], 'término antes do deslacre registrado: já terminou');
   assert.deepEqual(conta('DKGXTESTE14'), [['sai', 140, 0, 11, 'concluido']], 'saída principal: término na parada do destino'); assert.deepEqual(conta('SRTRTESTE15'), [['sai', 170, 0, 14, 'vencido']], 'saída secundária: 5 h do deslacre no destino');
   // o término é procurado até aparecer, mesmo depois das 5 h; achado, não pede as paradas de novo
@@ -40,6 +42,17 @@ test('o que falta só vira "expedido e não chegou" com a descarga concluída, 5
   assert.deepEqual(ve('12:00', { fim: '2026-12-23 09:00:00' }), [0, 7, 'concluido', 'prazo'], 'o término do JMS vale mesmo com o deslacre registrado depois'); assert.deepEqual(ve('12:00', { plan: '2026-12-23 09:00:00' }), [7, 0, 'prazo', 'prazo'], 'na planilha, término antes do deslacre é erro de digitação'); assert.deepEqual(ve('12:00', { plan: '2026-12-23 13:00:00' }), [7, 0, 'prazo', 'prazo'], 'término no futuro também');
   const sai = (hora, op) => ve(hora, { dir: 'sai', ...op }); assert.deepEqual(sai('10:30'), [7, 0, 'prazo', undefined]); assert.deepEqual(sai('14:40'), [7, 0, 'prazo', undefined], 'na expedição não há pré-alerta'); assert.deepEqual(sai('15:00'), [0, 7, 'vencido', undefined]);
   assert.deepEqual(sai('11:00', { fim: '2026-12-23 10:50:00' }), [0, 7, 'concluido', undefined]); assert.deepEqual(sai('11:00', { plan: '2026-12-23 10:50:00', enc: 1 }), [7, 0, 'prazo', undefined], 'planilha e ENC são do recebimento');
+});
+
+test('o deslacre da planilha só vale no que chega, sem deslacre no JMS e com horário possível', () => {
+  const agora = '2026-12-23 12:00:00', ve = (deslPlan, { desl = '', dir = 'chega', fimPlan = '' } = {}) => {
+    const t = { id: 'X', saida: '2026-12-23 04:00:00', deslPlan, fimPlan, pernas: [{ dir, origem: 'SP BRE', carregado: 100, grupos: [{ destino: 'MG CGE', deslacre: desl, fim: '', itens: [['r1'], ['r2']] }] }] }, x = E.comPlanilha(t, agora), c = E.conta(x, x.pernas[0], agora);
+    assert.equal(t.pernas[0].grupos[0].deslacre, desl, 'a viagem lida do JMS não muda'); return [c.deslacre, c.deslPlanilha, c.aberto, c.falta];
+  };
+  assert.deepEqual(ve('2026-12-23 09:48:00'), ['2026-12-23 09:48:00', true, 2, 0]); assert.deepEqual(ve('2026-12-23 09:48:00', { fimPlan: '2026-12-23 11:42:00' }), ['2026-12-23 09:48:00', true, 0, 2]); assert.deepEqual(ve('2026-12-23 06:30:00'), ['2026-12-23 06:30:00', true, 0, 2], '5 h do deslacre da planilha também fecham');
+  assert.deepEqual(ve('2026-12-23 09:48:00', { desl: '2026-12-23 10:00:00' }), ['2026-12-23 10:00:00', false, 2, 0], 'o do JMS manda');
+  for (const [d, op] of [['', {}], ['2026-12-23 13:00:00', {}], ['2026-12-23 03:00:00', {}], ['2026-12-23 09:48:00', { dir: 'sai' }]]) assert.deepEqual(ve(d, op), ['', false, 0, 0]);
+  const v = (deslPlan) => ({ deslPlan, r: { startCode: '1', endCode: E.BASE } }), p = (d) => E.prioridade(v(d), '2026-12-23', '2026-12-23', '2026-12-23'); assert.deepEqual([p('2026-12-23 09:48:00'), p('2026-12-20 09:48:00'), p('')], [0, 3, 3]);
 });
 
 test('o servidor só deixa passar os campos usados, exige token e recusa o que não é consulta', async () => {

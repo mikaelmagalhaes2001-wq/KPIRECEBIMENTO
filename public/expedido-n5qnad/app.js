@@ -13,7 +13,7 @@
   const rotulo = (k, dir) => (dir === 'sai' && k === 'vencido' ? 'Passou de 5 h' : ROTULO[k]);   // na saída não há prazo a cumprir: as 5 h só fecham a conta
   const ORDEM = { alerta: 0, vencido: 1, concluido: 2, prazo: 3, enc: 4, transito: 5, ok: 6 };
   const CICLO = 3 * 60e3, PARALELO = 3;
-  const S = { aba: 'chega', cache: new Map(), ids: [], lendo: false, vez: 0, prog: 0, msg: '', erro: '', lidoEm: 0, avisados: {}, enc: {}, tocando: [], fimAlerta: 0, prazo: {}, vendo: null, voz: true, forcar: 0, listou: false, novos: new Set(), fins: {}, planErro: '' };
+  const S = { aba: 'chega', cache: new Map(), ids: [], lendo: false, vez: 0, prog: 0, msg: '', erro: '', lidoEm: 0, avisados: {}, enc: {}, tocando: [], fimAlerta: 0, prazo: {}, vendo: null, voz: true, forcar: 0, listou: false, novos: new Set(), plan: {}, planErro: '' };
 
   // ---------- JMS (somente consulta) ----------
   class SemSessao extends Error {}
@@ -42,7 +42,9 @@
   }
 
   // ---------- leitura ----------
-  const todas = () => S.ids.map((id) => S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; t.fimPlan = S.fins[t.id] || ''; return t; });   // tudo o que foi lido: é o que alimenta o alerta
+  /** a viagem com o que a planilha do Feishu completa: deslacre e término da descarga, cada um só quando o JMS não tem */
+  const completar = (t) => { const x = S.plan[t.id] || {}; t.deslPlan = x.deslacre || ''; t.fimPlan = x.fim || ''; return E.comPlanilha(t); };
+  const todas = () => S.ids.map((id) => S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); });   // tudo o que foi lido: é o que alimenta o alerta
   // mesma regra em todas as telas (E.recorte); muda só o período: abas = De/Até, Painel = o dia de "Até", TV = hoje
   const corta = (de, ate) => todas().map((t) => E.recorte(t, de, ate, hoje())).filter(Boolean);
   const diaTela = () => (S.aba === 'tv' ? hoje() : $('ate').value);
@@ -55,24 +57,24 @@
     const velhas = [], corte = E.somaDia(hoje(), -35);
     for (const k in g) if (k.startsWith('v:')) { if (g[k].v === E.VERSAO && String(g[k].saida).slice(0, 10) >= corte) S.cache.set(k.slice(2), g[k]); else velhas.push(k); }
     if (velhas.length) Guarda.apagar(velhas);   // regra antiga ou mais de 35 dias
-    S.avisados = Object.fromEntries(Object.entries(g.avisados || {}).filter((x) => x[1] > Date.now() - 7 * 864e5)); S.enc = Object.fromEntries(Object.entries(g.enc || {}).filter((x) => x[1] > Date.now() - 35 * 864e5)); S.voz = g.voz !== false; S.prazo = g.regra === E.VERSAO ? g.prazo || {} : {}; S.ids = g.ids || []; S.fins = g.fins || {};
+    S.avisados = Object.fromEntries(Object.entries(g.avisados || {}).filter((x) => x[1] > Date.now() - 7 * 864e5)); S.enc = Object.fromEntries(Object.entries(g.enc || {}).filter((x) => x[1] > Date.now() - 35 * 864e5)); S.voz = g.voz !== false; S.prazo = g.regra === E.VERSAO ? g.prazo || {} : {}; S.ids = g.ids || []; S.plan = g.plan || {}; if (g.fins) Guarda.apagar(['fins']);
     if (g.regra !== E.VERSAO) Guarda.gravar({ regra: E.VERSAO, prazo: {} });
   }
   /** guarda o que faltava na primeira leitura depois do prazo: quem sumir da lista depois disso "chegou depois do prazo" */
   function marcarPrazo(t) {
-    for (const x of E.linhas([t])) if (x.sit.fase === 'vencido' && !S.prazo[x.chave]) S.prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens };
+    for (const x of E.linhas([completar(t)])) if (x.sit.fase === 'vencido' && !S.prazo[x.chave]) S.prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens };
   }
-  /** TÉRMINO DESCARGA da planilha do Feishu, para o veículo sem término no JMS. Com falha, segue o que já tinha lido e avisa */
+  /** DESLACRE e TÉRMINO DESCARGA da planilha do Feishu, para o veículo que não os tem no JMS. Com falha, segue o que já tinha lido e avisa */
   async function lerPlanilha() {
     const tk = ((await salvo()) || {}).valor; if (!tk) return;
     try {
       const r = await fetch('/api/planilha', { credentials: 'omit', signal: AbortSignal.timeout(120000), headers: { authToken: tk } }), j = await r.json();
       if (r.status === 401) return;   // token recusado: a leitura do JMS já avisa
       if (j.erro || !j.linhas) throw new Error(j.erro || 'o servidor da página respondeu ' + r.status);
-      const m = j.configurada ? ANREC.horarios(j.linhas) : new Map(), fins = {};
-      for (const id of S.ids) { const x = m.get(id.toUpperCase()); if (x && x.fim) fins[id] = x.fim; }
-      S.fins = fins; S.planErro = ''; Guarda.gravar({ fins });
-    } catch (e) { S.planErro = 'planilha do Feishu não lida: conclusão da descarga só pelo JMS'; }
+      const m = j.configurada ? ANREC.horarios(j.linhas) : new Map(), plan = {};
+      for (const id of S.ids) { const x = m.get(id.toUpperCase()); if (x && (x.deslacre || x.fim)) plan[id] = { deslacre: x.deslacre, fim: x.fim }; }
+      S.plan = plan; S.planErro = ''; Guarda.gravar({ plan });
+    } catch (e) { S.planErro = 'planilha do Feishu não lida: deslacre e conclusão da descarga só pelo JMS'; }
     desenhar();
   }
   async function ler(tudo) {
@@ -91,13 +93,14 @@
       for (const [a, b] of faixas) for (const v of await E.listar(api, a, b)) achadas.set(v.id, v);
       const lista = [...achadas.values()]; if (!vale()) return;
       S.ids = lista.map((v) => v.id); lerPlanilha();
+      for (const v of lista) v.deslPlan = (S.plan[v.id] || {}).deslacre || '';
       const ordem = new Map(lista.map((v) => [v.id, E.prioridade(v, $('de').value, $('ate').value, hoje())]));
-      const fila = lista.filter((v) => { if (ordem.get(v.id) === null) return false; const t = S.cache.get(v.id); return E.precisaReler(t, v) || E.msBR(t.lidoEm) < S.forcar - 1000; });
+      const fila = lista.filter((v) => { if (ordem.get(v.id) === null) return false; const t = S.cache.get(v.id); return E.precisaReler(t && completar(t), v) || E.msBR(t.lidoEm) < S.forcar - 1000; });
       const limite = Date.now() + 100e3;   // lê em fatias: a cada 100 s volta à lista de viagens, com o prazo correndo na frente
       const total = fila.length; let feitas = 0, inteiro = false;
       S.novos = new Set(fila.filter((v) => ordem.get(v.id) < 3 && !S.cache.has(v.id)).map((v) => v.id)); S.listou = true; desenhar();   // enquanto não zera, a tela avisa que o número é parcial
       // primeiro o que corre o prazo e o que foi deslacrado no período; depois as viagens mais novas
-      const peso = (v) => { const t = S.cache.get(v.id); return t && E.linhas([t]).some((x) => x.sit.fase === 'prazo' || x.sit.fase === 'alerta') ? 0 : ordem.get(v.id); };
+      const peso = (v) => { const t = S.cache.get(v.id); return t && E.linhas([completar(t)]).some((x) => x.sit.fase === 'prazo' || x.sit.fase === 'alerta') ? 0 : ordem.get(v.id); };
       fila.sort((a, b) => peso(a) - peso(b) || String(b.r.actualDepartureTime || b.r.plannedDepartureTime).localeCompare(String(a.r.actualDepartureTime || a.r.plannedDepartureTime)));
       await Promise.all(Array.from({ length: PARALELO }, async () => {
         while (fila.length && vale() && Date.now() < limite) {
@@ -235,7 +238,7 @@
     const quase = v.dir === 'chega' && c.falta > 0.9 * p.carregado;
     return `<tr class="${sit.chave}"><td><span class="tag ${sit.chave}">${rotulo(sit.chave, v.dir)}</span>${relogio5 ? `<small>${resta > 0 ? (sit.fim ? 'prazo de 5 h acaba em ' : 'faltam ') + dur(resta) : (sit.fim ? 'passou das 5 h ' : '') + 'há ' + dur(-resta)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>` : ''}</td>
       <td><b class="pl">${esc(t.placa || '—')}</b><small>${esc(t.id)}</small></td><td>${esc(p.origem)} → <b>${esc(v.destinos.join(', '))}</b><small>${esc(t.nome)}</small></td>
-      <td>${c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}</small>` : '—'}</td><td class="q">${nf(p.carregado)}</td>
+      <td>${c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}${c.deslPlanilha ? ' · Feishu' : ''}</small>` : '—'}</td><td class="q">${nf(p.carregado)}</td>
       <td class="q rec">${c.desl ? nf(c.recebido) : '—'}${!c.desl && p.carregado > c.sem ? `<small>${nf(p.carregado - c.sem)} já bipadas, falta o deslacre</small>` : ''}</td>
       <td class="q abe">${c.desl ? nf(c.aberto) : '—'}</td><td class="q nao">${c.desl ? nf(c.falta) : '—'}${quase ? '<small>quase nada bipado na descarga</small>' : ''}${varios ? `<small>${v.ls.filter((x) => x.pend).map((x) => esc(x.destino) + ' ' + nf(x.pend)).join(' · ')}</small>` : ''}</td>
       <td>${c.desl ? medidor(c.recebido, c.carregado) : '—'}</td>

@@ -127,7 +127,7 @@
           const c = Math.max(n, divide ? await paraCge(o) : num(o.scanWaybillNum)); carregado += c;
           nomes.push({ nome: o.scanNetworkName || String(o.scanNetworkCode), falta: n, carregado: c });
         }
-        if (direta) fim = await termino('chega', 'MG CGE', desl, itens, async () => (await lerParadas()).find((x) => String(x.networkCode) === BASE) || {});
+        if (direta) fim = await termino('chega', 'MG CGE', desl || txt(v.deslPlan), itens, async () => (await lerParadas()).find((x) => String(x.networkCode) === BASE) || {});
         if (carregado) {
           const principal = nomes.slice().sort((a, b) => b.falta - a.falta || b.carregado - a.carregado)[0];
           pernas.push({ dir: 'chega', origem: principal.nome, carregado, grupos: [{ destino: 'MG CGE', deslacre: desl, fim, itens }] });
@@ -138,6 +138,13 @@
       saida: txt(r.actualDepartureTime) || txt(r.plannedDepartureTime), chegada: chegadaDe(r), previsto: txt(r.plannedArrivalTime), pernas, base, completa, lidoEm: agoraBR() };
   }
 
+  /** no que CHEGA, sem deslacre do CGE no JMS vale o DESLACRE da planilha (t.deslPlan, posto pela tela; pedido de 23/12/2026). Antes da saída da origem ou no futuro
+      é erro de digitação. Não altera a viagem lida (devolve outra): quando o JMS registrar o deslacre, vale o dele */
+  function comPlanilha(t, agora) {
+    const d = msBR(t.deslPlan), falta = (p) => p.dir === 'chega' && p.grupos.some((g) => !g.deslacre);
+    if (d === null || d > msBR(agora || agoraBR()) || d < msBR(t.saida) || !t.pernas.some(falta)) return t;
+    return Object.assign({}, t, { pernas: t.pernas.map((p) => (!falta(p) ? p : Object.assign({}, p, { grupos: p.grupos.map((g) => (g.deslacre ? g : Object.assign({}, g, { deslacre: t.deslPlan, deslPlanilha: true }))) }))) });
+  }
   /** término da descarga que vale: o do JMS, sempre (há deslacre registrado horas depois da descarga: DKGX26122200055 em 23/12/2026) ou, sem ele,
       o da planilha (t.fimPlan, posto pela tela), que é digitada: antes do deslacre ou no futuro é erro */
   function terminoDe(t, g, agora) {
@@ -175,7 +182,7 @@
     const n = (l) => l.reduce((s, g) => s + g.itens.length, 0), com = p.grupos.filter((g) => g.deslacre);
     const pend = n(com), sem = n(p.grupos) - pend, desl = com.length > 0, falta = n(com.filter((g) => situacao(t, p, g, agora).fechado));
     const carregado = desl ? Math.max(pend, p.carregado - sem) : 0;
-    return { desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '' };
+    return { desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '', deslPlanilha: com.some((g) => g.deslPlanilha) };
   }
 
   /** soma de um sentido. carregado, recebido, aberto e falta = só veículos deslacrados; semVeic e transito = ainda sem deslacre */
@@ -203,11 +210,12 @@
     return !ps.length ? null : ps.length === t.pernas.length ? t : Object.assign({}, t, { pernas: ps });
   }
 
-  /** ordem de leitura, só com o que a lista de viagens já diz (deslacre do destino final):
+  /** ordem de leitura, só com o que a lista de viagens já diz (deslacre do destino final) ou, no que chega, com o deslacre da planilha (v.deslPlan):
       0 = chegada deslacrada no período ou hoje; 1 = passa pelo CGE (o deslacre daqui só aparece lendo); 2 = saída deslacrada no período; 3 = o resto (sem deslacre);
       null = deslacrou fora do período e do dia: não muda nenhum número, não precisa ler */
   function prioridade(v, de, ate, hoje) {
     const r = v.r, d = deslacreDe(r), ontem = somaDia(hoje, -1), chega = String(r.endCode) === BASE, sai = String(r.startCode) === BASE;
+    if (!d && chega && v.deslPlan) { const dia = diaOp(v.deslPlan); return (dia >= de && dia <= ate) || dia === hoje ? 0 : 3; }
     if (d) {
       const dia = diaOp(d); if (dia < de && (sai || dia < ontem)) return null;
       if (chega) return (dia >= de && dia <= ate) || dia === hoje ? 0 : dia >= ontem ? 2 : null;
@@ -230,7 +238,7 @@
     return horasSaida < 96 ? idade >= 15 : idade >= 240;
   }
 
-  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
+  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, comPlanilha, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ENC = API;
 })(typeof window !== 'undefined' ? window : globalThis);
