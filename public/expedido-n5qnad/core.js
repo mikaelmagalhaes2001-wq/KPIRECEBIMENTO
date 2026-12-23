@@ -146,10 +146,11 @@
     return Object.assign({}, t, { pernas: t.pernas.map((p) => (!falta(p) ? p : Object.assign({}, p, { grupos: p.grupos.map((g) => (g.deslacre ? g : Object.assign({}, g, { deslacre: t.deslPlan, deslPlanilha: true }))) }))) });
   }
   /** término da descarga que vale: o do JMS, sempre (há deslacre registrado horas depois da descarga: DKGX26122200055 em 23/12/2026) ou, sem ele,
-      o da planilha (t.fimPlan, posto pela tela), que é digitada: antes do deslacre ou no futuro é erro */
+      o da planilha (t.fimPlan, posto pela tela). Ela é digitada: no futuro ou antes do deslacre é erro. O deslacre da comparação é o mais cedo entre o do JMS e o da
+      própria planilha, porque o do JMS às vezes é registrado depois da descarga (DKGX26122200186 em 22/12/2026) */
   function terminoDe(t, g, agora) {
-    const m = msBR(t.fimPlan);
-    return g.fim ? { fim: g.fim } : m !== null && m >= msBR(g.deslacre) && m <= msBR(agora) ? { fim: t.fimPlan, planilha: true } : { fim: '' };
+    const m = msBR(t.fimPlan), d = Math.min(...[g.deslacre, t.deslPlan].map(msBR).filter((x) => x !== null));
+    return g.fim ? { fim: g.fim } : m !== null && m >= d && m <= msBR(agora) ? { fim: t.fimPlan, planilha: true } : { fim: '' };
   }
   /** chave: ok | transito | concluido = descarga concluída com falta, a qualquer hora ; sem conclusão: prazo = em descarga | vencido = passou das 5 h ;
       só no que chega: alerta = passou de 4h30 sem conclusão | enc = ENC já lançado, marcado na tela.

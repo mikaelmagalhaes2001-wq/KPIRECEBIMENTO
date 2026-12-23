@@ -30,8 +30,8 @@ test('lê principais e secundárias e fecha a conta de cada veículo: planejado 
 });
 
 test('o que falta só vira "expedido e não chegou" com a descarga concluída, 5 h do deslacre ou ENC lançado', () => {
-  const D = '2026-12-23 10:00:00', ve = (hora, { fim = '', plan = '', enc = 0, dir = 'chega' } = {}) => {
-    const t = { id: 'X', enc, fimPlan: plan, pernas: [{ dir, origem: 'SP BRE', carregado: 100, grupos: [{ destino: 'MG CGE', deslacre: D, fim, itens: Array.from({ length: 7 }, (_, i) => ['r' + i]) }] }] };
+  const D = '2026-12-23 10:00:00', ve = (hora, { fim = '', plan = '', deslPlan = '', enc = 0, dir = 'chega' } = {}) => {
+    const t = { id: 'X', enc, fimPlan: plan, deslPlan, pernas: [{ dir, origem: 'SP BRE', carregado: 100, grupos: [{ destino: 'MG CGE', deslacre: D, fim, itens: Array.from({ length: 7 }, (_, i) => ['r' + i]) }] }] };
     const agora = '2026-12-23 ' + hora + ':00', s = E.somar([t], dir, agora), x = E.linhas([t], agora)[0]; assert.equal(s.carregado, s.recebido + s.aberto + s.falta); assert.equal(s.prazo + s.alerta + s.concluido + s.vencido + s.enc, 7); assert.equal(s.completos + s.emDescarga + s.comFalta, 1);
     return [s.aberto, s.falta, x.sit.chave, x.sit.fase];
   };
@@ -40,6 +40,7 @@ test('o que falta só vira "expedido e não chegou" com a descarga concluída, 5
   assert.deepEqual(ve('17:00', { fim: '2026-12-23 11:40:00' }), [0, 7, 'concluido', 'vencido'], 'passar das 5 h não desfaz a conclusão'); assert.deepEqual(ve('17:00', { plan: '2026-12-23 11:40:00' }), [0, 7, 'concluido', 'vencido']);
   assert.deepEqual(ve('12:00', { plan: '2026-12-23 11:40:00' }), [0, 7, 'concluido', 'prazo']); assert.deepEqual(ve('12:00', { enc: 1 }), [0, 7, 'enc', undefined]);
   assert.deepEqual(ve('12:00', { fim: '2026-12-23 09:00:00' }), [0, 7, 'concluido', 'prazo'], 'o término do JMS vale mesmo com o deslacre registrado depois'); assert.deepEqual(ve('12:00', { plan: '2026-12-23 09:00:00' }), [7, 0, 'prazo', 'prazo'], 'na planilha, término antes do deslacre é erro de digitação'); assert.deepEqual(ve('12:00', { plan: '2026-12-23 13:00:00' }), [7, 0, 'prazo', 'prazo'], 'término no futuro também');
+  assert.deepEqual(ve('12:00', { plan: '2026-12-23 09:20:00', deslPlan: '2026-12-23 08:10:00' }), [0, 7, 'concluido', 'prazo'], 'deslacre do JMS atrasado: vale o término que combina com o deslacre da própria planilha'); assert.deepEqual(ve('12:00', { plan: '2026-12-23 07:00:00', deslPlan: '2026-12-23 08:10:00' }), [7, 0, 'prazo', 'prazo'], 'término antes dos dois deslacres é erro');
   const sai = (hora, op) => ve(hora, { dir: 'sai', ...op }); assert.deepEqual(sai('10:30'), [7, 0, 'prazo', undefined]); assert.deepEqual(sai('14:40'), [7, 0, 'prazo', undefined], 'na expedição não há pré-alerta'); assert.deepEqual(sai('15:00'), [0, 7, 'vencido', undefined]);
   assert.deepEqual(sai('11:00', { fim: '2026-12-23 10:50:00' }), [0, 7, 'concluido', undefined]); assert.deepEqual(sai('11:00', { plan: '2026-12-23 10:50:00', enc: 1 }), [7, 0, 'prazo', undefined], 'planilha e ENC são do recebimento');
 });
