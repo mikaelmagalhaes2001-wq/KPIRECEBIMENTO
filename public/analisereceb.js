@@ -166,11 +166,16 @@
     const f = S.fs; if (f.erro) return `<span class="erro">Planilha do Feishu não lida: ${esc(f.erro)}${f.mapa ? ' (valendo a leitura das ' + A.agoraBR(f.em).slice(11, 16) + ')' : ''}</span>`;
     return f.sem ? 'Planilha do Feishu não configurada no servidor: valem só os horários do JMS' : f.mapa ? `Planilha do Feishu lida às <b>${A.agoraBR(f.em).slice(11, 16)}</b>, ${nf(f.mapa.size)} viagens com horário` : '';
   }
+  /** com token aceito o botão some do topo (fica o link do rodapé); volta quando falta o token ou o JMS o recusa */
+  function botoesTk() {
+    const tem = !!tkSalvo(), falta = S.acao === 'token';
+    $('token').hidden = tem && !falta; $('token').classList.toggle('falta', falta); $('trocar').hidden = !tem;
+  }
   function andamento() {
     const par = !!S.erro;
     $('vivo').className = 'live' + (S.lendo ? ' ler' : par ? ' par' : ''); $('liveTxt').textContent = S.lendo ? 'LENDO O JMS…' : par ? 'SEM LEITURA' : 'ATUALIZADO';
     $('progBox').classList.toggle('off', !S.lendo); $('prog').style.width = Math.round(S.prog * 100) + '%';
-    $('erro').textContent = S.erro; $('token').classList.toggle('falta', S.acao === 'token');
+    $('erro').textContent = S.erro; botoesTk();
     $('frescor').innerHTML = [S.msg && esc(S.msg), !S.lendo && S.lidoEm && `Lido às <b>${A.agoraBR(S.lidoEm).slice(11, 16)}</b>` + (S.ate >= hoje() ? ` · relê sozinho a cada ${CICLO_MIN} min` : ''), S.falhas && `<span class="erro">${nf(S.falhas)} ${S.falhas === 1 ? 'viagem não lida' : 'viagens não lidas'}: clique em Atualizar</span>`, planilhaTxt()].filter(Boolean).join(' · ');
   }
   function desenhar() {
@@ -241,7 +246,7 @@
     const t = tkSalvo(); $('tkValor').value = ''; $('tkApagar').hidden = !t;
     infoTk(t ? 'Token colado em ' + hora(A.agoraBR(t.em)) + '. Cole outro para trocar.' : ''); if (!$('dlgTk').open) $('dlgTk').showModal(); $('tkValor').focus();
   }
-  $('token').addEventListener('click', abrirTk);
+  $('token').addEventListener('click', abrirTk); $('trocar').addEventListener('click', abrirTk);
   $('tkFechar').addEventListener('click', () => $('dlgTk').close());
   $('tkApagar').addEventListener('click', () => { localStorage.removeItem(CHAVE_TK); $('dlgTk').close(); ler(false); });
   $('tkForm').addEventListener('submit', async (e) => { // só guarda o token depois de o JMS aceitar
