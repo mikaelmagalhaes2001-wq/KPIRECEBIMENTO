@@ -62,7 +62,7 @@ function criarLeitor(cfg) {
     if (j.code !== 0) {
       const dica = { 10003: 'App ID ou App Secret errados', 10014: 'App Secret errado', 99991663: 'App ID ou App Secret errados', 99991664: 'App ID ou App Secret errados', 91403: 'o app não tem acesso a esta planilha (adicionar como colaborador)', 1310214: 'planilha não encontrada', 99991672: 'o app não tem a permissão de leitura de planilhas' }[j.code];
       const n = cfg.secret.length, tam = j.code === 10014 && n !== 32 ? `: o FEISHU_APP_SECRET do servidor tem ${n} caracteres, o certo são 32` : '';
-      throw new Error((dica || j.msg || 'erro') + ' (código ' + j.code + ')' + tam);
+      throw Object.assign(new Error((dica || j.msg || 'erro') + ' (código ' + j.code + ')' + tam), { codigo: j.code });
     }
     return j;
   }

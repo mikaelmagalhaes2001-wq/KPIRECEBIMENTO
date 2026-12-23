@@ -55,6 +55,13 @@ test('planilha: segredo colado com aspas, espaço ou a linha inteira do arquivo 
   assert.equal(limpaValor(' https://x.feishu.cn/sheets/abc?sheet=620c91 '), 'https://x.feishu.cn/sheets/abc?sheet=620c91');
 });
 
+test('/saude diz se a planilha abriu, sem dados nem segredo', async () => {
+  const saude = async (x) => { const b = await abrir(cfg(x)); let j; for (let i = 0; i < 40; i++) { j = (await pega(b + '/saude')).j; if (j.planilha !== 'ainda não lida') break; await new Promise((ok) => setTimeout(ok, 25)); } return j; };
+  assert.deepEqual(await saude({ aquecer: true }), { ok: true, planilha: 'lida' });
+  assert.deepEqual(await saude({ aquecer: true, secret: 'errado' }), { ok: true, planilha: 'erro', codigo: 10014 });
+  assert.deepEqual(await saude({ aquecer: true, secret: '' }), { ok: true, planilha: 'desligada' });
+});
+
 test('JMS fora do ar vira mensagem clara', async () => {
   const r = await pega(await abrir(cfg({ jms: 'http://127.0.0.1:1' })) + PAGE, TOKEN); assert.equal(r.status, 502); assert.match(r.j.erro, /não alcançou o JMS/);
 });

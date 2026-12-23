@@ -33,7 +33,7 @@ function carregarArquivos() {
   return m;
 }
 
-/** op = { appId, secret, planilha, jms?, feishu? } (jms e feishu trocam os endereços nos testes) */
+/** op = { appId, secret, planilha, aquecer?, jms?, feishu? } (aquecer lê a planilha já ao iniciar; jms e feishu trocam os endereços nos testes) */
 function criarServidor(op = {}) {
   const JMS = (op.jms || 'https://gw.jtjms-br.com') + '/transportation/';
   const arquivos = carregarArquivos();
@@ -41,6 +41,7 @@ function criarServidor(op = {}) {
   const lerREC = appId && secret && link ? criarLeitor({ appId, secret, planilha: link, base: op.feishu }) : null;
   const tokensBons = new Map(); // resumo do token -> até quando vale sem perguntar de novo ao JMS
   let rec = { em: 0, pedido: null };
+  let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
 
   /** consulta o JMS. Devolve { status, texto, json } ou estoura Falha */
   async function jms(caminho, busca, token, rota, agente) {
@@ -68,7 +69,7 @@ function criarServidor(op = {}) {
   function planilha() {
     if (rec.pedido && Date.now() - rec.em < VALE_PLANILHA) return rec.pedido;
     const novo = { em: Date.now(), pedido: null };
-    novo.pedido = lerREC().then((linhas) => ({ configurada: true, linhas })).catch((e) => { if (rec === novo) rec = { em: 0, pedido: null }; throw new Falha(502, e.message); });
+    novo.pedido = lerREC().then((linhas) => { estado = { planilha: 'lida' }; return { configurada: true, linhas }; }).catch((e) => { estado = { planilha: 'erro', codigo: e.codigo }; if (rec === novo) rec = { em: 0, pedido: null }; throw new Falha(502, e.message); });
     return (rec = novo).pedido;
   }
 
@@ -86,11 +87,13 @@ function criarServidor(op = {}) {
     res.writeHead(200, h).end(req.method === 'HEAD' ? undefined : corpo);
   }
 
+  if (op.aquecer && lerREC) planilha().catch((e) => console.log('Planilha do Feishu não lida: ' + e.message));
+
   return http.createServer(async (req, res) => {
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new Falha(405, 'só consulta');
       const u = new URL(req.url, 'http://x'), token = String(req.headers.authtoken || '').trim(), agente = req.headers['user-agent'];
-      if (u.pathname === '/saude') return responder(req, res, 200, '{"ok":true}');
+      if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado }));
       if (u.pathname === '/api/planilha') {
         await exigirToken(token, agente);
         return responder(req, res, 200, JSON.stringify(lerREC ? await planilha() : { configurada: false, linhas: [] }));
