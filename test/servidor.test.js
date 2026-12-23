@@ -1,6 +1,6 @@
 'use strict';
 const { test, before, after } = require('node:test'), assert = require('node:assert/strict');
-const { criarServidor } = require('../servidor/app.js'), { subir, TOKEN, SEGREDO } = require('./falso.js');
+const { criarServidor } = require('../servidor/app.js'), { limpaValor } = require('../servidor/feishu.js'), { subir, TOKEN, SEGREDO } = require('./falso.js');
 
 let falso, base; const abertos = [];
 async function abrir(op) { const s = criarServidor(op); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); abertos.push(s); return 'http://127.0.0.1:' + s.address().port; }
@@ -46,8 +46,13 @@ test('planilha: uma leitura do Feishu serve a vários pedidos seguidos', async (
 });
 
 test('planilha: segredo errado vira aviso; sem configuração a página segue só com o JMS', async () => {
-  const e = await pega(await abrir(cfg({ secret: 'errado' })) + '/api/planilha', TOKEN); assert.equal(e.status, 502); assert.match(e.j.erro, /Secret errado/); assert.doesNotMatch(e.j.erro, /errado-|segredo-de-teste/);
+  const e = await pega(await abrir(cfg({ secret: 'errado' })) + '/api/planilha', TOKEN); assert.equal(e.status, 502); assert.match(e.j.erro, /Secret errado.*tem 6 caracteres, o certo são 32/); assert.doesNotMatch(e.j.erro, /errado-|segredo-de-teste/);
   const s = await pega(await abrir(cfg({ secret: '' })) + '/api/planilha', TOKEN); assert.deepEqual(s.j, { configurada: false, linhas: [] });
+});
+
+test('planilha: segredo colado com aspas, espaço ou a linha inteira do arquivo funciona', async () => {
+  for (const secret of [` ${SEGREDO}\n`, `'${SEGREDO}'`, `"${SEGREDO}";`, `window.FEISHU_CHAVE = '${SEGREDO}';`]) assert.equal((await pega(await abrir(cfg({ secret })) + '/api/planilha', TOKEN)).j.linhas?.length, 60, secret);
+  assert.equal(limpaValor(' https://x.feishu.cn/sheets/abc?sheet=620c91 '), 'https://x.feishu.cn/sheets/abc?sheet=620c91');
 });
 
 test('JMS fora do ar vira mensagem clara', async () => {

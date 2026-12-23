@@ -6,7 +6,7 @@
    O navegador não consegue fazer 2 e 3 sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret não pode ir para a página.
    O token do JMS passa por aqui a cada consulta e não é gravado nem registrado em log. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');
-const { criarLeitor } = require('./feishu.js');
+const { criarLeitor, limpaValor } = require('./feishu.js');
 const { BASE, agoraBR } = require('../public/analiserecebcore.js');
 
 const PUBLICO = path.join(__dirname, '..', 'public');
@@ -37,7 +37,8 @@ function carregarArquivos() {
 function criarServidor(op = {}) {
   const JMS = (op.jms || 'https://gw.jtjms-br.com') + '/transportation/';
   const arquivos = carregarArquivos();
-  const lerREC = op.appId && op.secret && op.planilha ? criarLeitor({ appId: op.appId, secret: op.secret, planilha: op.planilha, base: op.feishu }) : null;
+  const [appId, secret, link] = [op.appId, op.secret, op.planilha].map(limpaValor);
+  const lerREC = appId && secret && link ? criarLeitor({ appId, secret, planilha: link, base: op.feishu }) : null;
   const tokensBons = new Map(); // resumo do token -> até quando vale sem perguntar de novo ao JMS
   let rec = { em: 0, pedido: null };
 

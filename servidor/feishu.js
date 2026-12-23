@@ -5,6 +5,12 @@
 const LETRA = (i) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 const tokenPlanilha = (s) => { const m = String(s || '').match(/\/sheets\/([A-Za-z0-9]+)/); return m ? m[1] : String(s || '').trim(); };
 
+/** configuração colada com espaço, aspas ou a linha inteira do arquivo (window.FEISHU_CHAVE = '...';): fica só o valor */
+function limpaValor(s) {
+  const t = String(s || '').trim(), m = /=\s*(["'])(.*?)\1/.exec(t);
+  return (m ? m[2] : t.replace(/^["']+|["';]+$/g, '')).trim();
+}
+
 /** valor de uma célula: texto simples ou número (datas vêm como número de série do Excel) */
 function celula(v) {
   if (v == null) return '';
@@ -55,7 +61,8 @@ function criarLeitor(cfg) {
     if (!j) throw new Error('o Feishu respondeu ' + res.status + ' sem dados');
     if (j.code !== 0) {
       const dica = { 10003: 'App ID ou App Secret errados', 10014: 'App Secret errado', 99991663: 'App ID ou App Secret errados', 99991664: 'App ID ou App Secret errados', 91403: 'o app não tem acesso a esta planilha (adicionar como colaborador)', 1310214: 'planilha não encontrada', 99991672: 'o app não tem a permissão de leitura de planilhas' }[j.code];
-      throw new Error((dica || j.msg || 'erro') + ' (código ' + j.code + ')');
+      const n = cfg.secret.length, tam = j.code === 10014 && n !== 32 ? `: o FEISHU_APP_SECRET do servidor tem ${n} caracteres, o certo são 32` : '';
+      throw new Error((dica || j.msg || 'erro') + ' (código ' + j.code + ')' + tam);
     }
     return j;
   }
@@ -98,4 +105,4 @@ function criarLeitor(cfg) {
   };
 }
 
-module.exports = { criarLeitor, mapear, celula, tokenPlanilha, REC };
+module.exports = { criarLeitor, limpaValor, mapear, celula, tokenPlanilha, REC };
