@@ -23,9 +23,18 @@ O JMS só aceita pedidos vindos do site dele, e o App Secret do Feishu não pode
 
 Há uma segunda página, com recebimento, produção, expedição e piso por dia operacional. De propósito, nenhuma página aponta para ela: só abre quem tem o endereço. Ela usa o mesmo token do JMS e não lê nada sem ele.
 
-- **JMS:** lê a Consulta das bipagens enquanto a página estiver aberta e guarda um resumo por dia no navegador. O turno escolhido na tela é lido primeiro, e o que ainda não foi lido aparece marcado. O recebido conta na hora do 1º bipe; um dia só fecha 1 h depois de acabar, já com os bipes que o coletor mandou atrasados.
+- **JMS:** lê a Consulta das bipagens enquanto a página estiver aberta e guarda um resumo por dia no navegador. O turno escolhido na tela é lido primeiro, e o que ainda não foi lido aparece marcado. O recebido é toda remessa ou saca com bipe de descarga (sorter, coletor ou balança), uma vez, na hora do 1º bipe, sem o que já tinha chegado no dia anterior; um dia só fecha 1 h depois de acabar, já com os bipes que o coletor mandou atrasados. O JMS embaralha as páginas das listas longas (repete uns bipes e perde outros), então cada consulta pega só o intervalo que cabe em uma página.
 - **Sorter:** só responde na rede da empresa, então os números vêm da planilha Sort Trace Data que ele exporta (botão "Planilha do sorter"), lida no próprio navegador. Conta a peça que saiu do sorter, na hora em que entrou; com mensagem de exceção é rejeito. Sem a planilha, a produção mostra só o manual e a tela avisa.
 - **Histórico:** em Configuração dá para ligar a leitura dos últimos 30 dias, baixar em CSV ou JSON e importar o `historico-produtividade.json` da extensão.
+
+## Página Expedido e Não Chegou
+
+Terceira página, também sem nenhum link apontando para ela. Mostra, por veículo, o que foi carregado e não foi descarregado, chegando no CGE e saindo do CGE, com prazo de 5 h a partir do deslacre (aviso às 4h30).
+
+- **Número:** é a lista "carregado mas não descarregado" do próprio JMS. Planejado = recebido + expedido e não chegou, só com veículos já deslacrados. "Não descarregado" é falta do bipe de descarga daquela viagem; a remessa pode ter outro bipe no destino.
+- **Dia e turnos:** o dia vai das 06:00 às 06:00, pela hora do deslacre: T1 06h às 14h, T2 14h às 22h, T3 22h às 06h.
+- **Alertas:** a aba precisa ficar aberta. Sirene e voz só no Painel de TV; notificação só depois que a pessoa permitir no navegador.
+- **ENC lançado:** a marcação fica só no navegador em que foi feita e não grava nada no JMS.
 
 ## Configuração
 

@@ -1,8 +1,10 @@
 // Produtividade · CGE: regras e contas. Vieram da extensão; o que mudou está marcado com VERSAO. Sem rede e sem gravação: quem lê e guarda é o motor.js.
 const BLOCO = 10 * 60000, ATRASO = 4 * 60000, HORA = 3600000, DIAS_HIST = 30;
-const DIAS_PISO = 3, LOTE_PISO = 200, RECONFERIR = 10 * 60000;   // piso agora: hoje, ontem e anteontem; 200 remessas por consulta (1.000 o JMS recusa)
+const DIAS_PISO = 3, LOTE_PISO = 35, RECONFERIR = HORA, ESPERA_FORA = 3 * HORA;   // piso agora: hoje, ontem e anteontem; 35 remessas por consulta: a resposta tem de caber em uma página
 const TARDE = HORA;                // coletor sem rede envia o bipe depois: uma hora após o bloco, confere se o total do JMS mudou
-const VERSAO = 2;                  // 2: recebido conta no 1º bipe (antes, o bipe com ID de veículo mudava a remessa de turno) e bipes atrasados entram
+const PAGINA = 100, ALVO = 70;      // o JMS embaralha as páginas (repete uns bipes e some com outros): só é confiável a janela que cabe em UMA página
+// 2: recebido no 1º bipe e bipes atrasados. 3: recebido inclui o sorter e as balanças, sem repetir o que já veio no dia anterior; leitura sem páginas
+const VERSAO = 3;
 const p2 = (n) => String(n).padStart(2, '0');
 const cache = new Map();           // 'd:<t>' | 'c:<t>' -> { final, em, r: [[remessa, ms, conta]], exato }
 const diaTxt = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
@@ -33,14 +35,14 @@ function agrupar(mapaUnico, horas) {      // mapaUnico: remessa -> [ms, conta]
   return r;
 }
 
-function somarPiso(listas, dias, hoje) {
-  const r = { at: Date.now(), total: 0, conferidas: 0, porTipo: { saca: 0, dws: 0, rej: 0 }, porTurno: { T1: 0, T2: 0, T3: 0 }, porDia: [], porBase: {}, sacas: 0, faltamDias: [] };
+/** listas: dia -> { b: [[remessa, ms, tipo, saca, conferida em, destino, último processamento]] }; faltam: dias que ainda não foram lidos até o fim */
+function somarPiso(listas, dias, hoje, faltam) {
+  const r = { at: Date.now(), total: 0, conferidas: 0, porTipo: { saca: 0, dws: 0, rej: 0 }, porTurno: { T1: 0, T2: 0, T3: 0 }, porDia: [], porBase: {}, sacas: 0, faltamDias: faltam };
   const vistas = new Set(), sacas = new Set();
   for (const d of dias) {
     const l = listas[d]; let n = 0;
-    if (!l) r.faltamDias.push(d);
-    for (const [b, ms, tipo, saca, conf, dest] of (l && l.b) || []) {
-      if (vistas.has(b)) continue; vistas.add(b); n++; r.total++; r.porTipo[tipo]++; r.porTurno[turno(ms)]++; if (saca) sacas.add(saca); if (conf) r.conferidas++; r.porBase[dest || ''] = (r.porBase[dest || ''] || 0) + 1;
+    for (const [b, ms, tipo, saca, conf, dest, ult] of (l && l.b) || []) {
+      if (vistas.has(b)) continue; vistas.add(b); n++; r.total++; r.porTipo[tipo]++; r.porTurno[turno(ms)]++; if (saca) sacas.add(saca); if (conf || r.at - ult < ESPERA_FORA) r.conferidas++; r.porBase[dest || ''] = (r.porBase[dest || ''] || 0) + 1;
     }
     r.porDia.push({ dia: d, idade: d === hoje ? 0 : d === somaDia(hoje, -1) ? 1 : 2, n });
   }
@@ -57,11 +59,27 @@ function porViagem(mapa) {
   return [...m.values()].sort((a, b) => b[3] - a[3]);
 }
 
+// ---------- recebido ----------
+const origemDe = (e) => (ehBalanca(e) ? 'bal' : /EQUIPAMENTO/.test(e) ? 'sorter' : 'coletor');
+/** Recebido = remessa ou saca com bipe de descarga no CGE, por qualquer conta (sorter, coletor ou balança), uma vez, na hora do 1º bipe.
+    lista: [remessa, ms, conta, veículo, parada, msVeículo] de um dia; antes: as que já tinham descarga no dia anterior (bipe repetido, não é chegada) */
+function recebido(lista, antes, horas, bipes) {
+  const m = new Map(), vazio = () => ({ T1: 0, T2: 0, T3: 0 }), conf = { bipes, sorter: vazio(), coletor: vazio(), bal: vazio(), semVeic: vazio(), repetidas: vazio() };
+  for (const [b, ms, e, viagem, parada, msV] of lista) {
+    const t = turno(ms);
+    if (antes && antes.has(b)) { conf.repetidas[t]++; continue; }
+    m.set(b, [ms, e, viagem, parada, msV]); conf[origemDe(e)][t]++; if (!viagem) conf.semVeic[t]++;
+  }
+  const R = agrupar(m, horas); R.conf = conf; R.viagens = porViagem(m); R.semAnterior = !antes;
+  return R;
+}
+
 // ---------- resumo de um dia operacional (T3 da noite anterior + T1 + T2) ----------
-function resumir(ini, fim, horas, sor, erroSorter) {
+function resumir(ini, fim, horas, sor, erroSorter, antes) {
     // junta os blocos da janela
     const rec = new Map(), car = new Map(), dws = new Map(), rejM = new Map(), ens = new Map(), inex = { n: 0 };
-    const bal = new Map(), equip = new Map(), bipes = { T1: 0, T2: 0, T3: 0 };   // para a conferência do recebido
+    const bipes = { T1: 0, T2: 0, T3: 0 }, saiu = new Map(), ult = new Map();   // último carregamento e último processamento de cada remessa
+    const processou = (b, ms) => { if (!(ult.get(b) >= ms)) ult.set(b, ms); }, foi = (b) => saiu.get(b) >= ult.get(b);   // foi = carregada depois de processada
     for (let t = Math.floor(ini / BLOCO) * BLOCO; t < fim; t += BLOCO) {
       const bd = cache.get('d:' + t), bc = cache.get('c:' + t), be = cache.get('e:' + t);
       for (const [b, ms, e, , dest, viagem, parada] of (bd && bd.r) || []) {
@@ -69,27 +87,24 @@ function resumir(ini, fim, horas, sor, erroSorter) {
         bipes[turno(ms)]++;
         if (ehBalanca(e)) {
           const n = numConta(e);
-          if (/BALAN[CÇ]A/.test(e) && n >= 1 && n <= 8 && !ehSaca(b)) { const a = dws.get(b); if (!a || ms < a[0]) dws.set(b, [ms, e, '', dest]); }
-          if (REJ_MANUAL.includes(n)) { const a = rejM.get(b); if (!a || ms < a[0]) rejM.set(b, [ms, e, '', dest]); }
-          if (!bal.has(b) || ms < bal.get(b)) bal.set(b, ms);
-        } else if (/EQUIPAMENTO/.test(e)) { if (!equip.has(b) || ms < equip.get(b)) equip.set(b, ms); }
-        else {                                               // hora e conta do 1º bipe; veículo do 1º bipe que tiver ID
-          const a = rec.get(b); if (!a) { rec.set(b, [ms, e, viagem, parada, ms]); continue; }
-          if (ms < a[0]) { a[0] = ms; a[1] = e; }
-          if (viagem ? !a[2] || ms < a[4] : !a[2] && ms < a[4]) { a[2] = viagem; a[3] = parada; a[4] = ms; }
+          if (/BALAN[CÇ]A/.test(e) && n >= 1 && n <= 8 && !ehSaca(b)) { processou(b, ms); const a = dws.get(b); if (!a || ms < a[0]) dws.set(b, [ms, e, '', dest]); }
+          if (REJ_MANUAL.includes(n)) { processou(b, ms); const a = rejM.get(b); if (!a || ms < a[0]) rejM.set(b, [ms, e, '', dest]); }
         }
+        const a = rec.get(b); if (!a) { rec.set(b, [ms, e, viagem, parada, ms]); continue; }   // hora e conta do 1º bipe; veículo do 1º bipe que tiver ID
+        if (ms < a[0]) { a[0] = ms; a[1] = e; }
+        if (viagem ? !a[2] || ms < a[4] : !a[2] && ms < a[4]) { a[2] = viagem; a[3] = parada; a[4] = ms; }
       }
-      for (const [b, ms, e, , , viagem, parada] of (bc && bc.r) || []) { if (ms < ini || ms >= fim) continue; const a = car.get(b); if (!a || ms < a[0]) car.set(b, [ms, e, viagem, parada]); }
-      for (const [b, ms, e, sc, dest] of (be && be.r) || []) { if (ms < ini || ms >= fim || ehSaca(b)) continue; const a = ens.get(b); if (!a || ms < a[0]) ens.set(b, [ms, e, sc, dest]); }
+      for (const [b, ms, e, , , viagem, parada] of (bc && bc.r) || []) { if (ms < ini || ms >= fim) continue; const a = car.get(b); if (!a || ms < a[0]) car.set(b, [ms, e, viagem, parada]); if (!(saiu.get(b) >= ms)) saiu.set(b, ms); }
+      for (const [b, ms, e, sc, dest] of (be && be.r) || []) { if (ms < ini || ms >= fim || ehSaca(b)) continue; processou(b, ms); const a = ens.get(b); if (!a || ms < a[0]) ens.set(b, [ms, e, sc, dest]); }
       if ((bd && !bd.exato) || (bc && !bc.exato) || (be && !be.exato)) inex.n++;
     }
-    // PISO = tudo que foi processado (em saca no sorter/ensacamento, nos DWS 1–8 ou como rejeito manual) e ainda não teve bipe de carregamento (ID de veículo)
+    // PISO = tudo que foi processado (em saca no sorter/ensacamento, nos DWS 1–8 ou como rejeito manual) e não teve bipe de carregamento depois disso
     const piso = new Map(), pisoTipo = { saca: 0, dws: 0, rej: 0 }, sacasPiso = new Set();
-    for (const [b, v] of ens) if (!car.has(b)) { piso.set(b, [v[0], v[1], '', v[3]]); pisoTipo.saca++; if (v[2]) sacasPiso.add(v[2]); }
-    for (const [b, v] of dws) if (!car.has(b) && !piso.has(b)) { piso.set(b, v); pisoTipo.dws++; }
-    for (const [b, v] of rejM) if (!car.has(b) && !piso.has(b)) { piso.set(b, v); pisoTipo.rej++; }
+    for (const [b, v] of ens) if (!foi(b)) { piso.set(b, [v[0], v[1], '', v[3]]); pisoTipo.saca++; if (v[2]) sacasPiso.add(v[2]); }
+    for (const [b, v] of dws) if (!foi(b) && !piso.has(b)) { piso.set(b, v); pisoTipo.dws++; }
+    for (const [b, v] of rejM) if (!foi(b) && !piso.has(b)) { piso.set(b, v); pisoTipo.rej++; }
     const nProc = new Set([...ens.keys(), ...dws.keys(), ...rejM.keys()]).size;
-    const R = agrupar(rec, horas), C = agrupar(car, horas), P = agrupar(piso, horas), D = agrupar(dws, horas), M = agrupar(rejM, horas);
+    const veio = [...rec].map(([b, v]) => [b, ...v]), R = recebido(veio, antes, horas, bipes), C = agrupar(car, horas), P = agrupar(piso, horas), D = agrupar(dws, horas), M = agrupar(rejM, horas);
     // produção: sorter (já inclui o rejeito dele) + processamento manual (BALANÇA CGE 01–08 = DWS 1–8) + rejeito manual
     const prod = { horas: {}, turnos: { T1: 0, T2: 0, T3: 0 } };
     let sTot = 0, sAbn = 0, sBlk = 0;
@@ -105,18 +120,15 @@ function resumir(ini, fim, horas, sor, erroSorter) {
   // números do piso separados por turno (pela hora em que foi processado)
   const vazio = () => ({ T1: 0, T2: 0, T3: 0 }), tipoT = { T1: { saca: 0, dws: 0, rej: 0 }, T2: { saca: 0, dws: 0, rej: 0 }, T3: { saca: 0, dws: 0, rej: 0 } };
   const sacasT = { T1: new Set(), T2: new Set(), T3: new Set() }, procT = vazio(), visto = new Set();
-  for (const [b, v] of ens) { const t = turnosDe(v[0]); visto.add(b); procT[t]++; if (!car.has(b)) { tipoT[t].saca++; if (v[2]) sacasT[t].add(v[2]); } }
-  for (const [mapa, c] of [[dws, 'dws'], [rejM, 'rej']]) for (const [b, v] of mapa) { if (visto.has(b)) continue; visto.add(b); const t = turnosDe(v[0]); procT[t]++; if (!car.has(b)) tipoT[t][c]++; }
+  for (const [b, v] of ens) { const t = turnosDe(v[0]); visto.add(b); procT[t]++; if (!foi(b)) { tipoT[t].saca++; if (v[2]) sacasT[t].add(v[2]); } }
+  for (const [mapa, c] of [[dws, 'dws'], [rejM, 'rej']]) for (const [b, v] of mapa) { if (visto.has(b)) continue; visto.add(b); const t = turnosDe(v[0]); procT[t]++; if (!foi(b)) tipoT[t][c]++; }
   // piso por base de destino (a tela liga a base ao segmento)
   P.porBase = {}; P.porBaseT = { T1: {}, T2: {}, T3: {} };
   for (const [, v] of piso) { const k = v[3] || '', t = turno(v[0]); P.porBase[k] = (P.porBase[k] || 0) + 1; P.porBaseT[t][k] = (P.porBaseT[t][k] || 0) + 1; }
-  // conferência: o que tem bipe de descarga no JMS e a regra deixa fora do recebido
-  const fora = (m, tambem) => { const r = vazio(); for (const [b, ms] of m) if (!rec.has(b) && !(tambem && tambem.has(b))) r[turno(ms)]++; return r; };
-  R.conf = { bipes, equip: fora(equip), bal: fora(bal, equip) };
-  R.viagens = porViagem(rec); C.viagens = porViagem(car);
+  C.viagens = porViagem(car);
   P.tipoT = tipoT; P.procT = procT; P.sacasT = { T1: sacasT.T1.size, T2: sacasT.T2.size, T3: sacasT.T3.size };
-  const pend = [...piso].map(([b, v]) => [b, v[0], ens.has(b) ? 'saca' : dws.has(b) ? 'dws' : 'rej', (ens.get(b) || [])[2] || '', v[3] || '']);
-  return { ini, fim, horas, rec: R, car: C, piso: P, prod, manualDet: { dws: D, rej: M }, inexatos: inex.n, pend };
+  const pend = [...piso].map(([b, v]) => [b, v[0], ens.has(b) ? 'saca' : dws.has(b) ? 'dws' : 'rej', (ens.get(b) || [])[2] || '', v[3] || '', ult.get(b)]);
+  return { ini, fim, horas, rec: R, car: C, piso: P, prod, manualDet: { dws: D, rej: M }, inexatos: inex.n, pend, veio, saiu };
 }
 const isoDia = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
 const diaAtualOp = () => { const d = new Date(); if (d.getHours() >= TURNOS.t3) d.setDate(d.getDate() + 1); return isoDia(d.getTime()); };

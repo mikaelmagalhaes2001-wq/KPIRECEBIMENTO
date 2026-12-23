@@ -1,4 +1,5 @@
 'use strict';
+process.env.TZ = 'America/Sao_Paulo';   // a página roda em computador com a hora de Brasília, como a do JMS
 /* Página Produtividade: consulta de bipes pelo servidor, regras do dia e endereço fora da página principal. */
 const { test, before, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), ExcelJS = require('../public/lib/exceljs.min.js');
 const { criarServidor } = require('../servidor/app.js'), { subir, TOKEN } = require('./falso.js');
@@ -82,9 +83,11 @@ test('auditoria: bipes embaralhados, contados de novo por fora, dão os mesmos n
   // a conta por fora: menor horário de cada remessa em cada grupo
   const dentro = bipes.filter((p) => p[2] >= ini && p[2] < fim), prim = (f) => { const m = {}; for (const p of dentro) if (f(p)) m[p[1]] = Math.min(m[p[1]] ?? Infinity, p[2]); return m; };
   const saca = (b) => b.startsWith('BR'), bal = (p) => /BALAN|LAIANE/.test(p[3]), tur = (ms) => { const h = new Date(ms).getHours(); return h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; };
-  const rec = prim((p) => p[0] === 'd' && !bal(p) && p[3] !== 'EQUIPAMENTOCGE'), car = prim((p) => p[0] === 'c'), ens = prim((p) => p[0] === 'e' && !saca(p[1]));
+  const ult = (f) => { const m = {}; for (const p of dentro) if (f(p)) m[p[1]] = Math.max(m[p[1]] ?? 0, p[2]); return m; };
+  const rec = prim((p) => p[0] === 'd'), car = prim((p) => p[0] === 'c'), ens = prim((p) => p[0] === 'e' && !saca(p[1]));
   const dws = prim((p) => p[0] === 'd' && / 0[1-8]$/.test(p[3]) && bal(p) && !saca(p[1])), rej = prim((p) => p[0] === 'd' && /( 23$|LAIANE)/.test(p[3]));
-  const proc = { ...rej, ...dws, ...ens }, piso = Object.fromEntries(Object.entries(proc).filter(([b]) => !(b in car)));
+  const proc = { ...rej, ...dws, ...ens }, ehProc = (p) => (p[0] === 'e' && !saca(p[1])) || (p[0] === 'd' && ((/ 0[1-8]$/.test(p[3]) && bal(p) && !saca(p[1])) || /( 23$|LAIANE)/.test(p[3]))), saiu = ult((p) => p[0] === 'c'), feito = ult(ehProc);
+  const piso = Object.fromEntries(Object.entries(proc).filter(([b]) => !(saiu[b] >= feito[b]))); // parado = sem carregamento depois de processado
   const confere = (nome, bloco, m, sacas) => {
     const v = Object.entries(m), por = (f) => v.reduce((o, [, ms]) => { const k = f(ms); o[k] = (o[k] || 0) + 1; return o; }, { T1: 0, T2: 0, T3: 0 });
     assert.equal(bloco.total, v.length, nome); assert.equal(bloco.sacas, sacas ?? v.filter(([b]) => saca(b)).length, nome + ': sacas'); assert.equal(bloco.remessas, v.filter(([b]) => !saca(b)).length); assert.deepEqual({ ...bloco.turnos }, por(tur), nome + ': turnos');
@@ -94,8 +97,11 @@ test('auditoria: bipes embaralhados, contados de novo por fora, dão os mesmos n
   confere('piso', r.piso, piso, new Set(dentro.filter((p) => p[0] === 'e' && p[1] in piso && p[2] === ens[p[1]]).map((p) => p[4])).size); confere('manual', r.manualDet.dws, dws); confere('rejeito manual', r.manualDet.rej, rej);
   assert.ok(r.rec.total > 300 && r.piso.total > 300); assert.equal(r.prod.total, Object.keys(dws).length + Object.keys(rej).length); assert.equal(r.piso.processados, Object.keys(proc).length);
   for (const b of [r.rec, r.car]) assert.equal(b.viagens.reduce((n, v) => n + v[1] + v[2], 0), b.total, 'a soma dos veículos dá o total');
-  const equip = prim((p) => p[0] === 'd' && p[3] === 'EQUIPAMENTOCGE'), soma = (o) => o.T1 + o.T2 + o.T3; assert.equal(soma(r.rec.conf.equip), Object.keys(equip).filter((b) => !(b in rec)).length); assert.equal(soma(r.rec.conf.bipes), dentro.filter((p) => p[0] === 'd').length);
-  assert.equal(soma(r.rec.conf.equip) + soma(r.rec.conf.bal) + r.rec.total, new Set(dentro.filter((p) => p[0] === 'd').map((p) => p[1])).size, 'recebido + fora da conta = tudo que tem bipe de descarga');
+  const soma = (o) => o.T1 + o.T2 + o.T3, cf = r.rec.conf; assert.equal(soma(cf.bipes), dentro.filter((p) => p[0] === 'd').length); assert.ok(soma(cf.sorter) > 0);
+  for (const t of ['T1', 'T2', 'T3']) assert.equal(cf.sorter[t] + cf.coletor[t] + cf.bal[t], r.rec.turnos[t], 'sorter + coletor + balança = recebido');
+  // o que já tinha chegado ontem sai do recebido e aparece à parte; o resto do dia não muda
+  const antes = new Set(Object.keys(rec).filter((_, i) => i % 5 === 0)), r2 = x.api.resumir(ini, fim, horas, null, '', antes); confere('recebido sem os de ontem', r2.rec, Object.fromEntries(Object.entries(rec).filter(([b]) => !antes.has(b))));
+  assert.equal(soma(r2.rec.conf.repetidas), antes.size); assert.equal(r2.piso.total, r.piso.total); assert.equal(r2.car.total, r.car.total); assert.equal(r2.veio.length, Object.keys(rec).length); assert.equal(r.rec.semAnterior, true); assert.equal(r2.rec.semAnterior, false);
   for (const t of ['T1', 'T2', 'T3']) assert.equal(Object.values(r.piso.tipoT[t]).reduce((a, b) => a + b), r.piso.turnos[t]);
   assert.deepEqual({ ...x.api.faltaPorHora(horas, fim) }, {}); x.api.cache.delete('d:' + ini); x.api.cache.delete('c:' + ini); assert.deepEqual({ ...x.api.faltaPorHora(horas, fim) }, { [ini]: 2 });
 });
@@ -105,4 +111,40 @@ test('recebido: remessa bipada no T3 sem veículo e de novo no T1 com veículo c
   const noite = ini + 3600e3, manha = ini + 9 * 3600e3, bipe = (ms, v) => ['888', ms, 'JOAO', '', 'BASE', v, 'SP'];
   x.api.cache.set('d:' + noite, { exato: true, r: [bipe(noite, '')] }); x.api.cache.set('d:' + manha, { exato: true, r: [bipe(manha, 'V1')] });
   const r = x.api.resumir(ini, fim, Array.from({ length: 24 }, (_, i) => ini + i * 3600e3), null, ''); assert.deepEqual({ ...r.rec.turnos }, { T1: 0, T2: 0, T3: 1 }); assert.equal(r.rec.viagens.length, 1); assert.equal(r.rec.viagens[0][0], 'V1'); assert.equal(r.rec.viagens[0][3], manha);
+});
+
+/** o motor.js de verdade, com o banco do navegador na memória e o JMS de mentira */
+function motor(passo, url) {
+  const banco = new Map(), m = vm.createContext({ importScripts() {}, console, URL, AbortSignal, BroadcastChannel: class {}, setTimeout: (f, t) => setTimeout(f, Math.min(t, 5)), setInterval() {}, postMessage() {}, self: {}, navigator: { locks: { request: async (n, o, f) => f({}) } }, fetch: (c, o) => fetch(url + c, { method: o.method, headers: o.headers, body: o.body }),
+    Guarda: { ler: async (k) => structuredClone(banco.get(k)), chaves: async (p) => [...banco.keys()].filter((k) => k.startsWith(p)), varios: async (p) => [...banco].filter(([k]) => k.startsWith(p)).map((x) => x[1]), gravar: async (o) => { for (const k in o) banco.set(k, structuredClone(o[k])); }, apagar: async (l) => l.forEach((k) => banco.delete(k)), avisar() {}, ouvir() {} } });
+  vm.runInContext(['jms.js', 'calculo.js', 'planilha.js', 'motor.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + `;token = '${TOKEN}'; globalThis.api = { lerFaixa, lerCarregados, rodada, diaAtualOp, somaDia, janelaDia, turno };`, m);
+  return { api: m.api, banco };
+}
+const comServidor = async (passo, f) => { const j = await subir(1, passo), s = criarServidor({ jms: j.url }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); try { await f(motor(passo, 'http://127.0.0.1:' + s.address().port), j); } finally { j.fechar(); s.closeAllConnections(); s.close(); } };
+
+test('leitura: o JMS embaralha as páginas, e mesmo assim nenhum bipe se perde nem se repete', async () => {
+  await comServidor(1, async ({ api }) => {
+    const a = new Date('2026-01-10T10:00:00').getTime(), r = await api.lerFaixa('卸车扫描', a, a + 600e3); assert.equal(r.erro, undefined); assert.equal(r.exato, true); assert.ok(r.total > 600); assert.equal(r.r.length, r.total);
+    const de = Date.parse('2026-01-10T10:00:00Z') / 1000, desc = r.r.filter((x) => /^(EQUIPAMENTOCGE|DESCARGA)/.test(x[2])); assert.equal(desc.length, 600); assert.equal(new Set(desc.map((x) => x[0])).size, 600);
+    for (let i = 0; i < 600; i++) assert.ok(desc.some((x) => Number(x[0].replace(/^(BR|888)/, '')) === de + i));
+  });
+});
+
+test('piso agora: carregamento na origem não tira a remessa do piso; o recebido desconta o dia anterior; nada muda numa segunda leitura', async () => {
+  const passo = 120;
+  await comServidor(passo, async ({ api, banco }) => {
+    const hoje = api.diaAtualOp(), ontem = api.somaDia(hoje, -1); banco.set('cfgJanela', { dia: ontem, sel: 'dia' });
+    for (let i = 0; i < 60 && (await api.rodada()); i++);
+    // por fora: as remessas inventadas têm horário conhecido (número x passo). Processada 1 h depois da descarga, carregada 3 h depois, menos 1 em cada 10
+    const fuso = new Date().getTimezoneOffset() * 60e3, agora = Date.now(), ini3 = api.janelaDia(api.somaDia(hoje, -2))[0]; let piso = 0; const [a, b] = api.janelaDia(ontem); let rec = 0; const tur = { T1: 0, T2: 0, T3: 0 };
+    for (let i = Math.floor((a - 864e5 * 3 - 864e5) / 1000 / passo); ; i++) {
+      const t = i * passo * 1000 + fuso; if (t > agora) break; // T sem fuso, como no JMS
+      if (t >= a && t < b) { rec++; tur[api.turno(t)]++; }
+      const saca = i % 40 === 7, proc = (i % 3 === 0 && !saca) || (i % 3 === 1 && !saca) || (i % 3 !== 1 && i % 30 === 2), p = t + 3600e3;
+      if (proc && p >= ini3 && p <= agora && !(i % 10 && t + 3 * 3600e3 <= agora)) piso++;
+    }
+    const d = banco.get('dia:' + ontem), pa = banco.get('pisoAgora'); assert.equal(d.jms.erro, ''); assert.equal(d.jms.inexatos, 0); assert.equal(d.rec.semAnterior, false); assert.deepEqual([...pa.faltamDias], []); assert.equal(pa.conferidas, pa.total);
+    assert.equal(d.rec.total, rec); assert.deepEqual({ ...d.rec.turnos }, tur); assert.ok(d.rec.conf.repetidas.T3 > 0, 'balança 1 h depois da descarga, já no outro dia'); assert.ok(Math.abs(pa.total - piso) <= 1, `piso agora ${pa.total}, por fora ${piso}`); assert.ok(piso > 50);
+    await api.rodada(); assert.equal(banco.get('dia:' + ontem).rec.total, d.rec.total); assert.ok(Math.abs(banco.get('pisoAgora').total - pa.total) <= 2);
+  });
 });

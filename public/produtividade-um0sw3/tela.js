@@ -234,12 +234,12 @@ function tabelaVeiculos(titulo, b, colParada) {
   return `<div class="card"><h2>${titulo} · ${fmt(com.length)} veículos</h2><div style="max-height:520px;overflow:auto">${tabela(['ID do veículo', colParada, 'Remessas', 'Sacas', '1º bipe', 'Último bipe'],
     com.map((v) => [v[0], v[5] || '—', v[1], v[2], hm(v[3]), hm(v[4])]))}</div>${sem ? `<div class="nota">Sem ID de veículo no bipe: ${fmt(sem[1])} remessas e ${fmt(sem[2])} sacas.</div>` : ''}</div>`;
 }
-/** o que tem bipe de descarga no JMS e a regra deixa fora do recebido, por turno (sempre do dia inteiro) */
+/** de onde vem o recebido e o que não entrou, por turno (sempre do dia inteiro) */
 function tabelaConf() {
-  const c = dia && dia.rec.conf; if (!c) return '';
+  const c = dia && dia.rec.conf; if (!c || !c.sorter) return '';
   const l = (n, x) => [n, x.T3, x.T1, x.T2, x.T3 + x.T1 + x.T2];
-  return `<div class="card"><h2>Conferência do recebido no dia</h2>${tabela(['O que o JMS tem de descarga', 'T3', 'T1', 'T2', 'Total'], [l('Recebido (remessas e sacas, uma vez cada)', dia.rec.turnos), l('Fora da conta: só têm bipe do EQUIPAMENTO CGE', c.equip), l('Fora da conta: só têm bipe de balança', c.bal), l('Bipes de descarga no JMS, com repetição', c.bipes)])}
-    <div class="nota">Se um turno parece baixo, veja aqui se o volume dele está numa linha fora da conta.</div></div>`;
+  return `<div class="card"><h2>Conferência do recebido no dia</h2>${tabela(['Pela conta do 1º bipe', 'T3', 'T1', 'T2', 'Total'], [l('Sorter (EQUIPAMENTO CGE)', c.sorter), l('Coletor (pessoas)', c.coletor), l('Balança', c.bal)], l('Recebido', dia.rec.turnos))}
+    ${tabela(['Para conferir', 'T3', 'T1', 'T2', 'Total'], [l('Recebido sem ID de veículo no bipe', c.semVeic), l('Fora da conta: já tinha chegado no dia anterior', c.repetidas), l('Bipes de descarga no JMS, com repetição', c.bipes)])}</div>`;
 }
 function bloco(titulo, s, b, cor, extra = '') {
   return `<div class="kpis">${kpi(titulo, b.total, media(b.total, s))}${kpi('Remessas', b.remessas)}${kpi('Sacas (etiqueta BR)', b.sacas)}${extra}</div>
@@ -261,7 +261,7 @@ function desenhar() {
   if (!snap) { el.innerHTML = '<div class="card">' + semDados() + '</div>'; $('#aviso').textContent = ''; return; }
   if (snap.erro) { el.innerHTML = ''; $('#aviso').textContent = snap.erro; return; }
   const s = snap, pr = s.prod;
-  $('#aviso').textContent = [s.completo && s.v !== 2 ? 'Este dia foi lido com a conta antiga e será relido; os números mudam quando a leitura terminar.' : '', s.jms.erro && !(s.jms.erro === 'Falta o token do JMS.' && token()) ? s.jms.erro : '', s.jms.faltam ? textoFalta(s.jms.faltam, s.jms.blocos) + '. Os números ainda sobem.' : '', s.jms.inexatos ? `${s.jms.inexatos} bloco(s) com paginação do JMS incompleta (conferir).` : '', avisoSorter(s)].filter(Boolean).join(' · ');
+  $('#aviso').textContent = [s.v !== 3 ? 'Este dia foi lido com a conta antiga, que deixava o sorter fora do recebido: não use estes números. Ele é relido enquanto estiver escolhido.' : '', s.jms.erro && !(s.jms.erro === 'Falta o token do JMS.' && token()) ? s.jms.erro : '', s.jms.faltam ? textoFalta(s.jms.faltam, s.jms.blocos) + '. Os números ainda sobem.' : '', s.jms.inexatos ? `${s.jms.inexatos} bloco(s) que o JMS não entregou inteiro (conferir).` : '', s.v === 3 && s.rec.semAnterior && !s.jms.faltam ? 'O recebido ainda pode cair um pouco: falta ler o dia anterior, para não contar de novo o que já tinha chegado nele.' : '', avisoSorter(s)].filter(Boolean).join(' · ');
   let h = '';
   if (aba === 'turnos') h = telaTurnos(s);
   else if (aba === 'prod') {
@@ -269,7 +269,7 @@ function desenhar() {
     <div class="card"><h2>Recebido × Produzido × Carregado por hora</h2>${linhas(s)}</div>
     <div class="grid2"><div class="card"><h2>Por turno</h2>${tabela(['Turno', 'Recebido', 'Produção', 'Carregado'], ['T3', 'T1', 'T2'].map((t) => [rotT(t), s.rec.turnos[t], pr.turnos[t], s.car.turnos[t]]), ['Total', s.rec.total, pr.total, s.car.total])}</div>
     <div class="card"><h2>Resumo</h2>${tabela(['Indicador', 'Valor'], [['Sorter (triado, com rejeito)', pr.sorterTotal], ['Processamento manual (DWS 1–8)', pr.manual], ['Rejeito manual', pr.rejManual], ['Produção total', pr.total]])}<div class="nota">Janela: ${dh(s.ini)} até ${dh(s.fim)}${s.aoVivo ? ' (ao vivo)' : ''}</div></div></div>`;
-  } else if (aba === 'rec') h = tabelaVeiculos('Veículos recebidos (descarga)', s.rec, 'Parada anterior') + bloco('Recebido', s, s.rec, COR.a) + tabelaConf() + '<div class="nota">Digitalização de descarga, base 53102, remessas únicas, na hora do 1º bipe. Contas de balança/DWS ficam de fora (são produção manual).</div>';
+  } else if (aba === 'rec') h = tabelaVeiculos('Veículos recebidos (descarga)', s.rec, 'Parada anterior') + bloco('Recebido', s, s.rec, COR.a) + tabelaConf() + '<div class="nota">Digitalização de descarga, base 53102, remessas e sacas únicas, na hora do 1º bipe, por qualquer conta: sorter, coletor ou balança. O que já tinha descarga no dia anterior não conta de novo.</div>';
   else if (aba === 'exp') h = tabelaVeiculos('Veículos carregados', s.car, 'Próxima parada') + bloco('Carregado', s, s.car, COR.c) + '<div class="nota">Digitalização de carregamento, base 53102, remessas únicas (1º bipe).</div>';
   else if (aba === 'piso') { const p = s.piso, t = p.tipo || {};
     h = telaPisoAgora() + `<h2>Piso do dia escolhido, no fechamento do dia</h2><div class="kpis">${kpi('Piso do dia', p.total, `de ${fmt(p.processados)} processados na janela`)}${kpi('Em saca (sorter/ensacamento)', t.saca, `${fmt(p.sacas)} sacas diferentes`)}${kpi('Processamento manual (DWS 1–8)', t.dws, 'sem bipe de veículo')}${kpi('Rejeito manual', t.rej, 'sem bipe de veículo')}${kpi('Já carregados', Math.max(0, p.processados - p.total), 'tiveram bipe em ID de veículo')}</div>

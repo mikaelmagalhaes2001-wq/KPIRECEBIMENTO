@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Expedido e Não Chegou · CGE</title><link rel="icon" type="image/png" sizes="32x32" href="/icons/icon32.png"><link rel="stylesheet" href="app.css"></head>
+<body>
+<header>
+  <img src="/icons/caminhao-jt.png" alt="">
+  <div><h1>Expedido e Não Chegou</h1><p>Planejado, recebido e expedido que não chegou, por remessa e por veículo</p></div>
+  <span id="vivo" class="vivo">…</span>
+  <div class="bt">
+    <button id="voz" type="button" title="Sirene e voz com a rota e o ID, só no Painel de TV: no pré-alerta (4h30) e quando o tempo esgota">🔊 Som da TV ligado</button>
+    <button id="token" type="button">🔑 Inserir token JMS</button>
+    <button id="tudo" type="button">Excel de todos os veículos</button>
+    <button id="atualizar" type="button" class="p">Atualizar</button>
+  </div>
+  <div class="st"><span id="status"></span><span id="erro"></span></div>
+  <div class="prog"><i id="prog"></i></div>
+</header>
+<nav id="abas">
+  <button type="button" data-a="chega" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0l-4.500-4.500M12 14l4.500-4.500M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></svg><span>Recebimento</span><b id="nChega"></b></button>
+  <button type="button" data-a="sai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3m0 0L7.500 7.500M12 3l4.500 4.500M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></svg><span>Expedição</span></button>
+  <button type="button" data-a="painel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-11"/></svg><span>Painel do dia</span></button>
+  <button type="button" data-a="tv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1zM8 21h8"/></svg><span>Painel de TV</span></button>
+</nav>
+<main>
+  <div id="periodo"><div id="atalhos"><button type="button" data-p="hoje">Hoje</button><button type="button" data-p="ontem">Ontem</button><button type="button" data-p="7">7 dias</button><button type="button" data-p="15">15 dias</button></div>
+    <label id="campoDe">De <input id="de" type="date"></label><label><span id="rotAte">Até</span> <input id="ate" type="date"></label></div>
+  <div id="alertas"></div>
+  <section id="secLista">
+    <div id="geral"></div>
+    <div class="chips" id="cards"></div>
+    <div class="filtros">
+      <input id="busca" type="search" placeholder="Buscar placa, viagem, origem, destino ou remessa">
+      <select id="fsit"><option value="">Todos os veículos</option><option value="falta">Com remessas que não chegaram</option><option value="vencido">Tempo esgotado (mais de 5 h)</option><option value="alerta">Pré-alerta (4h30 a 5 h)</option><option value="enc">ENC lançado</option><option value="prazo">No prazo</option><option value="ok">Recebido completo</option><option value="transito">Sem deslacre</option></select>
+    </div>
+    <div class="tbl"><table id="tabV"></table></div>
+  </section>
+  <section id="secPainel" hidden></section>
+  <section id="secTv" hidden>
+    <div class="tvTopo"><img src="/icons/caminhao-jt.png" alt=""><div><h1>Expedido e Não Chegou · CGE</h1><span id="tvHora"></span></div><b id="tvRel"></b><button id="tvCheia" type="button">Tela cheia</button><button id="tvSair" type="button">Sair da TV</button></div>
+    <div id="tvCorpo"></div>
+  </section>
+</main>
+<dialog id="dlg"><form id="form">
+  <h3>Token do JMS</h3>
+  <p>1. Abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter.<br>3. Cole aqui embaixo.</p>
+  <input id="tk" type="password" autocomplete="off" spellcheck="false">
+  <p class="pq">Fica guardado só neste navegador e vale também para as outras páginas deste endereço. Quem tem o token entra com o seu acesso: não mande para ninguém.</p>
+  <p id="info" role="status"></p>
+  <div class="f"><button type="button" id="apagar">Apagar token</button><button type="button" id="fechar">Fechar</button><button type="submit" class="p" id="salvar">Testar e salvar</button></div>
+</form></dialog>
+<dialog id="ver"><div class="vh"><h3 id="verT"></h3><button type="button" id="verX">Excel deste veículo</button><button type="button" id="verF">Fechar</button></div><div class="tbl"><table><thead><tr><th>Remessa</th><th>Saca / lote</th><th>Bipe de carregamento</th><th>Próxima parada</th><th>Destino final</th></tr></thead><tbody id="verC"></tbody></table></div><p id="verN"></p></dialog>
+<script src="/ignorar.js"></script><script src="/lib/exceljs.min.js"></script><script src="/tokenjms.js"></script><script src="navegador.js"></script><script src="core.js"></script><script src="app.js"></script>
+</body></html>
