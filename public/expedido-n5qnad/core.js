@@ -2,9 +2,10 @@
 /* EXPEDIDO E NÃO CHEGOU. Lógica pura (sem tela). SOMENTE LEITURA no JMS.
    Número = lista "carregado mas não descarregado" (from=1) de cada viagem por origem, a mesma da coluna do JMS.
    CHEGA: o que foi carregado na origem para o CGE e o CGE não registrou.   SAI: o que o CGE carregou e o destino não registrou.
-   No que CHEGA, o que ainda não tem bipe só vira "expedido e não chegou" quando o veículo fecha: descarga concluída, 5 h do deslacre ou ENC lançado
-   (pedido de 23/12/2026). Antes disso é "em descarga". Descarga concluída = optUnloadEndTime da parada do CGE; sem ele, o TÉRMINO DESCARGA da planilha CGE Controle de Pátio.
-   Prazo (só no que CHEGA no CGE): 5 h depois do deslacre REGISTRADO no JMS (bipe de descarga não substitui: há bipe solto antes de o caminhão chegar); aviso a partir de 4h30. Não são lidos nomes de pessoas. */
+   O que ainda não tem bipe só vira "expedido e não chegou" quando o veículo fecha: descarga concluída, 5 h do deslacre ou, no que CHEGA, ENC lançado
+   (pedido de 23/12/2026). Antes disso é "em descarga". Descarga concluída = optUnloadEndTime da parada onde descarrega; sem ele, no CGE, o TÉRMINO DESCARGA da planilha
+   CGE Controle de Pátio. A viagem secundária não traz esse término no JMS: no que SAI por ela valem as 5 h.
+   Prazo com aviso e alerta (só no que CHEGA no CGE): 5 h depois do deslacre REGISTRADO no JMS (bipe de descarga não substitui: há bipe solto antes de o caminhão chegar); aviso a partir de 4h30. Não são lidos nomes de pessoas. */
 (function (root) {
   const BASE = '53102';
   const VERSAO = 6;   // muda quando a regra muda: o que foi lido com a regra antiga é relido
@@ -79,6 +80,13 @@
       for (const x of l) { const b = txt(x.billCode); if (b && !vistos.has(b)) { vistos.add(b); itens.push([b, txt(x.packageCode), txt(x.scanTime), txt(x.nextStation), txt(x.destsite)]); } }
       return { itens, completa: l.length >= num(d && d.total) };
     };
+    /** término da descarga de um destino. Só está nas paradas: um pedido a mais, até ele aparecer, e só para quem tem remessa sem bipe */
+    const termino = async (dir, dest, desl, itens, parada) => {
+      const ja = (((antiga && antiga.pernas) || []).find((p) => p.dir === dir) || { grupos: [] }).grupos.find((g) => norm(g.destino) === norm(dest));
+      if (ja && ja.fim) return ja.fim;
+      if (v.sec || !desl || !itens.length) return '';
+      try { return txt((await parada()).optUnloadEndTime); } catch (_) { return ''; }   // sem as paradas valem a planilha e as 5 h
+    };
     const pernas = []; let completa = true;
 
     // ---------- SAI do CGE ----------
@@ -91,11 +99,10 @@
       if (!porDestino.size) porDestino.set(txt(r.endName), []);
       const grupos = [];
       for (const [dest, itens] of porDestino) {
-        let desl = '';
-        if (norm(dest) === norm(r.endName)) desl = deslacreDe(r);
-        else if (!v.sec) { const p = (await lerParadas()).find((x) => norm(x.networkName) === norm(dest)); if (p) desl = txt(p.unlockTime); }
+        let desl = ''; const final = norm(dest) === norm(r.endName), parada = async () => (await lerParadas()).find((x) => (final ? String(x.networkCode) === String(r.endCode) : norm(x.networkName) === norm(dest))) || {};
+        if (final) desl = deslacreDe(r); else if (!v.sec) desl = txt((await parada()).unlockTime);
         if (!desl) desl = deslacreDe(r);   // parada do meio sem deslacre próprio: vale o deslacre do destino final, que vem depois dela
-        grupos.push({ destino: dest, deslacre: desl, itens });
+        grupos.push({ destino: dest, deslacre: desl, fim: await termino('sai', dest, desl, itens, parada), itens });
       }
       pernas.push({ dir: 'sai', origem: cargaCge[0].scanNetworkName || 'MG CGE', carregado: cargaCge.reduce((s, x) => s + num(x.scanWaybillNum), 0), grupos });
     }
@@ -120,10 +127,7 @@
           const c = Math.max(n, divide ? await paraCge(o) : num(o.scanWaybillNum)); carregado += c;
           nomes.push({ nome: o.scanNetworkName || String(o.scanNetworkCode), falta: n, carregado: c });
         }
-        if (direta && desl && itens.length) {   // o término só está nas paradas: um pedido a mais, até ele aparecer
-          const ja = (((antiga && antiga.pernas) || []).find((p) => p.dir === 'chega') || { grupos: [] }).grupos[0]; fim = (ja && ja.fim) || '';
-          if (!fim) try { const p = (await lerParadas()).find((x) => String(x.networkCode) === BASE); if (p) fim = txt(p.optUnloadEndTime); } catch (_) { /* sem as paradas valem a planilha e as 5 h */ }
-        }
+        if (direta) fim = await termino('chega', 'MG CGE', desl, itens, async () => (await lerParadas()).find((x) => String(x.networkCode) === BASE) || {});
         if (carregado) {
           const principal = nomes.slice().sort((a, b) => b.falta - a.falta || b.carregado - a.carregado)[0];
           pernas.push({ dir: 'chega', origem: principal.nome, carregado, grupos: [{ destino: 'MG CGE', deslacre: desl, fim, itens }] });
@@ -140,16 +144,16 @@
     const m = msBR(t.fimPlan);
     return g.fim ? { fim: g.fim } : m !== null && m >= msBR(g.deslacre) && m <= msBR(agora) ? { fim: t.fimPlan, planilha: true } : { fim: '' };
   }
-  /** chave: ok | transito | concluido = descarga concluída com falta, a qualquer hora ; sem conclusão: prazo = em descarga | alerta = passou de 4h30 | vencido = passou das 5 h ;
-      enc = ENC já lançado, marcado na tela (chegando no CGE) ; falta (saiu do CGE: sem prazo nem alerta).
+  /** chave: ok | transito | concluido = descarga concluída com falta, a qualquer hora ; sem conclusão: prazo = em descarga | vencido = passou das 5 h ;
+      só no que chega: alerta = passou de 4h30 sem conclusão | enc = ENC já lançado, marcado na tela.
       fechado = o que falta já conta como "expedido e não chegou" ; min = minutos desde o deslacre ;
-      fase = prazo | alerta | vencido, só pelo relógio e até lançar o ENC: é o que move alerta e cronômetro, também no concluído */
+      fase (só no que chega) = prazo | alerta | vencido, só pelo relógio e até lançar o ENC: é o que move alerta e cronômetro, também no concluído */
   function situacao(t, p, g, agora) {
     agora = agora || agoraBR();
     const d = msBR(g.deslacre), min = d === null ? null : Math.max(0, Math.floor((msBR(agora) - d) / 60000)), s = (chave, fechado) => ({ chave, min, fechado });
     if (!g.itens.length) return s(d === null ? 'transito' : 'ok', d !== null);
     if (min === null) return s('transito', false);
-    if (p.dir === 'sai') return s('falta', true);
+    if (p.dir === 'sai') return Object.assign(g.fim ? s('concluido', true) : min >= PRAZO_MIN ? s('vencido', true) : s('prazo', false), { fim: g.fim || '' });   // a planilha é do pátio do CGE: aqui não vale
     const f = terminoDe(t, g, agora); if (t.enc) return Object.assign(s('enc', true), f);
     const fase = min >= PRAZO_MIN ? 'vencido' : min >= AVISO_MIN ? 'alerta' : 'prazo';
     return Object.assign(f.fim ? s('concluido', true) : s(fase, fase === 'vencido'), f, { fase });
@@ -176,13 +180,13 @@
 
   /** soma de um sentido. carregado, recebido, aberto e falta = só veículos deslacrados; semVeic e transito = ainda sem deslacre */
   function somar(viagens, dir, agora) {
-    const s = { viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0, vencido: 0, alerta: 0, prazo: 0, concluido: 0, enc: 0, transito: 0, semVeic: 0, falta_: 0, completos: 0, emDescarga: 0, comFalta: 0 };
+    const s = { viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0, vencido: 0, alerta: 0, prazo: 0, concluido: 0, enc: 0, transito: 0, semVeic: 0, completos: 0, emDescarga: 0, comFalta: 0 };
     for (const t of viagens) for (const p of t.pernas) {
       if (p.dir !== dir) continue;
       const c = conta(t, p, agora);
       if (!c.desl) s.semVeic++; else { s.viagens++; if (c.falta) s.comFalta++; else if (c.aberto) s.emDescarga++; else s.completos++; }
       s.carregado += c.carregado; s.recebido += c.recebido; s.aberto += c.aberto; s.falta += c.falta;
-      for (const g of p.grupos) { const k = situacao(t, p, g, agora).chave; if (k !== 'ok') s[k === 'falta' ? 'falta_' : k] += g.itens.length; }
+      for (const g of p.grupos) { const k = situacao(t, p, g, agora).chave; if (k !== 'ok') s[k] += g.itens.length; }
     }
     return s;
   }

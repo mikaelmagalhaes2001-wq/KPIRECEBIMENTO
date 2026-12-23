@@ -45,7 +45,8 @@ const CGE = [A.BASE, 'MG CGE'], CASOS = [
   [['1', 'SP BRE'], CGE, 0, 1, 300, 40], [['2', 'PR CWB'], CGE, 0, 4.7, 200, 25], [['3', 'RJ DCX'], CGE, 0, 5.5, 500, 80], [['4', 'GO GYN'], CGE, 1, 2, 150, 0], [['5', 'SP RBP'], CGE, 0, null, 400, 400],
   [CGE, ['6', 'BHM-MG'], 1, 3, 250, 30], [CGE, ['7', 'UDI -MG'], 1, 2, 120, 0], [CGE, ['8', 'MG CHV'], 0, null, 90, 90], [['1', 'SP BRE'], ['8', 'MG CHV'], 0, null, 180, 60, 1.5],
   [['3', 'RJ DCX'], CGE, 0, 2.5, 220, 12, 0, 0.5], [['4', 'GO GYN'], CGE, 1, 3, 160, 9, 0, 1, true],
-  [['1', 'SP BRE'], CGE, 0, 6, 260, 15, 0, 4], [['5', 'SP RBP'], ['8', 'MG CHV'], 0, null, 200, 40, 1, 8]];   // concluída há mais de 5 h do deslacre; deslacre registrado depois da descarga
+  [['1', 'SP BRE'], CGE, 0, 6, 260, 15, 0, 4], [['5', 'SP RBP'], ['8', 'MG CHV'], 0, null, 200, 40, 1, 8],
+  [CGE, ['8', 'MG CHV'], 0, 2, 140, 11, 0, 1], [CGE, ['6', 'BHM-MG'], 1, 6, 170, 14]];   // concluída há mais de 5 h do deslacre; deslacre registrado depois da descarga
 function expedicao() {
   const agora = A.agoraBR(), antes = (h) => (h === null ? null : mais(agora, -Math.round(h * 60)));
   return CASOS.map(([de, para, sec, desl, carregadas, faltam, passa, fim, soPlanilha], i) => {

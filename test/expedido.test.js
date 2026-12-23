@@ -15,12 +15,13 @@ test('lê principais e secundárias e fecha a conta de cada veículo: planejado 
   const t = {}; for (const v of l) t[v.id] = await E.ler(api, v);
   const conta = (id) => { const p = t[id].pernas; return p.map((x) => { const c = E.conta(t[id], x); assert.equal(c.carregado, c.recebido + c.aberto + c.falta); return [x.dir, c.carregado, c.aberto, c.falta, E.linhas([{ ...t[id], pernas: [x] }])[0].sit.chave]; }); };
   assert.deepEqual(conta('DKGXTESTE1'), [['chega', 300, 40, 0, 'prazo']]); assert.deepEqual(conta('DKGXTESTE2'), [['chega', 200, 25, 0, 'alerta']]); assert.deepEqual(conta('DKGXTESTE3'), [['chega', 500, 0, 80, 'vencido']]); assert.deepEqual(conta('SRTRTESTE4'), [['chega', 150, 0, 0, 'ok']]);
-  assert.deepEqual(conta('DKGXTESTE5'), [['chega', 0, 0, 0, 'transito']], 'sem deslacre fica fora da conta'); assert.deepEqual(conta('SRTRTESTE6'), [['sai', 250, 0, 30, 'falta']]); assert.deepEqual(conta('SRTRTESTE7'), [['sai', 120, 0, 0, 'ok']]);
+  assert.deepEqual(conta('DKGXTESTE5'), [['chega', 0, 0, 0, 'transito']], 'sem deslacre fica fora da conta'); assert.deepEqual(conta('SRTRTESTE6'), [['sai', 250, 30, 0, 'prazo']]); assert.deepEqual(conta('SRTRTESTE7'), [['sai', 120, 0, 0, 'ok']]);
   assert.deepEqual(conta('DKGXTESTE9'), [['chega', 90, 30, 0, 'prazo']], 'na que passa pelo CGE, só conta o que tem o CGE como próxima parada');
   assert.deepEqual(conta('DKGXTESTE10'), [['chega', 220, 0, 12, 'concluido']], 'descarga concluída no JMS: o que falta já não chegou');
   assert.deepEqual(conta('SRTRTESTE11'), [['chega', 160, 9, 0, 'prazo']], 'secundária não traz o término no JMS'); t.SRTRTESTE11.fimPlan = casos.find((c) => c.id === 'SRTRTESTE11').fimPlanilha; assert.deepEqual(conta('SRTRTESTE11'), [['chega', 160, 0, 9, 'concluido']], 'com o término da planilha, fecha');
   assert.ok(Object.values(t).every((x) => x.completa));
   assert.deepEqual(conta('DKGXTESTE12'), [['chega', 260, 0, 15, 'concluido']], 'concluída continua concluída depois das 5 h'); assert.deepEqual(conta('DKGXTESTE13'), [['chega', 100, 0, 20, 'concluido']], 'término antes do deslacre registrado: já terminou');
+  assert.deepEqual(conta('DKGXTESTE14'), [['sai', 140, 0, 11, 'concluido']], 'saída principal: término na parada do destino'); assert.deepEqual(conta('SRTRTESTE15'), [['sai', 170, 0, 14, 'vencido']], 'saída secundária: 5 h do deslacre no destino');
   // o término é procurado até aparecer, mesmo depois das 5 h; achado, não pede as paradas de novo
   const paradas = async (id, antiga) => { const n = falso.pedidos.length, x = await E.ler(api, l.find((v) => v.id === id), antiga); return [falso.pedidos.slice(n).filter((p) => p.caminho.endsWith('/traceDetail')).length, x.pernas[0].grupos[0].fim]; };
   assert.deepEqual(await paradas('DKGXTESTE3', t.DKGXTESTE3), [1, '']); const [n, fim] = await paradas('DKGXTESTE12', t.DKGXTESTE12); assert.equal(n, 0); assert.ok(fim);
@@ -29,7 +30,7 @@ test('lê principais e secundárias e fecha a conta de cada veículo: planejado 
 test('o que falta só vira "expedido e não chegou" com a descarga concluída, 5 h do deslacre ou ENC lançado', () => {
   const D = '2026-12-23 10:00:00', ve = (hora, { fim = '', plan = '', enc = 0, dir = 'chega' } = {}) => {
     const t = { id: 'X', enc, fimPlan: plan, pernas: [{ dir, origem: 'SP BRE', carregado: 100, grupos: [{ destino: 'MG CGE', deslacre: D, fim, itens: Array.from({ length: 7 }, (_, i) => ['r' + i]) }] }] };
-    const agora = '2026-12-23 ' + hora + ':00', s = E.somar([t], dir, agora), x = E.linhas([t], agora)[0]; assert.equal(s.carregado, s.recebido + s.aberto + s.falta); assert.equal(s.prazo + s.alerta + s.concluido + s.vencido + s.enc + s.falta_, 7); assert.equal(s.completos + s.emDescarga + s.comFalta, 1);
+    const agora = '2026-12-23 ' + hora + ':00', s = E.somar([t], dir, agora), x = E.linhas([t], agora)[0]; assert.equal(s.carregado, s.recebido + s.aberto + s.falta); assert.equal(s.prazo + s.alerta + s.concluido + s.vencido + s.enc, 7); assert.equal(s.completos + s.emDescarga + s.comFalta, 1);
     return [s.aberto, s.falta, x.sit.chave, x.sit.fase];
   };
   assert.deepEqual(ve('12:00'), [7, 0, 'prazo', 'prazo']); assert.deepEqual(ve('14:30'), [7, 0, 'alerta', 'alerta']); assert.deepEqual(ve('14:59'), [7, 0, 'alerta', 'alerta']); assert.deepEqual(ve('15:00'), [0, 7, 'vencido', 'vencido']);
@@ -37,11 +38,12 @@ test('o que falta só vira "expedido e não chegou" com a descarga concluída, 5
   assert.deepEqual(ve('17:00', { fim: '2026-12-23 11:40:00' }), [0, 7, 'concluido', 'vencido'], 'passar das 5 h não desfaz a conclusão'); assert.deepEqual(ve('17:00', { plan: '2026-12-23 11:40:00' }), [0, 7, 'concluido', 'vencido']);
   assert.deepEqual(ve('12:00', { plan: '2026-12-23 11:40:00' }), [0, 7, 'concluido', 'prazo']); assert.deepEqual(ve('12:00', { enc: 1 }), [0, 7, 'enc', undefined]);
   assert.deepEqual(ve('12:00', { fim: '2026-12-23 09:00:00' }), [0, 7, 'concluido', 'prazo'], 'o término do JMS vale mesmo com o deslacre registrado depois'); assert.deepEqual(ve('12:00', { plan: '2026-12-23 09:00:00' }), [7, 0, 'prazo', 'prazo'], 'na planilha, término antes do deslacre é erro de digitação'); assert.deepEqual(ve('12:00', { plan: '2026-12-23 13:00:00' }), [7, 0, 'prazo', 'prazo'], 'término no futuro também');
-  assert.deepEqual(ve('10:30', { dir: 'sai' }), [0, 7, 'falta', undefined], 'a expedição não muda');
+  const sai = (hora, op) => ve(hora, { dir: 'sai', ...op }); assert.deepEqual(sai('10:30'), [7, 0, 'prazo', undefined]); assert.deepEqual(sai('14:40'), [7, 0, 'prazo', undefined], 'na expedição não há pré-alerta'); assert.deepEqual(sai('15:00'), [0, 7, 'vencido', undefined]);
+  assert.deepEqual(sai('11:00', { fim: '2026-12-23 10:50:00' }), [0, 7, 'concluido', undefined]); assert.deepEqual(sai('11:00', { plan: '2026-12-23 10:50:00', enc: 1 }), [7, 0, 'prazo', undefined], 'planilha e ENC são do recebimento');
 });
 
 test('o servidor só deixa passar os campos usados, exige token e recusa o que não é consulta', async () => {
-  const lista = await pede('tmsBranchTrackingDetail/page', { corpo: { current: 1, size: 1000, startDepartureTime: '2020-01-01 00:00:00', endDepartureTime: '2099-01-01 00:00:00' } }); assert.equal(lista.data.records.length, 4); assert.doesNotMatch(JSON.stringify(lista), /não usa/);
+  const lista = await pede('tmsBranchTrackingDetail/page', { corpo: { current: 1, size: 1000, startDepartureTime: '2020-01-01 00:00:00', endDepartureTime: '2099-01-01 00:00:00' } }); assert.equal(lista.data.records.length, 5); assert.doesNotMatch(JSON.stringify(lista), /não usa/);
   const itens = await pede('trackingDeatil/loading/scan/page', { q: { shipmentNo: 'DKGXTESTE1', scanNetworkCode: '1', size: 60000, current: 1, from: 1 } }); assert.equal(itens.data.records.length, 40); assert.equal(itens.data.total, 40); assert.doesNotMatch(JSON.stringify(itens), /não usa/);
   const n = falso.pedidos.length; assert.match((await pede('trackingDeatil/loading/scan/list', { q: { shipmentNo: 'x' } }, '')).erro, /falta o token/); assert.match((await pede('tmsBranchTrackingDetail/page', { q: {} })).erro, /só consulta/); assert.match((await pede('trackingDeatil/loading/scan/save', { q: {} })).erro, /não permitida/); assert.equal(falso.pedidos.length, n);
 });
