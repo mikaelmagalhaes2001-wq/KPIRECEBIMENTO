@@ -1,4 +1,4 @@
-// Produtividade · CGE: a tela. Só desenha o que o motor.js guardou; é a mesma da extensão, mais o token e o sorter colados à mão.
+// Produtividade · CGE: a tela. Só desenha o que o motor.js guardou; é a mesma da extensão, mais o token colado à mão e a planilha do sorter.
 const $ = (s) => document.querySelector(s);
 const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
 const p2 = (n) => String(n).padStart(2, '0');
@@ -202,11 +202,14 @@ const horasDe = (s) => (s.horas || []);
 const porHora = (s, bloco) => tabela(['Hora', 'Total', 'Remessas', 'Sacas'], horasDe(s).map((t) => { const o = bloco.horas[t] || {}; return [hh(t), o.n || 0, o.rem || 0, o.sac || 0]; }), ['Total', bloco.total, bloco.remessas, bloco.sacas]);
 const turnos = (b) => tabela(['Turno', 'Volume'], ['T3', 'T1', 'T2'].map((t) => [`${t} ${faixaTurno(t)}`, b.turnos[t]]));
 const contas = (b) => tabela(['Conta', 'Volume'], (b.contas || []).map((c) => [c[0] || '—', c[1]]));
-/** falta colar o sorter, ou o que foi colado não cobre o dia */
+/** falta a planilha do sorter, ou a que foi importada não cobre o dia */
 function avisoSorter(s) {
   const p = s.prod; if (p.sorterOk) return '';
-  if (!p.sorterEm) return 'Faltam os números do sorter: a produção mostra só o manual. Clique em "Colar sorter", no topo.';
-  return s.aoVivo ? '' : `Os números do sorter deste dia vão só até ${dh(p.sorterEm)}: cole de novo.`;
+  if (!p.sorterEm) return 'Falta a planilha do sorter: a produção mostra só o manual. Clique em "Planilha do sorter", no topo.';
+  const [ini, fim] = janelaTurno(s.dia, 'dia'), hora = (ms) => dh(ms).slice(6).replace(':00', 'h'), falta = [];
+  if (p.sorterDe >= ini + 3600000) falta.push(`das ${hora(ini)} às ${hora(p.sorterDe)}`);
+  if (!s.aoVivo && p.sorterEm < fim) falta.push(`das ${hora(p.sorterEm)} às ${hora(fim)}`);
+  return falta.length ? `A planilha do sorter deste dia não tem peças ${falta.join(' nem ')}. Se o sorter rodou nesse horário, importe também a planilha que falta.` : '';
 }
 const semSor = (s) => !s.prod.sorterOk && !s.prod.sorterEm;
 const media = (n, s) => { const h = Math.max(1 / 60, (Math.min(s.fim, Date.now()) - s.ini) / 3600000); return fmt(Math.round(n / h)) + ' por hora'; };
@@ -315,22 +318,25 @@ $('#tkFechar').onclick = () => $('#dlgTk').close();
 $('#tkApagar').onclick = () => { TokenJms.apagar(); $('#dlgTk').close(); usarToken(); };
 window.addEventListener('storage', usarToken);              // colado ou apagado em outra aba
 
-// ---------- números do sorter, colados à mão (ele só responde na rede da empresa) ----------
-const SORTER = 'http://10.1.164.9';
+// ---------- planilha do sorter (ele só responde na rede da empresa) ----------
 function abrirSor() {
   if (!selDia) return;
-  const [ini, fimDia] = janelaTurno(selDia, 'dia'), fim = Math.min(fimDia, Math.ceil(Date.now() / 3600000) * 3600000);
-  const q = (ms) => { const d = new Date(ms); return encodeURIComponent(`${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`); };
-  $('#sorLink').href = `${SORTER}/statis/summary.data?page=1&limit=1000&start=${q(ini)}&end=${q(fim - 1000)}&group=60&inductionno=0&layerno=0`;
-  $('#sorDia').textContent = br(selDia); $('#sorTexto').value = ''; info('#sorInfo', '');
-  $('#sorVivo').hidden = fimDia <= Date.now(); $('#dlgSor').showModal();
+  const [ini, fim] = janelaTurno(selDia, 'dia');
+  $('#sorPeriodo').textContent = `${dh(ini)} até ${dh(fim - 60000)}`; $('#sorDia').textContent = br(selDia); info('#sorInfo', ''); $('#dlgSor').showModal();
 }
-$('#sorForm').onsubmit = async (e) => {
-  e.preventDefault(); const texto = $('#sorTexto').value; if (!texto.trim()) return info('#sorInfo', 'Cole os números.', true);
-  try { await pedir('sorter', { dia: selDia, texto }); $('#dlgSor').close(); await carregarDia(); }
-  catch (x) { info('#sorInfo', 'Não salvou: ' + x.message + '.', true); }
-};
 $('#stSor').onclick = abrirSor; $('#sorFechar').onclick = () => $('#dlgSor').close();
+$('#sorEscolher').onclick = () => $('#sorArq').click();
+$('#sorArq').onchange = async (e) => {
+  const arquivos = [...e.target.files]; e.target.value = ''; if (!arquivos.length) return;
+  $('#sorEscolher').disabled = true; info('#sorInfo', arquivos.length > 1 ? `Lendo ${arquivos.length} planilhas…` : 'Lendo a planilha…');
+  try {
+    const { dias, erros } = await pedir('sorter', { arquivos }), l = dias.map((d) => `${br(d.dia)}: peças de ${dh(d.de)} até ${dh(d.ate)}. Total do dia: ${fmt(d.tot)}, com ${fmt(d.abn)} de rejeito.`);
+    if (dias.length && !dias.some((d) => d.dia === selDia)) {   // a planilha é de outro dia: a tela vai para ele
+      selDia = dias.reduce((a, b) => (b.tot > a.tot ? b : a)).dia; await aplicar(); l.push(`A tela passou para o dia ${br(selDia)}.`);
+    } else await carregarDia();
+    info('#sorInfo', [...l, ...erros.map((x) => 'Não entrou: ' + x + '.')].join('\n'), !dias.length);
+  } catch (x) { info('#sorInfo', 'Não importou: ' + x.message + '.', true); } finally { $('#sorEscolher').disabled = false; }
+};
 
 // "Faltam X blocos de Y · aproximadamente Z minutos". O tempo sai do ritmo medido; antes de haver ritmo, ~2,3 s por bloco.
 function textoFalta(faltam, total) {
@@ -345,7 +351,7 @@ function status() {
   if (!token() || recusado) { j.textContent = recusado ? 'JMS: token recusado' : 'JMS: falta o token'; j.className = 'chip er'; j.title = ''; }
   else if (!s.jms) { j.textContent = 'JMS …'; j.className = 'chip'; }
   else { j.textContent = s.jms.erro ? 'JMS: erro' : s.jms.faltam ? `JMS: lendo (${s.jms.faltam})` : 'JMS: ok'; j.className = 'chip ' + (s.jms.erro ? 'er' : 'ok'); j.title = s.jms.erro || ''; }
-  if (s.prod) { const { sorterOk: ok, sorterEm: em } = s.prod; so.textContent = ok ? 'Sorter: ok' : em ? 'Sorter até ' + dh(em).slice(6) + ' · atualizar' : 'Colar sorter'; so.className = 'chip ' + (ok ? 'ok' : em && s.aoVivo ? '' : 'pri'); }
+  if (s.prod) { const { sorterOk: ok, sorterEm: em } = s.prod; so.textContent = ok ? 'Sorter: ok' : em ? (s.aoVivo ? 'Sorter até ' + dh(em).slice(6) + ' · atualizar' : 'Sorter: faltam horas') : 'Planilha do sorter'; so.className = 'chip ' + (ok ? 'ok' : em && s.aoVivo ? '' : 'pri'); }
   const seg = s.at ? Math.max(0, 30 - Math.round((Date.now() - s.at) / 1000)) : null;
   $('#stAt').textContent = s.completo ? 'Dia fechado (guardado)' : s.at ? `Atualizado ${new Date(s.at).toLocaleTimeString('pt-BR')} · próxima em ${seg}s` : 'sem leitura';
   const b = $('#barra'); let p = prog;

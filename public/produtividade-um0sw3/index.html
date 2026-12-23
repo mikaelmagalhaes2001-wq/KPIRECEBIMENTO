@@ -10,7 +10,7 @@
     <span class="rapidos" id="selT"><button data-t="dia">Dia completo</button><button data-t="t3">T3</button><button data-t="t1">T1</button><button data-t="t2">T2</button></span>
     <span id="periodo" class="nota"></span>
   </div>
-  <div class="status"><span id="stJms" class="chip">JMS …</span><button id="stSor" class="chip" title="Colar os números do sorter deste dia" hidden>Sorter …</button><span id="stAt" class="chip">—</span><button id="stHist" class="chip">Histórico …</button><button id="agora" title="Atualizar agora">↻</button><button id="tkAbrir" class="pri" hidden>Inserir token JMS</button></div>
+  <div class="status"><span id="stJms" class="chip">JMS …</span><button id="stSor" class="chip" title="Importar a planilha do sorter" hidden>Sorter …</button><span id="stAt" class="chip">—</span><button id="stHist" class="chip">Histórico …</button><button id="agora" title="Atualizar agora">↻</button><button id="tkAbrir" class="pri" hidden>Inserir token JMS</button></div>
 </header>
 <div id="barra"><div id="barraIn"></div><span id="barraTxt"></span></div>
 <nav id="abas">
@@ -27,14 +27,14 @@
   <p id="tkInfo" role="status"></p>
   <div class="f"><button type="button" id="tkApagar" hidden>Apagar token</button><button type="button" id="tkFechar">Fechar</button><button type="submit" id="tkOk" class="pri">Testar e salvar</button></div>
 </form></dialog>
-<dialog id="dlgSor"><form id="sorForm">
-  <h2>Números do sorter · <span id="sorDia"></span></h2>
-  <p>O sorter só responde dentro da rede da empresa, por isso os números entram à mão.</p>
-  <p>1. Num computador da rede do sorter, <a id="sorLink" target="_blank" rel="noopener noreferrer">abra os números deste dia</a>. Vai aparecer uma página só com texto.<br>2. Nela, aperte Ctrl+A e depois Ctrl+C.<br>3. Cole aqui embaixo.</p>
-  <label for="sorTexto">Números do sorter</label><textarea id="sorTexto" rows="5" spellcheck="false"></textarea>
-  <p id="sorVivo" class="nota">Este dia ainda está em andamento: valem as horas até agora. Cole de novo quando quiser atualizar.</p>
+<dialog id="dlgSor">
+  <h2>Planilha do sorter</h2>
+  <p>Exporte do sorter a planilha <b>Sort Trace Data</b> (arquivo Sort_Trace_Data_….xlsx) e escolha o arquivo aqui.</p>
+  <p>Para o dia <span id="sorDia"></span> completo, o período é de <b id="sorPeriodo"></b>.</p>
+  <p class="nota">Pode escolher vários arquivos, e de vários dias: cada peça vai para o dia operacional dela e nada conta duas vezes. A planilha é lida neste navegador e não é enviada para a internet.</p>
   <p id="sorInfo" role="status"></p>
-  <div class="f"><button type="button" id="sorFechar">Fechar</button><button type="submit" class="pri">Salvar</button></div>
-</form></dialog>
+  <div class="f"><button type="button" id="sorFechar">Fechar</button><button type="button" id="sorEscolher" class="pri">Escolher planilha</button></div>
+  <input type="file" id="sorArq" accept=".xlsx" multiple hidden>
+</dialog>
 <script src="/tokenjms.js"></script><script src="segmentos.js"></script><script src="docas.js"></script><script src="jms.js"></script><script src="guarda.js"></script><script src="tela.js"></script>
 </body></html>

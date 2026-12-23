@@ -8,8 +8,6 @@ let TURNOS = { t1: 6, t2: 13, t3: 22 };      // hora cheia de início de cada tu
 const turno = (ms) => { const h = new Date(ms).getHours(); return h >= TURNOS.t1 && h < TURNOS.t2 ? 'T1' : h >= TURNOS.t2 && h < TURNOS.t3 ? 'T2' : 'T3'; };
 const hCheia = (ms) => { const d = new Date(ms); d.setMinutes(0, 0, 0); return d.getTime(); };
 
-// ---------- sorter ----------
-const parseArea = (t) => { const m = /(\d{4})-(\d{1,2})-(\d{1,2}) (\d{1,2}):(\d{2}):(\d{2})/.exec(String(t || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : NaN; };
 // ---------- cálculo ----------
 const ehBalanca = (e) => /BALAN[CÇ]A|LAIANE/.test(e);
 const numConta = (e) => { if (/LAIANE/.test(e)) return 90; const m = /(\d+)\s*$/.exec(e); return m ? +m[1] : 0; };
@@ -112,34 +110,47 @@ const somaDia = (dia, n) => { const d = new Date(dia + 'T12:00'); d.setDate(d.ge
 function janelaDia(dia) { const em = (off) => { const d = new Date(dia + 'T00:00'); d.setDate(d.getDate() + off); d.setHours(TURNOS.t3); return d.getTime(); }; return [em(-1), em(0)]; }
 const chaveTurnos = () => `${TURNOS.t1}-${TURNOS.t2}-${TURNOS.t3}`;
 
-// ---------- números do sorter, colados à mão ----------
-/** texto que o sorter devolve para um dia -> { em, t3, h: { hora: { tot, abn, blk } } }. Estoura com a explicação se não servir */
-function lerSorterColado(texto, dia) {
-  const t = String(texto || ''), a = t.search(/[[{]/), b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
-  let j = null; try { j = JSON.parse(t.slice(a, b + 1)); } catch (_) { /* cai na conferência abaixo */ }
-  const linhas = Array.isArray(j) ? j : j && j.data;
-  if (a < 0 || !Array.isArray(linhas)) throw new Error('isso não são os números do sorter. Copie a página inteira que abriu no passo 1 (Ctrl+A, Ctrl+C)');
-  const [ini, fim] = janelaDia(dia), h = {};
-  for (const x of linhas) {
-    const t0 = parseArea(x && x.timearea); if (!Number.isFinite(t0)) continue;
-    if (t0 < ini || t0 >= fim) continue;
-    const k = hCheia(t0), o = h[k] || (h[k] = { tot: 0, abn: 0, blk: 0 });
-    o.tot += +x.sorter_sorttotal || 0; o.abn += +x.sorter_abnormaltotal || 0; o.blk += +x.sorter_chuteblocktotal || 0;
+// ---------- sorter: planilha Sort Trace Data, uma linha por peça ----------
+const diaOpDe = (ms) => { const d = new Date(ms); if (d.getHours() >= TURNOS.t3) d.setDate(d.getDate() + 1); return isoDia(d.getTime()); };
+/** soma um arquivo por dia operacional. Conta a peça que saiu do sorter, na hora em que entrou; com mensagem de exceção é rejeito (vai para a
+    calha de rejeito). A que entrou e não saiu não foi triada. Cada passada pela máquina conta. */
+function somadorTrace() {
+  const dias = new Map(); let de = Infinity, ate = -Infinity;
+  return {
+    peca({ entrada: t, saida, erro }) {
+      if (t < de) de = t; if (t > ate) ate = t;
+      const dia = diaOpDe(t), k = hCheia(t); let h = dias.get(dia); if (!h) dias.set(dia, (h = {}));
+      if (!saida) return;
+      const s = (h[k] || (h[k] = { s: {} })).s, i = (t - k) / 1000, v = s[i] || (s[i] = [0, 0, 0]);
+      v[0]++; if (erro) v[1]++; if (/chute block/i.test(erro)) v[2]++;
+    },
+    /** dia -> { em, t3, de, ate, h }: em = quando o arquivo foi exportado; de e ate = período do arquivo inteiro */
+    fim: (em) => new Map([...dias].map(([dia, h]) => [dia, { em, t3: TURNOS.t3, de, ate, h }]))
+  };
+}
+/** junta um arquivo ao que o dia já tinha. As peças ficam por segundo de entrada e vale o segundo mais cheio: arquivo repetido, fora de ordem
+    ou que se sobrepõe a outro não conta nada duas vezes, e a peça que ainda estava na máquina entra no arquivo seguinte */
+function juntarSorter(a, b) {
+  const h = { ...(a && a.h) };
+  for (const k in b.h) {
+    const x = h[k], s = { ...(x && x.s) }, o = { tot: 0, abn: 0, blk: 0, s };
+    for (const i in b.h[k].s) if (!s[i] || b.h[k].s[i][0] >= s[i][0]) s[i] = b.h[k].s[i];
+    for (const i in s) { o.tot += s[i][0]; o.abn += s[i][1]; o.blk += s[i][2]; }
+    if (!x || x.s || o.tot >= x.tot) h[k] = o;             // hora sem detalhe veio do resumo da extensão: só perde para uma maior
   }
-  if (linhas.length && !Object.keys(h).length) throw new Error('esses números não são do dia ' + dia.split('-').reverse().join('/') + '. Abra o link do passo 1 de novo');
-  return { em: Date.now(), t3: TURNOS.t3, h };
+  return a ? { em: Math.max(a.em, b.em), t3: b.t3, de: Math.min(a.de, b.de), ate: Math.max(a.ate, b.ate), h } : { ...b, h };
 }
 /** os mesmos números, tirados de um dia já pronto (histórico da extensão), para não se perderem se o dia for lido de novo */
-const sorterDoDia = (d) => ({ em: d.at, t3: TURNOS.t3, h: Object.fromEntries(d.horas.map((h) => { const o = d.prod.horas[h]; return [h, { tot: o.sorter + o.rejSorter, abn: o.rejSorter, blk: o.blk || 0 }]; })) });
-/** põe os números do sorter no resumo de um dia (sc = undefined: ainda não foram colados) */
+const sorterDoDia = (d) => ({ em: d.at, t3: TURNOS.t3, de: janelaDia(d.dia)[0], ate: d.at, h: Object.fromEntries(d.horas.map((h) => { const o = d.prod.horas[h]; return [h, { tot: o.sorter + o.rejSorter, abn: o.rejSorter, blk: o.blk || 0 }]; })) });
+/** põe os números do sorter no resumo de um dia (sc = undefined: falta a planilha). Só está completo se cobre da primeira à última hora */
 function aplicarSorter(d, sc) {
-  const pr = d.prod, fimDia = janelaDia(d.dia)[1]; let tot = 0, abn = 0, blk = 0; pr.turnos = { T1: 0, T2: 0, T3: 0 };
+  const pr = d.prod, [ini, fimDia] = janelaDia(d.dia); let tot = 0, abn = 0, blk = 0; pr.turnos = { T1: 0, T2: 0, T3: 0 };
   for (const h of d.horas) {
     const x = (sc && sc.h[h]) || { tot: 0, abn: 0, blk: 0 }, o = pr.horas[h];
     Object.assign(o, { sorter: x.tot - x.abn, rejSorter: x.abn, blk: x.blk, total: x.tot + o.manual + o.rejManual });
     pr.turnos[turno(h)] += o.total; tot += x.tot; abn += x.abn; blk += x.blk;
   }
-  Object.assign(pr, { sorterTotal: tot, sorterNormal: tot - abn, rejSorter: abn, bloqueio: blk, total: tot + pr.manual + pr.rejManual, sorterOk: !!sc && sc.em >= fimDia, sorterEm: sc ? sc.em : 0, erroSorter: '' });
+  Object.assign(pr, { sorterTotal: tot, sorterNormal: tot - abn, rejSorter: abn, bloqueio: blk, total: tot + pr.manual + pr.rejManual, sorterOk: !!sc && sc.em >= fimDia && sc.de < ini + HORA && sc.ate >= fimDia - HORA, sorterDe: sc ? sc.de : 0, sorterEm: sc ? sc.ate : 0, erroSorter: '' });
   d.sorterOk = pr.sorterOk;
   return d;
 }

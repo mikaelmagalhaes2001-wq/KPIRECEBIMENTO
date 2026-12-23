@@ -1,7 +1,7 @@
 // Produtividade · CGE: motor. Roda fora da tela (Web Worker) enquanto a página estiver aberta: lê o JMS, calcula e guarda; a tela só desenha.
 // Veio do background.js da extensão. Mudou o que uma página não pode fazer: o token chega da tela, a leitura passa pelo servidor
-// da página e os números do sorter (rede interna da empresa) são colados à mão.
-importScripts('jms.js', 'guarda.js', 'calculo.js');
+// da página e os números do sorter (rede interna da empresa) vêm da planilha que ele exporta.
+importScripts('jms.js', 'guarda.js', 'calculo.js', 'planilha.js');
 const DESCARGA = '卸车扫描', CARGA = '装车扫描', ENSAC = '建包扫描';
 const TIPO = { d: DESCARGA, c: CARGA, e: ENSAC };
 let token = '', recusado = false, lock = false, deNovo = false;
@@ -120,9 +120,9 @@ async function conferirPiso(hoje, abortar) {
 // ---------- um dia operacional ----------
 const lerDia = (dia) => Guarda.ler('dia:' + dia);
 const escolhido = async () => ((await Guarda.ler('cfgJanela')) || {}).dia || '';
-/** números do sorter colados para o dia (os de antes de mudar o início do T3 não servem: a janela do dia é outra) */
-const lerSor = async (dia) => { const sc = await Guarda.ler('sor:' + dia); return sc && sc.t3 === TURNOS.t3 ? sc : undefined; };
-let fila = Promise.resolve();                              // o motor e a colagem do sorter mexem no mesmo dia: um de cada vez
+/** números do sorter do dia (os de antes de mudar o início do T3 não servem: a janela do dia é outra) */
+const lerSor = async (dia) => { const sc = await Guarda.ler('sor:' + dia); return sc && sc.t3 === TURNOS.t3 ? { de: janelaDia(dia)[0], ate: sc.em, ...sc } : undefined; };
+let fila = Promise.resolve();                              // o motor e a planilha do sorter mexem no mesmo dia: um de cada vez
 const naFila = (f) => { const r = fila.then(f); fila = r.catch(() => {}); return r; };
 const gravarDia = (d) => naFila(async () => Guarda.gravar({ ['dia:' + d.dia]: aplicarSorter(d, await lerSor(d.dia)) }));
 
@@ -208,16 +208,23 @@ async function rodada() {
 const pedidos = {
   token({ valor }) { token = valor; recusado = false; ciclo(); },
   tick() { ciclo(); },
-  /** números do sorter colados: entram no dia na hora, sem esperar a leitura do JMS */
-  async sorter({ dia, texto }) {
+  /** planilhas do sorter: cada peça vai para o dia operacional dela e entra na hora, sem esperar a leitura do JMS */
+  async sorter({ arquivos }) {
     TURNOS = (await Guarda.ler('cfgTurnos')) || TURNOS;
-    const sc = lerSorterColado(texto, dia);
-    await naFila(async () => {
-      const d = await lerDia(dia), o = { ['sor:' + dia]: sc };
-      if (d && d.turnosKey === chaveTurnos()) o['dia:' + dia] = aplicarSorter(d, sc);
-      await Guarda.gravar(o);
-    });
-    return { horas: Object.keys(sc.h).length };
+    const dias = new Map(), erros = [];
+    for (const arq of arquivos) {
+      try {
+        const soma = somadorTrace(); if (!(await lerTrace(arq, soma.peca))) throw new Error('a planilha está vazia');
+        const n = /(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(?!\d)/.exec(arq.name), feito = n ? new Date(+n[1], +n[2] - 1, +n[3], +n[4], +n[5], +n[6]).getTime() : arq.lastModified;
+        for (const [dia, novo] of soma.fim(Math.min(feito || Infinity, Date.now()))) await naFila(async () => {
+          const sc = juntarSorter(await lerSor(dia), novo), d = await lerDia(dia), o = { ['sor:' + dia]: sc };
+          if (d && d.turnosKey === chaveTurnos()) o['dia:' + dia] = aplicarSorter(d, sc);
+          await Guarda.gravar(o); const l = Object.values(sc.h), [ini, fim] = janelaDia(dia);
+          dias.set(dia, { dia, de: Math.max(ini, sc.de), ate: Math.min(fim, sc.ate), tot: l.reduce((x, y) => x + y.tot, 0), abn: l.reduce((x, y) => x + y.abn, 0) });
+        });
+      } catch (e) { erros.push(arq.name + ': ' + ((e && e.message) || e)); }
+    }
+    return { dias: [...dias.values()].sort((a, b) => (a.dia < b.dia ? -1 : 1)), erros };
   },
   /** histórico gravado pela extensão (historico-produtividade.json) ou baixado aqui */
   async importar({ texto }) {
@@ -242,6 +249,9 @@ self.onmessage = async ({ data: m }) => {
   try { const r = await pedidos[m.t](m); if (m.id) postMessage({ id: m.id, r }); }
   catch (e) { if (m.id) postMessage({ id: m.id, erro: String((e && e.message) || e) }); else throw e; }
 };
-// bipes de dias que ficaram pela metade e já saíram dos 30 dias
-Guarda.chaves('b3:').then((l) => Guarda.apagar(l.filter((k) => Number(k.slice(5)) < Date.now() - (DIAS_HIST + 2) * 24 * HORA))).catch(() => {});
+// limpeza: bipes de dias que ficaram pela metade e detalhe do sorter que já saíram dos 30 dias (o resumo do dia fica)
+(async () => {
+  const limite = Date.now() - (DIAS_HIST + 2) * 24 * HORA;
+  await Guarda.apagar((await Guarda.chaves('b3:')).filter((k) => Number(k.slice(5)) < limite).concat((await Guarda.chaves('sor:')).filter((k) => k.slice(4) < isoDia(limite))));
+})().catch(() => {});
 setInterval(ciclo, 30000);

@@ -24,7 +24,7 @@ O JMS só aceita pedidos vindos do site dele, e o App Secret do Feishu não pode
 Há uma segunda página, com recebimento, produção, expedição e piso por dia operacional. De propósito, nenhuma página aponta para ela: só abre quem tem o endereço. Ela usa o mesmo token do JMS e não lê nada sem ele.
 
 - **JMS:** lê a Consulta das bipagens enquanto a página estiver aberta e guarda um resumo por dia no navegador.
-- **Sorter:** só responde na rede da empresa, então os números de cada dia são colados à mão (botão "Colar sorter"). Sem eles, a produção mostra só o manual e a tela avisa.
+- **Sorter:** só responde na rede da empresa, então os números vêm da planilha Sort Trace Data que ele exporta (botão "Planilha do sorter"), lida no próprio navegador. Conta a peça que saiu do sorter, na hora em que entrou; com mensagem de exceção é rejeito. Sem a planilha, a produção mostra só o manual e a tela avisa.
 - **Histórico:** em Configuração dá para ligar a leitura dos últimos 30 dias, baixar em CSV ou JSON e importar o `historico-produtividade.json` da extensão.
 
 ## Configuração
@@ -59,6 +59,6 @@ Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS via
 
 ## Estrutura
 
-- `public/`: as páginas. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `tokenjms.js` guarda o token no navegador e `ignorar.js` lista as viagens desconsideradas. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
+- `public/`: as páginas. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `tokenjms.js` guarda o token no navegador e `ignorar.js` lista as viagens desconsideradas. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
 - `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha.
 - `test/`: testes (`npm test`) e os dados inventados.
