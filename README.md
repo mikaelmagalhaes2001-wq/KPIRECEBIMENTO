@@ -29,9 +29,10 @@ Há uma segunda página, com recebimento, produção, expedição e piso por dia
 
 ## Página Expedido e Não Chegou
 
-Terceira página, também sem nenhum link apontando para ela. Mostra, por veículo, o que foi carregado e não foi descarregado, chegando no CGE e saindo do CGE, com prazo de 5 h a partir do deslacre (aviso às 4h30).
+Terceira página, também sem nenhum link apontando para ela. Mostra, por veículo, o que foi carregado e não foi descarregado, chegando no CGE e saindo do CGE. No recebimento, o prazo é de 5 h a partir do deslacre (aviso às 4h30).
 
-- **Número:** é a lista "carregado mas não descarregado" do próprio JMS. Planejado = recebido + expedido e não chegou, só com veículos já deslacrados. "Não descarregado" é falta do bipe de descarga daquela viagem; a remessa pode ter outro bipe no destino.
+- **Número:** é a lista "carregado mas não descarregado" do próprio JMS. Só entram veículos já deslacrados. No recebimento, planejado = recebido + em descarga + expedido e não chegou; na expedição, planejado = recebido + expedido e não chegou. "Não descarregado" é falta do bipe de descarga daquela viagem; a remessa pode ter outro bipe no destino.
+- **Quando vira "não chegou" (recebimento):** com a descarga concluída, com 5 h do deslacre ou com o ENC lançado, o que vier primeiro. Antes disso a falta aparece como "em descarga". Descarga concluída é a hora de término do descarregamento da operação no JMS; sem ela, o TÉRMINO DESCARGA da planilha do Feishu.
 - **Dia e turnos:** o dia vai das 06:00 às 06:00, pela hora do deslacre: T1 06h às 14h, T2 14h às 22h, T3 22h às 06h.
 - **Alertas:** a aba precisa ficar aberta. Sirene e voz só no Painel de TV; notificação só depois que a pessoa permitir no navegador.
 - **ENC lançado:** a marcação fica só no navegador em que foi feita e não grava nada no JMS.
