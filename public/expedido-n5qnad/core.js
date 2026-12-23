@@ -8,7 +8,7 @@
    Prazo com aviso e alerta (só no que CHEGA no CGE): 5 h depois do deslacre REGISTRADO no JMS (bipe de descarga não substitui: há bipe solto antes de o caminhão chegar); aviso a partir de 4h30. Não são lidos nomes de pessoas. */
 (function (root) {
   const BASE = '53102';
-  const VERSAO = 6;   // muda quando a regra muda: o que foi lido com a regra antiga é relido
+  const VERSAO = 7;   // muda quando a regra muda: o que foi lido com a regra antiga é relido
   const PRAZO_MIN = 300, AVISO_MIN = 270, CANCELADA = 5;
   const txt = (v) => (v == null || v === 'null' ? '' : String(v).trim());
   const num = (v) => Number(v) || 0;
