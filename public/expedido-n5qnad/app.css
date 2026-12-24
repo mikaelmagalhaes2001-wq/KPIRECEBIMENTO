@@ -157,3 +157,57 @@ body.tv .turnos>div>div{grid-column:2;grid-row:1/3;text-align:center}body.tv .tu
   .tvH{padding:8px 18px;border-radius:16px}body.tv .qd p{display:none}body.tv .qd>b{font-size:54px}body.tv .qd>div{margin-top:0}body.tv .pilha{height:12px;margin-top:6px}body.tv .leg{margin-top:5px}
   body.tv .turnos{margin-top:8px}body.tv .turnos>div{padding:3px 12px}body.tv .turnos b{font-size:16px}body.tv .turnos span{font-size:11px}.tvT{margin:6px 0 5px}
 }
+
+/* ---------- celular e tablet: sem rolagem para o lado; veículos e resumos viram cartões ---------- */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:manipulation}.cel{display:none}
+@media (max-width:900px){
+  dialog .cel{display:block}
+  #periodo input,.filtros input,.filtros select,#tk{height:42px;font-size:16px}   /* letra menor que 16 px faz o iPhone dar zoom ao tocar no campo */
+  button,td:last-child button{height:auto;min-height:40px}.chip{min-height:44px}
+  /* as quatro quantidades, duas a duas */
+  .trio{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}.trio>i{display:none}
+  .trio>.qd{display:grid;grid-template-rows:subgrid;grid-row:span 5;padding:10px 6px;border:1px solid var(--rule);border-radius:12px}.trio>.qd:nth-of-type(n+3){margin-top:10px}
+  .qd h3,body.tv .qd h3{font-size:15px;line-height:1.25}.qd p,body.tv .qd p{font-size:12px;line-height:1.3}.qd>b,body.tv .qd>b{font-size:clamp(25px,8vw,46px)}.qd>div,body.tv .qd>div{margin-top:4px;font-size:13px}.qd strong,body.tv .qd strong{font-size:16px}
+  .tbl:has(.veics){max-height:none;overflow:visible;border:0;background:none}.veics,.veics td{font-size:13px}.veics thead,.rems thead{display:none}.veics{display:block}
+  .veics tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:10px}
+  .veics tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 6px;align-content:start;padding:12px;border:1px solid var(--rule);border-top:4px solid #B6BCC4;border-radius:14px;background:var(--card)}
+  .veics tr.vencido{border-top-color:var(--bad)}.veics tr.alerta{border-top-color:var(--warn)}.veics tr.prazo{border-top-color:#2F6FDB}.veics tr.concluido{border-top-color:var(--conc)}.veics tr.enc{border-top-color:var(--enc)}.veics tr.ok{border-top-color:var(--ok)}
+  .veics td,.rems td{min-width:0;padding:0;border:0;overflow-wrap:anywhere}.veics td small{font-size:12px}.veics td:empty{display:none}
+  .veics td:nth-child(1),.veics td:nth-child(3),.veics td:nth-child(9),.veics td:nth-child(10),.veics td[colspan]{grid-column:1/-1}.veics td:nth-child(2),.veics td:nth-child(4){grid-column:span 2}
+  .veics td:nth-child(2){order:-2;text-align:left}.veics td:nth-child(4){order:-1;text-align:right;font-weight:700}.veics td:nth-child(4) small{display:inline;margin-left:6px;font-weight:400}
+  .veics td:nth-child(2) .pl{font-size:17px}.veics td .tag{min-width:190px;font-size:13px}.veics .q{font-size:16px}.veics .med{display:flex}.veics .med .barra{flex:1}
+  td[data-l]::before{content:attr(data-l);display:block;color:var(--mut);font-size:11.5px;font-weight:400}
+  .veics td:nth-child(10){display:flex;flex-wrap:wrap;gap:8px}.veics td:nth-child(10):empty{display:none}.veics td:nth-child(10) button{flex:1;margin:0;padding:0 8px}
+  .veics td[colspan]{padding:14px 0}
+  dialog,#ver{max-height:calc(100dvh - 20px);overflow:auto}
+  .turnos .esp{display:none}.turnos p{margin-bottom:4px}.chip:last-child:nth-child(odd){grid-column:1/-1}.tc .tcN span,.tc .tcI,.tc .tcF{font-size:max(11.5px,calc(11px*var(--e)))}
+  #alertas .alT{font-size:16px}body.tv #alertas:not(:empty){left:8px;right:8px;top:8px;padding:12px;border-width:4px;max-height:calc(100dvh - 16px);overflow:auto}body.tv .al{grid-template-columns:minmax(0,1fr);gap:4px;padding:10px;font-size:15px}body.tv .alC{font-size:28px}
+}
+@media (min-width:601px) and (max-width:900px){nav{grid-template-columns:repeat(4,minmax(0,1fr))}td[data-l]::before{white-space:nowrap}.soma td::before{display:none}}
+@media (max-width:700px){
+  header{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"img tit" "vivo vivo" "bt bt" "st st";gap:8px 12px;justify-items:stretch;padding:12px 14px 16px;text-align:left}
+  header img{width:74px}header h1{font-size:18px}header p{display:none}.vivo{justify-self:start}.st{justify-content:flex-start}
+  .bt .p,.bt #token{grid-column:1/-1}.bt #token{order:-1}
+  /* abas sempre à mão, no topo */
+  nav{position:sticky;z-index:6;top:6px;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:4px}
+  nav button{position:relative;flex-direction:column;gap:3px;height:54px;padding:0 1px;font-size:12px}nav svg{width:19px;height:19px}nav b{position:absolute;top:2px;right:8px;padding:1px 6px}nav b span{display:none}
+  #periodo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#atalhos,#campoDe[hidden]+label{grid-column:1/-1}#atalhos button{flex:1;padding:0 4px}
+  #periodo label{flex-direction:column;align-items:stretch;gap:3px;min-width:0}#periodo input{width:100%;min-width:0}
+  .chip{padding:0 8px}
+  .pc,.tvH{padding:14px 12px}.rosca{width:140px}.pcG{gap:12px}
+  .leg,body.tv .leg{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}.leg b{margin-left:auto}.leg em{min-width:74px;text-align:right}
+  .turnos>div{padding:0 4px}
+  body.tv .turnos>div{display:block;padding:10px 12px;text-align:center}body.tv .turnos p{margin-bottom:4px}
+  body.tv{padding:10px}.tvTopo{gap:8px 12px}.tvTopo img{width:74px}.tcI{white-space:normal}
+  .bh{grid-template-columns:minmax(84px,32%) minmax(0,1fr) 56px}
+  /* conferência das remessas do veículo */
+  #ver,dialog{width:calc(100vw - 20px);max-width:none;padding:14px}#ver .vh{position:sticky;top:-14px;z-index:1;margin-top:-14px;padding:14px 0 10px;background:var(--card)}#ver .vh h3{flex:1 1 100%;font-size:15px}#ver .vh button,.f button{flex:1 1 40%}#ver .tbl{max-height:none;border:0}
+  .rems,.rems tbody{display:block}.rems tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px 0;border-bottom:1px solid var(--rule)}.rems td{text-align:left;font-size:13px}.rems td:first-child{grid-column:1/-1;font-size:15px;font-weight:700}
+}
+@media (max-width:600px){
+  .soma,.soma tbody,.soma tfoot{display:block}.soma thead{display:none}#geral .duas .tbl{max-height:430px}
+  .soma tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 6px;padding:10px 12px;border-bottom:1px solid var(--rule)}.soma.s4 tr{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .soma td{min-width:0;padding:0;border:0;font-size:14px}.soma td:first-child,.soma td[colspan]{grid-column:1/-1;text-align:left}.soma td:first-child{font-weight:700}.soma .med .barra{display:none}
+  .soma tfoot{position:sticky;bottom:0;background:#ECEEF1;border-top:2px solid #C9CED5}.soma tfoot td{position:static;background:none}
+}
+@media (max-width:359px){nav button{font-size:11px;font-weight:600;letter-spacing:-.03em}}

@@ -134,7 +134,7 @@ function falta(s, horas) {
 /** hora que ainda não foi lida por inteiro: marca nas tabelas e nos gráficos */
 const lendo = (h) => !!(snap && snap.falta && snap.falta[h]);
 const rotT = (t) => `${t} ${faixaTurno(t)}` + (snap && falta(snap, snap.horas.filter((h) => turnoDe(h) === t)) ? ' · falta ler' : '');
-const rotHora = (h) => hh(h) + (lendo(h) ? ' · falta ler' : '');
+const rotHora = (h) => hh(h).replace(' ', '\u00a0') + (lendo(h) ? ' · falta ler' : '');
 
 function telaTurnos(s) {
   const G = new Map();
@@ -189,13 +189,17 @@ function ligarCfg() {
     catch (x) { msg('Não importou: ' + x.message + '.'); }
   };
 }
+let larguraAntes = innerWidth, redesenho = 0;   // virou o celular ou mudou a janela: refaz os gráficos na largura nova
+addEventListener('resize', () => { if (innerWidth === larguraAntes || aba === 'cfg') return; larguraAntes = innerWidth; clearTimeout(redesenho); redesenho = setTimeout(desenhar, 200); });
 $('#agora').onclick = () => pingar();
 document.querySelectorAll('#abas button').forEach((b) => (b.onclick = () => { aba = b.dataset.a; document.querySelectorAll('#abas button').forEach((x) => x.classList.toggle('on', x === b)); snap = filtrar(dia, selT); desenhar(); }));
 
 // ---------- gráficos e tabelas ----------
+/** largura do desenho dos gráficos: a da tela, para letra e barra não encolherem no celular */
+const largura = () => Math.max(260, Math.min(1100, $('#conteudo').clientWidth - 54)), marcas = (n, W) => Math.ceil(n / Math.min(24, Math.floor(W / 42)));
 function barras(horas, series, h = 220) {       // series: [{nome, cor, v:(hora)=>n}] empilhadas
-  const W = 1100, pl = 46, pb = 28, pt = 8, n = Math.max(1, horas.length);
-  const tot = horas.map((t) => series.reduce((s, x) => s + (x.v(t) || 0), 0)), mx = Math.max(1, ...tot), bw = (W - pl) / n, ev = Math.ceil(n / 24);
+  const W = largura(), pl = 46, pb = 28, pt = 8, n = Math.max(1, horas.length);
+  const tot = horas.map((t) => series.reduce((s, x) => s + (x.v(t) || 0), 0)), mx = Math.max(1, ...tot), bw = (W - pl) / n, ev = marcas(n, W);
   let g = '';
   for (let i = 0; i <= 4; i++) { const y = pt + ((h - pt - pb) * i) / 4; g += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="#2a3142"/><text x="${pl - 6}" y="${y + 4}" text-anchor="end">${fmt(Math.round(mx * (1 - i / 4)))}</text>`; }
   horas.forEach((t, i) => {
@@ -209,7 +213,7 @@ function barras(horas, series, h = 220) {       // series: [{nome, cor, v:(hora)
   return `<svg viewBox="0 0 ${W} ${h}" width="100%">${g}</svg><div class="leg">${series.map((s) => `<span><i style="background:${s.cor}"></i>${esc(s.nome)}</span>`).join('')}</div>`;
 }
 const kpi = (t, v, s = '') => `<div class="kpi"><small>${esc(t)}</small><b>${fmt(v)}</b><span>${s}</span></div>`;
-const tabela = (cab, linhas, totalLinha) => `<table><tr>${cab.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${linhas.map((l) => `<tr>${l.map((c) => `<td>${typeof c === 'number' ? fmt(c) : esc(c)}</td>`).join('')}</tr>`).join('')}${totalLinha ? `<tr class="tot">${totalLinha.map((c) => `<td>${typeof c === 'number' ? fmt(c) : esc(c)}</td>`).join('')}</tr>` : ''}</table>`;
+const tabela = (cab, linhas, totalLinha, cls = '') => `<table class="c${cab.length} ${cls}"><tr>${cab.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${linhas.map((l) => `<tr>${l.map((c, i) => `<td data-l="${esc(cab[i])}">${typeof c === 'number' ? fmt(c) : esc(c)}</td>`).join('')}</tr>`).join('')}${totalLinha ? `<tr class="tot">${totalLinha.map((c) => `<td>${typeof c === 'number' ? fmt(c) : esc(c)}</td>`).join('')}</tr>` : ''}</table>`;
 const horasDe = (s) => (s.horas || []);
 const porHora = (s, bloco) => tabela(['Hora', 'Total', 'Remessas', 'Sacas'], horasDe(s).map((t) => { const o = bloco.horas[t] || {}; return [rotHora(t), o.n || 0, o.rem || 0, o.sac || 0]; }), ['Total', bloco.total, bloco.remessas, bloco.sacas]);
 const turnos = (b) => tabela(['Turno', 'Volume'], ['T3', 'T1', 'T2'].map((t) => [rotT(t), b.turnos[t]]));
@@ -232,7 +236,7 @@ function tabelaVeiculos(titulo, b, colParada) {
   if (!b.viagens) return '<div class="card"><h2>IDs dos veículos</h2><div class="nota">Este dia foi guardado antes de existir o ID do veículo. Ele será relido enquanto estiver escolhido.</div></div>';
   const com = b.viagens.filter((v) => v[0]), sem = b.viagens.find((v) => !v[0]);
   return `<div class="card"><h2>${titulo} · ${fmt(com.length)} veículos</h2><div style="max-height:520px;overflow:auto">${tabela(['ID do veículo', colParada, 'Remessas', 'Sacas', '1º bipe', 'Último bipe'],
-    com.map((v) => [v[0], v[5] || '—', v[1], v[2], hm(v[3]), hm(v[4])]))}</div>${sem ? `<div class="nota">Sem ID de veículo no bipe: ${fmt(sem[1])} remessas e ${fmt(sem[2])} sacas.</div>` : ''}</div>`;
+    com.map((v) => [v[0], v[5] || '—', v[1], v[2], hm(v[3]), hm(v[4])]), null, 'veics')}</div>${sem ? `<div class="nota">Sem ID de veículo no bipe: ${fmt(sem[1])} remessas e ${fmt(sem[2])} sacas.</div>` : ''}</div>`;
 }
 /** de onde vem o recebido e o que não entrou, por turno (sempre do dia inteiro) */
 function tabelaConf() {
@@ -289,9 +293,9 @@ function desenhar() {
   el.innerHTML = (aba === 'piso' ? '' : cartoesTurno(s)) + h; traduzir(el);
 }
 function linhas(s) {                              // linhas: recebido, produção, carregado
-  const hs = horasDe(s), W = 1100, H = 240, pl = 46, pb = 28, pt = 10, n = Math.max(1, hs.length);
+  const hs = horasDe(s), W = largura(), H = 240, pl = 46, pb = 28, pt = 10, n = Math.max(1, hs.length);
   const ser = [['Recebido', COR.a, (t) => s.rec.horas[t].n], ['Produção', COR.b, (t) => s.prod.horas[t].total], ['Carregado', COR.c, (t) => s.car.horas[t].n]];
-  const mx = Math.max(1, ...ser.flatMap((x) => hs.map(x[2]))), bw = (W - pl) / n, ev = Math.ceil(n / 24);
+  const mx = Math.max(1, ...ser.flatMap((x) => hs.map(x[2]))), bw = (W - pl) / n, ev = marcas(n, W);
   let g = '';
   for (let i = 0; i <= 4; i++) { const y = pt + ((H - pt - pb) * i) / 4; g += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="#2a3142"/><text x="${pl - 6}" y="${y + 4}" text-anchor="end">${fmt(Math.round(mx * (1 - i / 4)))}</text>`; }
   hs.forEach((t, i) => { if (lendo(t)) g += `<rect x="${pl + i * bw}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="#ffffff" opacity=".07"><title>${hh(t)}: falta ler</title></rect>`; });

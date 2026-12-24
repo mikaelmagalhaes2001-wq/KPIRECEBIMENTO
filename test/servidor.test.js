@@ -17,6 +17,17 @@ test('entrega a página, com proteção de conteúdo e sem reenviar o que não m
   assert.equal((await fetch(base + '/', { headers: { 'if-none-match': r.headers.get('etag') } })).status, 304);
 });
 
+test('celular: toda página se ajusta à tela e não baixa a biblioteca do Excel ao abrir', async () => {
+  const fs = require('node:fs'), path = require('node:path'), pasta = path.join(__dirname, '..', 'public');
+  const paginas = fs.readdirSync(pasta, { recursive: true }).filter((n) => path.basename(n) === 'index.html'); assert.ok(paginas.length >= 3);
+  for (const n of paginas) {
+    const t = await (await fetch(base + '/' + n.split(path.sep).join('/'))).text();
+    assert.match(t, /name="viewport" content="width=device-width,initial-scale=1"/); assert.doesNotMatch(t, /exceljs/, 'a biblioteca de quase 1 MB só entra pelo excel.js, no clique');
+  }
+  assert.match(await (await fetch(base + '/excel.js')).text(), /\/lib\/exceljs\.min\.js/);
+  assert.match((await fetch(base + '/lib/exceljs.min.js')).headers.get('cache-control'), /max-age=\d{5,}/); assert.equal((await fetch(base + '/excel.js')).headers.get('cache-control'), 'no-cache');
+});
+
 test('não entrega nada fora de public/', async () => {
   for (const c of ['/server.js', '/servidor/app.js', '/.env', '/..%2fserver.js', '/%2e%2e/server.js', '/lib/../../package.json']) assert.equal((await fetch(base + c)).status, 404, c);
 });

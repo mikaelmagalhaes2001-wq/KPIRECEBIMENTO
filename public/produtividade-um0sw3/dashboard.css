@@ -35,3 +35,30 @@ dialog h2{font-size:16px;margin:0 0 8px}dialog p{margin:8px 0;line-height:1.5}di
 dialog a{color:#ff6b78}code{background:#050505;padding:2px 5px;border-radius:4px}.f{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}#tkApagar{margin-right:auto}#sorInfo{white-space:pre-line}#tkInfo:empty,#sorInfo:empty{display:none}.ruim{color:#ff9aa8}
 input[type=checkbox]{width:16px;height:16px;accent-color:#e60012}
 @media(max-width:700px){header{padding:12px}.status{margin-left:0}nav{overflow-x:auto;padding:0 6px}nav button{padding:12px;white-space:nowrap}main{padding:12px 12px 32px}.kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.kpi b{font-size:24px}.card{overflow-x:auto}.rapidos{flex-wrap:wrap}}
+
+/* ---------- celular e tablet ---------- */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:manipulation}.cel{display:none}
+@media(max-width:900px){
+  dialog .cel{display:block}
+  input:not([type=checkbox]),select,dialog input{min-height:42px;font-size:16px}   /* letra menor que 16 px faz o iPhone dar zoom ao tocar no campo */
+  button,button.chip{min-height:40px}span.chip{display:inline-flex;align-items:center;min-height:32px}input[type=checkbox]{width:22px;height:22px}
+  .zh,th .zh,.leg .zh{font-size:11px}nav .zh{display:block;margin:0;white-space:nowrap}nav button{padding-left:10px;padding-right:10px}svg text{font-size:12px}
+  dialog{max-height:calc(100dvh - 20px);overflow:auto}
+  /* a frase do andamento quebra a linha em vez de ser cortada */
+  #barra{position:relative;height:auto;min-height:26px}#barraIn,#barra.girando #barraIn{position:absolute;top:0;bottom:0;height:100%}#barraTxt{position:relative;top:0;left:0;display:block;padding:4px 12px}
+}
+@media(max-width:700px){
+  header{gap:10px;padding:10px 12px}.marca img{height:30px}h1{font-size:15px}.janela,.status{width:100%}.janela label{flex:1 1 100%}.janela input{flex:1}
+  .rapidos{flex:1 1 100%;display:grid;grid-template-columns:2fr 1fr 1fr 1fr}#periodo{margin:0}#tkAbrir{flex:1 1 100%}
+  /* as sete abas à vista, em duas linhas */
+  nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:0 4px}nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:48px;padding:6px 1px;font-size:clamp(11.5px,3.4vw,14px)}
+  #aviso{margin:10px 12px 0}main{padding:12px 10px 28px}.kpis{gap:8px;margin-bottom:10px}.kpi{padding:11px 10px}.kpi small,.kpi span{overflow-wrap:anywhere}
+  .kpis:has(>.kpi:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}.kpis:has(>.kpi:nth-child(3):last-child) .kpi b{font-size:clamp(18px,5.4vw,24px)}   /* três cartões: uma linha só */
+  .card{padding:12px 10px;margin-bottom:10px;overflow-x:visible}.grid2{gap:0}
+  th,td{padding:7px 5px;font-size:13px}td:not(:first-child){white-space:nowrap}th .zh,td .zh{display:block;margin:0}
+  .c5 td,.c6 td,.c5 th,.c6 th{padding:7px 3px;font-size:12.5px}.c4 td:nth-child(2){white-space:normal}
+  /* veículos: um cartão para cada */
+  .veics,.veics tbody{display:block}.veics tr:first-child{display:none}.veics tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px 2px;border-bottom:1px solid #2b2b2b}
+  .veics td,.veics td:not(:first-child){padding:0;white-space:normal;border:0;text-align:left;font-size:14px}.veics td:first-child{font-weight:700}.veics td:not(:first-child):not(:nth-child(2))::before{content:attr(data-l) ": ";color:#9a9a9a;font-size:12px}.veics td:nth-child(2){text-align:right}
+  .f{flex-wrap:wrap}.f button{flex:1 1 40%}.botoes button{flex:1 1 100%}footer{padding:0 12px 20px}
+}

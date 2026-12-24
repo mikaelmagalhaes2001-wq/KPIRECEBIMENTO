@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#212529">
 <title>KPI Recebimento · CGE</title>
 <meta name="robots" content="noindex">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/icon32.png"><link rel="apple-touch-icon" href="icons/icon128.png">
@@ -76,6 +76,37 @@
 @container (max-width:1160px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:680px){.cards{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .app{grid-template-columns:minmax(0,1fr)}
+/* ---------- celular e tablet: sem rolagem para o lado; cada viagem da tabela vira um cartão ---------- */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:manipulation}.cel{display:none}
+@media (max-width:900px){
+  .fs .cel{display:block}.filtros #busca{flex:1 1 290px}
+  #painel.content.ar{padding:10px 10px 24px;gap:10px;overflow:visible}
+  .ar input,.ar select,.fs input{height:42px;font-size:16px}   /* letra menor que 16 px faz o iPhone dar zoom ao tocar no campo */
+  .hero button,.seg button,.th button,#mais,.fs button,.fb{height:auto;min-height:40px}.seg{height:42px}.fb{padding:0 13px;font-size:13px}
+  .kv span{align-items:center}.mid{min-height:36px;padding:0 6px;font-size:13px}#trocar{padding:0;min-height:40px}.hint{font-size:12.5px}
+  .bs .b em{font-size:11.5px}.ex span{font-size:11px}.fsh{font-size:11px}.cd h2 small,.gf>small{font-size:12px}.kv em{font-size:12px}
+  .tbl{border:0;border-radius:0;background:none;overflow:visible}.th{padding:4px 2px 10px}.rol{max-height:none;overflow:visible}
+  .tbl table,.tbl tbody{display:block}.tbl table{font-size:13px}
+  /* o cabeçalho vira a fila de botões de ordenar */
+  .tbl thead{display:block;overflow-x:auto;margin:0 -10px 10px;padding:0 10px;scrollbar-width:none}.tbl thead tr{display:flex;gap:6px;align-items:center;width:max-content}
+  .tbl thead tr::before{content:"Ordenar por";order:-2;color:var(--ink-3);font-size:12.5px}
+  .tbl th,.tbl th.i{position:static;display:flex;align-items:center;min-height:38px;padding:0 13px;border:1px solid var(--rule);border-radius:999px;background:#fff}
+  .tbl th[aria-sort$="scending"]{order:-1;border-color:var(--primary);background:var(--primary-light)}
+  .tbl tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:10px}
+  .tbl tbody tr{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,.96fr) minmax(0,1.27fr);gap:12px 8px;align-content:start;padding:12px;border:1px solid var(--rule);border-radius:14px;background:#fff}
+  .tbl td,.tbl td.i,.tbl tbody tr:hover td{min-width:0;padding:0;border:0;background:none;white-space:normal;overflow-wrap:anywhere}
+  .tbl td::before{content:attr(data-l);display:block;margin-bottom:2px;color:var(--ink-3);font-size:11px;line-height:1.3}
+  .tbl td:nth-child(1),.tbl td:nth-child(10),.tbl td:nth-child(12){grid-column:span 2}.tbl td:first-child::before{display:none}.tbl td:first-child b{font-size:15px}
+  .tbl td small{font-size:12px}.tg.inv{max-width:none}.tbl td.vazio{grid-column:1/-1;padding:24px 8px!important}
+}
+@media (max-width:700px){
+  .hero{padding:12px 14px 16px;gap:8px 12px;border-radius:14px}.hero .cam{width:76px;height:auto}.hero h1{flex:1;font-size:18px}.hero .res{width:100%}
+  .hero-r{width:100%;margin:0;gap:8px}.hero-r>button{flex:1}.hero #token{flex:1 1 100%;justify-content:center;order:-1}.live{padding:5px 10px;font-size:11.5px}
+  .filtros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.filtros .ate{display:none}.seg,.filtros #origem,.filtros #busca{grid-column:1/-1}.seg button{flex:1;padding:0 4px}
+  .filtros input,.filtros select,.filtros #busca{width:100%!important;min-width:0}
+  .cards{gap:10px}.cd{padding:14px 14px 12px;row-gap:10px}.kv.me,.kv.me~.kv.mx{grid-column:auto}   /* média e maior tempo lado a lado: o cartão fica mais curto */
+  .fs{width:calc(100vw - 20px);max-width:none;max-height:calc(100dvh - 20px);overflow:auto;padding:16px}.fs .f{flex-wrap:wrap}.fs .f button{flex:1 1 40%}
+}
 </style>
 </head>
 <body>
@@ -113,6 +144,7 @@
 <dialog id="dlgTk" class="fs"><form id="tkForm">
   <h3>Token do JMS</h3>
   <p>1. Abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter: o token vai para a área de transferência.<br>3. Cole aqui embaixo.</p>
+  <p class="cel">No celular não há F12: copie o token no computador, passe para este aparelho só por um meio seu e cole abaixo.</p>
   <label for="tkValor">Token</label><input id="tkValor" type="password" autocomplete="off" spellcheck="false">
   <small>Fica guardado só neste navegador e vale enquanto a sessão do JMS valer. O servidor desta página usa o token para consultar o JMS e não o guarda. Quem tem o token entra com o seu acesso: não mande para ninguém nem salve em computador de outra pessoa.</small>
   <p id="tkInfo" class="aviso" role="status"></p>
@@ -120,5 +152,5 @@
 </form></dialog>
 <div id="dica" class="dica" hidden></div>
 <script src="ignorar.js"></script>
-<script src="lib/exceljs.min.js"></script><script src="tokenjms.js"></script><script src="analiserecebcore.js"></script><script src="analisereceb.js"></script>
+<script src="excel.js"></script><script src="tokenjms.js"></script><script src="analiserecebcore.js"></script><script src="analisereceb.js"></script>
 </body></html>

@@ -12,8 +12,9 @@
   const ROTULO = { vencido: 'Tempo esgotado', alerta: 'Pré-alerta 4h30', prazo: 'Em descarga', concluido: 'Concluído com falta', transito: 'Sem deslacre', enc: 'ENC lançado', ok: 'Recebido completo' };
   const rotulo = (k, dir) => (dir === 'sai' && k === 'vencido' ? 'Passou de 5 h' : ROTULO[k]);   // na saída não há prazo a cumprir: as 5 h só fecham a conta
   const ORDEM = { alerta: 0, vencido: 1, concluido: 2, prazo: 3, enc: 4, transito: 5, ok: 6 };
+  const cartoes = matchMedia('(max-width:900px)');   // celular e tablet: cada veículo é um cartão
   const CICLO = 3 * 60e3, PARALELO = 3;
-  const S = { aba: 'chega', cache: new Map(), ids: [], lendo: false, vez: 0, prog: 0, msg: '', erro: '', lidoEm: 0, avisados: {}, enc: {}, tocando: [], fimAlerta: 0, prazo: {}, vendo: null, voz: true, forcar: 0, listou: false, novos: new Set(), plan: {}, planErro: '' };
+  const S = { aba: 'chega', cache: new Map(), ids: [], lendo: false, vez: 0, prog: 0, msg: '', erro: '', lidoEm: 0, avisados: {}, enc: {}, tocando: [], fimAlerta: 0, prazo: {}, vendo: null, voz: true, forcar: 0, listou: false, novos: new Set(), plan: {}, planErro: '', mostra: 30 };
 
   // ---------- JMS (somente consulta) ----------
   class SemSessao extends Error {}
@@ -238,9 +239,9 @@
     const quase = v.dir === 'chega' && c.falta > 0.9 * p.carregado;
     return `<tr class="${sit.chave}"><td><span class="tag ${sit.chave}">${rotulo(sit.chave, v.dir)}</span>${relogio5 ? `<small>${resta > 0 ? (sit.fim ? 'prazo de 5 h acaba em ' : 'faltam ') + dur(resta) : (sit.fim ? 'passou das 5 h ' : '') + 'há ' + dur(-resta)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>` : ''}</td>
       <td><b class="pl">${esc(t.placa || '—')}</b><small>${esc(t.id)}</small></td><td>${esc(p.origem)} → <b>${esc(v.destinos.join(', '))}</b><small>${esc(t.nome)}</small></td>
-      <td>${c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}${c.deslPlanilha ? ' · Feishu' : ''}</small>` : '—'}</td><td class="q">${nf(p.carregado)}</td>
-      <td class="q rec">${c.desl ? nf(c.recebido) : '—'}${!c.desl && p.carregado > c.sem ? `<small>${nf(p.carregado - c.sem)} já bipadas, falta o deslacre</small>` : ''}</td>
-      <td class="q abe">${c.desl ? nf(c.aberto) : '—'}</td><td class="q nao">${c.desl ? nf(c.falta) : '—'}${quase ? '<small>quase nada bipado na descarga</small>' : ''}${varios ? `<small>${v.ls.filter((x) => x.pend).map((x) => esc(x.destino) + ' ' + nf(x.pend)).join(' · ')}</small>` : ''}</td>
+      <td data-l="Deslacre">${c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}${c.deslPlanilha ? ' · Feishu' : ''}</small>` : '—'}</td><td class="q" data-l="Planejado">${nf(p.carregado)}</td>
+      <td class="q rec" data-l="Recebido">${c.desl ? nf(c.recebido) : '—'}${!c.desl && p.carregado > c.sem ? `<small>${nf(p.carregado - c.sem)} já bipadas, falta o deslacre</small>` : ''}</td>
+      <td class="q abe" data-l="Em descarga">${c.desl ? nf(c.aberto) : '—'}</td><td class="q nao" data-l="Não chegou">${c.desl ? nf(c.falta) : '—'}${quase ? '<small>quase nada bipado na descarga</small>' : ''}${varios ? `<small>${v.ls.filter((x) => x.pend).map((x) => esc(x.destino) + ' ' + nf(x.pend)).join(' · ')}</small>` : ''}</td>
       <td>${c.desl ? medidor(c.recebido, c.carregado) : '—'}</td>
       <td>${v.ls.some((x) => x.pend) ? `<button type="button" data-ver="${esc(v.k)}">Ver</button><button type="button" data-xl="${esc(v.k)}">Excel</button>` : ''}${v.dir === 'chega' && c.desl && c.pend ? `<button type="button" class="enc${t.enc ? ' on' : ''}" data-enc="${esc(t.id)}">${t.enc ? 'Desfazer ENC' : 'ENC lançado'}</button>` : ''}</td></tr>`;
   }
@@ -275,8 +276,9 @@
     geral(S.aba);
     const l = filtradas(S.aba), cols = CAB.length;
     cards(S.aba);
-    $('tabV').innerHTML = cabeca + '<tbody id="corpo">' + (l.slice(0, 400).map(linhaVeic).join('') || `<tr><td colspan="${cols}">${S.lendo ? 'Lendo…' : S.erro ? esc(S.erro) : 'Nenhum veículo nesta seleção.'}</td></tr>`) +
-      (l.length > 400 ? `<tr><td colspan="${cols}">Mostrando 400 de ${nf(l.length)}. Use a busca; o Excel leva todos.</td></tr>` : '') + '</tbody>';
+    const max = cartoes.matches ? S.mostra : 400;
+    $('tabV').innerHTML = cabeca + '<tbody id="corpo">' + (l.slice(0, max).map(linhaVeic).join('') || `<tr><td colspan="${cols}">${S.lendo ? 'Lendo…' : S.erro ? esc(S.erro) : 'Nenhum veículo nesta seleção.'}</td></tr>`) +
+      (l.length > max ? `<tr><td colspan="${cols}">${cartoes.matches ? `<button type="button" data-mais>Mostrar mais ${nf(Math.min(30, l.length - max))} de ${nf(l.length)}</button>` : `Mostrando 400 de ${nf(l.length)}. Use a busca; o Excel leva todos.`}</td></tr>` : '') + '</tbody>';
   }
   const SOMAS = ['carregado', 'recebido', 'aberto', 'falta'], vazio = (k) => ({ k, viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0 });
   /** agrupa só o que já foi deslacrado */
@@ -296,8 +298,8 @@
   /** tabela gerencial, com a linha de total */
   const tabela = (titulo, col, l, comCarga) => {
     const t = vazio(); for (const g of l) for (const x of ['viagens', ...SOMAS]) t[x] += g[x];
-    const linha = (g, k) => g.espera && !g.viagens ? `<tr><td>${k}</td><td colspan="6" class="esp">${g.espera}</td></tr>` : `<tr><td>${k}</td><td class="n">${nf(g.viagens)}</td>${comCarga ? `<td class="n">${nf(g.carregado)}</td><td class="n">${nf(g.recebido)}</td>` : ''}<td class="n">${nf(g.aberto)}</td><td class="n"><b>${nf(g.falta)}</b></td><td>${comCarga ? medidor(g.recebido, g.carregado) : pc1(g.falta, t.falta)}</td></tr>`;
-    return `<div><h2>${titulo}</h2><div class="tbl"><table><thead><tr><th>${col}</th><th>Veículos</th>${comCarga ? '<th>Planejado</th><th>Recebido</th>' : ''}<th>Em descarga</th><th>Expedido e não chegou</th><th>${comCarga ? '% recebido' : '% do total'}</th></tr></thead><tbody>${l.map((g) => linha(g, esc(g.k))).join('') || '<tr><td colspan="7">Nada no período.</td></tr>'}</tbody>${l.length > 1 && comCarga ? `<tfoot>${linha(t, 'Total')}</tfoot>` : ''}</table></div></div>`;
+    const linha = (g, k) => g.espera && !g.viagens ? `<tr><td>${k}</td><td colspan="6" class="esp">${g.espera}</td></tr>` : `<tr><td>${k}</td><td class="n" data-l="Veículos">${nf(g.viagens)}</td>${comCarga ? `<td class="n" data-l="Planejado">${nf(g.carregado)}</td><td class="n" data-l="Recebido">${nf(g.recebido)}</td>` : ''}<td class="n" data-l="Em descarga">${nf(g.aberto)}</td><td class="n" data-l="Não chegou"><b>${nf(g.falta)}</b></td><td data-l="${comCarga ? '% recebido' : '% do total'}">${comCarga ? medidor(g.recebido, g.carregado) : pc1(g.falta, t.falta)}</td></tr>`;
+    return `<div><h2>${titulo}</h2><div class="tbl"><table class="soma${comCarga ? '' : ' s4'}"><thead><tr><th>${col}</th><th>Veículos</th>${comCarga ? '<th>Planejado</th><th>Recebido</th>' : ''}<th>Em descarga</th><th>Expedido e não chegou</th><th>${comCarga ? '% recebido' : '% do total'}</th></tr></thead><tbody>${l.map((g) => linha(g, esc(g.k))).join('') || '<tr><td colspan="7">Nada no período.</td></tr>'}</tbody>${l.length > 1 && comCarga ? `<tfoot>${linha(t, 'Total')}</tfoot>` : ''}</table></div></div>`;
   };
   const porDia = (dir) => agrupar(dir, (t, p, c) => [[E.diaOp(c.deslacre), c]]).sort((x, y) => y.k.localeCompare(x.k)).map((g) => Object.assign(g, { k: dm(g.k) }));
   /** os três turnos sempre na tela, pela hora do deslacre */
@@ -337,7 +339,7 @@
   }
   function porId(dir) {
     const l = veiculos(dir).sort(porUrgencia);
-    return `<h2>ID a ID · ${dir === 'sai' ? 'expedição' : 'recebimento'} (${veic(l.length)})</h2><div class="tbl"><table>${cabeca}<tbody>${l.map(linhaVeic).join('') || `<tr><td colspan="${CAB.length}">Nada no período.</td></tr>`}</tbody></table></div>`;
+    return `<h2>ID a ID · ${dir === 'sai' ? 'expedição' : 'recebimento'} (${veic(l.length)})</h2><div class="tbl"><table class="veics">${cabeca}<tbody>${l.map(linhaVeic).join('') || `<tr><td colspan="${CAB.length}">Nada no período.</td></tr>`}</tbody></table></div>`;
   }
   const rosca = (a, b) => {
     const r = 54, volta = 2 * Math.PI * r, p = b ? Math.max(0, Math.min(1, a / b)) : 0;
@@ -390,7 +392,7 @@
     const vagas = Math.max(1, cabe - fixos.length), paginas = Math.max(1, Math.ceil(resto.length / vagas)), n = Math.max(1, paginas > 1 ? cabe : l.length);
     let melhor = { e: 0, c: 1, f: 1 };
     for (let f = 1; f <= maxL; f++) { const c = Math.ceil(n / f), w = (W - (c - 1) * G) / c, h = (H - (f - 1) * G) / f, e = Math.min(w / 300, h / 168, 2.6) * (h > 0.8 * w ? 0.8 : 1); if (c <= maxC && e > melhor.e + 0.01) melhor = { e, c, f, r: Math.min(w / 300, h / 168, 2.6) }; }
-    area.style.cssText = celular || !l.length ? '--e:1' : `--e:${(melhor.r || 1).toFixed(3)};height:${Math.floor(H)}px;grid-template:repeat(${melhor.f},minmax(0,1fr))/repeat(${melhor.c},minmax(0,1fr))`;
+    area.style.cssText = celular ? '--e:1.15' : !l.length ? '--e:1' : `--e:${(melhor.r || 1).toFixed(3)};height:${Math.floor(H)}px;grid-template:repeat(${melhor.f},minmax(0,1fr))/repeat(${melhor.c},minmax(0,1fr))`;
     pagina %= paginas;
     $('tvPag').textContent = paginas > 1 ? 'página ' + (pagina + 1) + ' de ' + paginas : '';
     area.innerHTML = fixos.concat(resto.slice(pagina * vagas, (pagina + 1) * vagas)).map((x) => `<div class="tc${x.t.enc ? ' enc' : ''}" data-fim="${fimDoPrazo(x)}"${x.sit.fim ? ' data-concluido' : ''}><div class="tcT"><b>${esc(x.t.placa || '—')}</b><span class="tcF">${x.t.enc ? 'ENC LANÇADO' : ''}</span></div>
@@ -419,7 +421,7 @@
   function desenhar() {
     andamento();
     const l = E.linhas(corta($('de').value, $('ate').value)), n = (d) => l.filter((x) => x.dir === d && x.sit.chave === 'vencido').length;
-    $('nChega').textContent = n('chega') ? nf(n('chega')) + (n('chega') === 1 ? ' esgotado' : ' esgotados') : '';
+    $('nChega').innerHTML = n('chega') ? nf(n('chega')) + `<span> ${n('chega') === 1 ? 'esgotado' : 'esgotados'}</span>` : '';
     quadroAlertas(); periodo();
     document.body.classList.toggle('tv', S.aba === 'tv');
     $('secTv').hidden = S.aba !== 'tv'; $('secPainel').hidden = S.aba !== 'painel'; $('secLista').hidden = S.aba === 'painel' || S.aba === 'tv';
@@ -457,7 +459,7 @@
     v.c.desl ? v.c.recebido : null, v.c.desl ? v.c.aberto : null, v.c.desl ? v.c.falta : null, v.c.desl && v.c.carregado ? Math.floor((1000 * v.c.recebido) / v.c.carregado) / 10 : null, v.sit.fim || null, v.dir === 'chega' && v.t.enc ? E.agoraBR(v.t.enc) : null];
   async function excelUm(k) {
     const v = achar(k); if (!v) return;
-    const wb = new ExcelJS.Workbook(); folha(wb, 'Veículo', COLV, [linhaResumo(v)]); folha(wb, 'Remessas', COLS, v.ls.flatMap(remessas));
+    await comExcel(); const wb = new ExcelJS.Workbook(); folha(wb, 'Veículo', COLV, [linhaResumo(v)]); folha(wb, 'Remessas', COLS, v.ls.flatMap(remessas));
     await salvar(`NaoChegou_${v.t.placa || ''}_${v.t.id}_${carimbo()}.xlsx`.replace(/[\\/:*?"<>| ]+/g, '_'), wb);
   }
   const POR_ARQUIVO = 80000;    // linhas de remessa por arquivo: acima disso o Chrome não aguenta montar a planilha
@@ -468,6 +470,7 @@
     for (const x of l) { if (n && n + x.c.falta > POR_ARQUIVO) { partes.push([]); n = 0; } partes[partes.length - 1].push(x); n += x.c.falta; }
     const quando = carimbo(), botao = $('tudo'); botao.disabled = true;
     try {
+      botao.textContent = 'Preparando…'; await comExcel();
       for (let p = 0; p < partes.length; p++) {
         botao.textContent = 'Gerando ' + (p + 1) + ' de ' + partes.length + '…';
         await new Promise((r) => setTimeout(r, 50));
@@ -489,7 +492,7 @@
     const v = achar(k); if (!v) return; S.vendo = k;
     const itens = v.ls.flatMap((x) => x.g.itens);
     $('verT').textContent = `${v.t.placa || v.t.id} · ${v.p.origem} → ${v.destinos.join(', ')} · ${nf(itens.length)} remessas ${!v.c.desl ? 'a caminho (sem deslacre)' : v.c.aberto ? 'ainda sem bipe (em descarga)' : 'que não chegaram'}`;
-    $('verC').innerHTML = itens.slice(0, 1000).map((i) => `<tr><td>${esc(i[0])}</td><td>${esc(i[1])}</td><td>${hora(i[2])}</td><td>${esc(i[3])}</td><td>${esc(i[4])}</td></tr>`).join('');
+    $('verC').innerHTML = itens.slice(0, 1000).map((i) => `<tr><td>${esc(i[0])}</td><td data-l="Saca / lote">${esc(i[1]) || '—'}</td><td data-l="Bipe de carregamento">${hora(i[2])}</td><td data-l="Próxima parada">${esc(i[3])}</td><td data-l="Destino final">${esc(i[4])}</td></tr>`).join('');
     $('verN').textContent = itens.length > 1000 ? 'Mostrando 1.000. O Excel tem todas.' : '';
     $('ver').showModal();
   }
@@ -511,7 +514,8 @@
   };
   $('abas').onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; if (comSom() && b.dataset.a !== 'tv') Voz.parar(); S.aba = b.dataset.a; if (S.aba === 'tv') { audio = audio || new AudioContext(); audio.resume(); } /* este clique libera o som no Chrome */ document.querySelectorAll('#abas button').forEach((x) => x.classList.toggle('on', x === b)); desenhar(); };
   $('cards').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { $('fsit').value = $('fsit').value === b.dataset.f ? '' : b.dataset.f; lista(); } };
-  $('tabV').onclick = $('secPainel').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.enc) marcarEnc(b.dataset.enc); else if (b.dataset.ver) ver(b.dataset.ver); else if (b.dataset.xl) excelUm(b.dataset.xl).catch((x) => alert('Não exportou: ' + x.message)); };
+  $('tabV').onclick = $('secPainel').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if ('mais' in b.dataset) { S.mostra += 30; lista(); } else if (b.dataset.enc) marcarEnc(b.dataset.enc); else if (b.dataset.ver) ver(b.dataset.ver); else if (b.dataset.xl) excelUm(b.dataset.xl).catch((x) => alert('Não exportou: ' + x.message)); };
+  $('tvCheia').hidden = !document.fullscreenEnabled;   // o iPhone não tem tela cheia
   $('tvCheia').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
   $('tvSair').onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); document.querySelector('#abas [data-a=chega]').click(); };
   setInterval(vigiar, 1000);

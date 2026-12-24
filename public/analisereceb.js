@@ -4,7 +4,8 @@
    Período = dia da chegada ao CGE. Os cartões e a tabela seguem período, origem e busca; clicar em "fora", "sem registro"…
    de um cartão filtra só a tabela. Período com o dia de hoje é relido sozinho a cada 5 min. */
 (function () {
-  const A = window.ANREC, PARALELO = 5, CICLO_MIN = 5, MAX_DIAS = 31, PAGINA = 100;
+  const A = window.ANREC, PARALELO = 5, CICLO_MIN = 5, MAX_DIAS = 31;
+  const cartoes = matchMedia('(max-width:900px)'), PAGINA = cartoes.matches ? 20 : 100;   // celular e tablet: cada viagem é um cartão, então vêm menos por vez
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nf = (n) => Number(n || 0).toLocaleString('pt-BR');
@@ -192,12 +193,14 @@
     $('tTit').textContent = S.f ? tituloF(S.f) : 'Viagens';
     $('tSub').textContent = nf(t.length) + (t.length === 1 ? ' viagem' : ' viagens'); $('limpar').hidden = !S.f; $('legFs').hidden = !t.some((v) => doFeishu(v));
     $('corpo').innerHTML = t.slice(0, S.mostra).map(linha).join('') || `<tr><td colspan="${COLS.length}" class="vazio">${S.lendo ? 'lendo o JMS…' : S.erro ? esc(S.erro) : 'Nenhuma viagem com esses filtros.'}</td></tr>`;
+    for (const tr of $('corpo').rows) if (tr.cells.length > 1) COLS.forEach((c, i) => { tr.cells[i].dataset.l = c.t; });   // no celular, cada horário mostra o nome da coluna
     $('mais').hidden = t.length <= S.mostra; $('mais').textContent = 'Mostrar mais ' + nf(Math.min(PAGINA, t.length - S.mostra));
     $('excel').disabled = !t.length || S.lendo;
   }
 
   // ---------- Excel: resumo geral + as viagens que estão na tabela ----------
   async function exportar() {
+    await window.comExcel();
     const l = filtradas(), t = daTabela(l), wb = new ExcelJS.Workbook(); wb.creator = 'Painel CGE';
     const dt = (s) => { const m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):?(\d{2})?/.exec(s || ''); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0))) : null; };
     const topo = (ws) => { const h = ws.getRow(1); h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF212529' } }; h.alignment = { vertical: 'middle', wrapText: true }; h.height = 32; };
@@ -234,9 +237,9 @@
   $('ate').addEventListener('change', (e) => periodo(S.de > e.target.value ? e.target.value : S.de, e.target.value));
   $('origem').addEventListener('change', (e) => { S.origem = e.target.value; S.mostra = PAGINA; desenhar(); });
   $('busca').addEventListener('input', (e) => { S.busca = e.target.value; S.mostra = PAGINA; desenhar(); });
-  $('cards').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; const d = b.dataset, n = { campo: d.c, sit: d.s, id: d.id, fonte: d.fonte }; S.f = S.f && Object.keys(n).every((c) => S.f[c] === n[c]) ? null : n; S.mostra = PAGINA; desenhar(); $('rol').scrollTop = 0; });
+  $('cards').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; const d = b.dataset, n = { campo: d.c, sit: d.s, id: d.id, fonte: d.fonte }; S.f = S.f && Object.keys(n).every((c) => S.f[c] === n[c]) ? null : n; S.mostra = PAGINA; desenhar(); $('rol').scrollTop = 0; if (S.f && cartoes.matches) document.querySelector('.tbl').scrollIntoView({ behavior: 'smooth' }); });   // no celular as viagens ficam longe do cartão tocado
   $('limpar').addEventListener('click', () => { S.f = null; desenhar(); $('rol').scrollTop = 0; });
-  $('cab').addEventListener('click', (e) => { const h = e.target.closest('[data-o]'); if (!h) return; if (S.ord === h.dataset.o) S.desc = !S.desc; else { S.ord = h.dataset.o; S.desc = true; } desenhar(); });
+  $('cab').addEventListener('click', (e) => { const h = e.target.closest('[data-o]'); if (!h) return; if (S.ord === h.dataset.o) S.desc = !S.desc; else { S.ord = h.dataset.o; S.desc = true; } desenhar(); $('cab').parentElement.scrollLeft = 0; });   // no celular a ordem escolhida vai para o começo da fila
   $('mais').addEventListener('click', () => { S.mostra += PAGINA; desenhar(); });
   // ---------- token do JMS colado à mão ----------
   const infoTk = (t, c) => { $('tkInfo').className = 'aviso ' + (c || ''); $('tkInfo').textContent = t; };
@@ -258,7 +261,8 @@
   $('atualizar').addEventListener('click', () => ler(true));
   $('excel').addEventListener('click', () => exportar().catch((e) => alert('Não exportou\n' + ((e && e.message) || e))));
   const dica = (b) => { const d = $('dica'); if (!b) { d.hidden = true; return; } d.innerHTML = b.dataset.d; d.hidden = false; const r = b.getBoundingClientRect(); d.style.left = Math.max(8, Math.min(innerWidth - d.offsetWidth - 8, r.left + r.width / 2 - d.offsetWidth / 2)) + 'px'; d.style.top = Math.max(8, r.top - d.offsetHeight - 6) + 'px'; };
-  $('cards').addEventListener('mouseover', (e) => dica(e.target.closest('.b'))); $('cards').addEventListener('mouseleave', () => dica(null));
+  $('cards').addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') dica(e.target.closest('.b')); }); $('cards').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') dica(null); });
+  document.addEventListener('click', (e) => dica(e.target.closest('#cards .b'))); document.addEventListener('touchmove', () => dica(null), { passive: true });   // no celular: o toque na barra mostra o número; rolar a tela ou tocar fora esconde
   $('cards').addEventListener('focusin', (e) => dica(e.target.closest('.b'))); $('cards').addEventListener('focusout', () => dica(null));
   setInterval(() => { if (!document.hidden && !S.lendo && !S.erro && S.ate >= hoje() && Date.now() - S.lidoEm >= CICLO_MIN * 60e3) ler(false); }, 15e3);
   desenhar(); ler(false).then(() => { if (S.acao === 'token') abrirTk(); }); // sem token, a janela para colar já abre

@@ -69,6 +69,7 @@ Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS via
 
 ## Estrutura
 
-- `public/`: as páginas. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `tokenjms.js` guarda o token no navegador e `ignorar.js` lista as viagens desconsideradas. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
+- Celular e tablet (até 900 px de largura): as três páginas trocam as tabelas largas por cartões, sem rolar para o lado; no computador e na TV nada muda.
+- `public/`: as páginas. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens desconsideradas. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
 - `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha.
 - `test/`: testes (`npm test`) e os dados inventados.
