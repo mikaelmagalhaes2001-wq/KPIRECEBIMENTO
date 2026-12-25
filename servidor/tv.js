@@ -44,10 +44,10 @@ function criarTv(op, Falha) {
   /** por onde o caminhão passou desde que a TV o acompanha: um ponto a cada quilômetro andado */
   function rastrear(id, p) { if (!p) return; const l = rastros.get(id) || [], u = l[l.length - 1]; if (u && (p.em <= u.em || R.km(p, u) < 1)) return; l.push({ lat: +p.lat.toFixed(5), lng: +p.lng.toFixed(5), em: p.em }); if (l.length > MAX_RASTRO) l.splice(1, 1); rastros.set(id, l); }
 
-  /** f(api) com o token do sistema; recusado, o cofre passa para o seguinte e a próxima leitura já vai com ele */
+  /** f(api) com o token do sistema: cada consulta vai com o que vale agora e, se ele venceu ou não tem acesso a ela, com o de outra pessoa */
   async function comToken(f) {
-    const t = cofre.atual(); if (!t) throw new Error(cofre.motivo());
-    try { return await f((c, d) => (/scan\/page$/.test(c) && Number(d.size) > 1 ? comVaga(() => op.api(c, d, t)) : op.api(c, d, t))); } catch (e) { if (e.status !== 401) throw e; throw new Error(!(await cofre.recusado(t)) ? 'o JMS recusou esta consulta' : cofre.atual() ? 'o token venceu e o sistema passou para o seguinte' : cofre.motivo()); }
+    if (!cofre.atual()) throw new Error(cofre.motivo()); const api = (c, d) => cofre.usar((t) => op.api(c, d, t), undefined, c);
+    return f((c, d) => (/scan\/page$/.test(c) && Number(d.size) > 1 ? comVaga(() => api(c, d)) : api(c, d)));
   }
   async function lerJms() {
     const agora = agoraBR(), hoje = agora.slice(0, 10), abertas = new Set(), fechadas = new Set();

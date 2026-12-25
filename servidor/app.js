@@ -42,6 +42,8 @@ const MAX_IDS = 40, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 60e3;
 const TOKEN_RUIM = /token|login|expir|登录/i;
 
 const resumoDe = (token) => createHash('sha256').update(token).digest('hex');
+/** a tela não está no usuário de quem colou o token: o de outra pessoa pode ter */
+const semAcesso = (json) => !!json && json.code === 403;
 const recusou = (status, json, msg) => status === 401 || status === 403 || (json && json.code === 401) || TOKEN_RUIM.test(msg);
 class Falha extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
@@ -77,7 +79,7 @@ function criarServidor(op = {}) {
   const cofre = criarCofre({ segredo: limpaValor(op.chaveTv) || secret, relogio: op.relogio, conferir: (t, denovo) => { if (denovo) tokensBons.delete(resumoDe(t)); return exigirToken(t); }, aoTrocar: () => tv.recomecar() }, Falha);
   const tv = criarTv({ chave: limpaValor(op.chaveTv), cofre, mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => /^\/(tv-|menu|tokenjms|ordem)/.test(c)).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
     lerPlanilha: lerTV && (async () => (await lerTV()).linhas), lerDocas: appId && secret ? criarDocas({ appId, secret, planilha: limpaValor(op.docas), base: op.feishu }) : null,
-    api: async (c, d, t) => { const k = CONSULTAS.get(c) || SO_TV.get(c), { status, json } = await jms(k, k.corpo ? d : new URLSearchParams(d), t), msg = String((json && json.msg) || ''); if (json && json.code === 1) return json.data; const ruim = recusou(status, json, msg); if (ruim) tokensBons.delete(resumoDe(t));   // venceu: o mesmo token não volta sem o JMS aceitar
+    api: async (c, d, t) => { const k = CONSULTAS.get(c) || SO_TV.get(c), { status, json } = await jms(k, k.corpo ? d : new URLSearchParams(d), t), msg = String((json && json.msg) || ''); if (json && json.code === 1) return json.data; const ruim = recusou(status, json, msg) || semAcesso(json); if (ruim) tokensBons.delete(resumoDe(t));   // venceu: o mesmo token não volta sem o JMS aceitar
       throw ruim ? new Falha(401, 'o JMS recusou o token') : new Falha(502, 'o JMS recusou a consulta: ' + (msg.slice(0, 120) || status)); } }, Falha);
   let rec = { em: 0, pedido: null };
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
@@ -159,7 +161,7 @@ function criarServidor(op = {}) {
       if (u.pathname.startsWith('/api/jms/')) {
         if (!consulta) throw new Falha(404, 'consulta não permitida');
         if (!token) throw new Falha(401, 'falta o token do JMS');
-        const dados = consulta.corpo ? await lerCorpo(req) : u.searchParams, r = token === SISTEMA ? await cofre.usar((t) => jms(consulta, dados, t, agente), (x) => recusou(x.status, x.json, x.json && x.json.code !== 1 ? String(x.json.msg || '') : '')) : await jms(consulta, dados, token, agente);
+        const dados = consulta.corpo ? await lerCorpo(req) : u.searchParams, r = token === SISTEMA ? await cofre.usar((t) => jms(consulta, dados, t, agente), (x) => recusou(x.status, x.json, x.json && x.json.code !== 1 ? String(x.json.msg || '') : '') || semAcesso(x.json), consulta.url) : await jms(consulta, dados, token, agente);
         return responder(req, res, r.status, enxugar(r, consulta.campos));
       }
       arquivo(req, res, u.pathname);

@@ -40,7 +40,7 @@ dialog p.pq{margin:8px 0 0;color:#5F656D;font-size:12px}.info{min-height:20px;ma
   const HTML = `<style>${CSS}</style><div class="caixa"><div class="barra"><button class="abre" aria-label="Abrir o menu" aria-expanded="false">${ic('menu')}</button><b></b><button class="av" hidden>Colar token</button></div><button class="fundo" aria-label="Fechar o menu" tabindex="-1"></button>
 <nav class="gaveta" aria-label="Módulos"><div class="marca"><b>CGE</b><span>Recebimento</span></div>${ITENS.map(([h, n, d]) => `<a href="${h}" title="${n}"><i>${ic(d)}</i><span>${n}</span></a>`).join('')}<button class="tk" title="Token do JMS">${ic('token')}<span>Token do JMS<small></small></span></button></nav></div>
 <dialog><form><h3>Token do JMS</h3><p>1. No computador, abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter: o token vai para a área de transferência.<br>3. Cole aqui embaixo.</p><p class="cel">No celular não há F12: copie o token no computador, passe para este aparelho só por um meio seu e cole abaixo.</p>
-<label for="v">Token</label><input id="v" type="password" autocomplete="off" spellcheck="false"><p class="pq">Basta uma pessoa colar: ele fica guardado no servidor e abre todas as páginas para todos, até vencer. O sistema só consulta o JMS, nunca grava nada nele. O token entra no JMS com o seu usuário: não mande para ninguém.</p>
+<label for="v">Token</label><input id="v" type="password" autocomplete="off" spellcheck="false"><p class="pq">Basta uma pessoa colar o seu para todos verem tudo. Cada um tem um token diferente e o de uma pessoa não tira o da outra: o servidor guarda os que forem colados e, quando um vence, segue com o próximo. O sistema só consulta o JMS, nunca grava nada nele. O token entra no JMS com o seu usuário: não mande para ninguém.</p>
 <p class="info" role="status"></p><div class="f"><button type="button" class="fecha">Fechar</button><button class="p">Testar e salvar</button></div></form></dialog>`;
 
   const host = document.createElement('menu-lateral'), s = host.attachShadow({ mode: 'open' }); s.innerHTML = HTML; document.documentElement.insertBefore(host, document.body);   // fora do <body>: a escala da página não mexe no menu
@@ -63,12 +63,12 @@ dialog p.pq{margin:8px 0 0;color:#5F656D;font-size:12px}.info{min-height:20px;ma
   // ---------- token do JMS ----------
   let entrando = false;
   const DIZ = { ok: 'ativo', falta: 'colar', vencido: 'venceu', lendo: 'conferindo' };
-  function situacao() { const e = T.estado(), b = q('.tk'); b.className = 'tk ' + e; b.querySelector('small').textContent = DIZ[e]; q('.av').hidden = e === 'ok' || e === 'lendo'; q('.av').textContent = e === 'vencido' ? 'Token venceu' : 'Colar token'; }
+  function situacao() { const e = T.estado(), b = q('.tk'); b.className = 'tk ' + e; b.querySelector('small').textContent = e === 'ok' && T.quantos() > 1 ? T.quantos() + ' ativos' : DIZ[e]; q('.av').hidden = e === 'ok' || e === 'lendo'; q('.av').textContent = e === 'vencido' ? 'Token venceu' : 'Colar token'; }
   const info = (t, c) => { q('.info').textContent = t; q('.info').className = 'info ' + (c || ''); };
   function abrirToken(entrada) {
     const t = T.ler(), e = T.estado(); if (!dlg.open) campo.value = '';
     dlg.classList.toggle('entrada', !!entrada); q('h3').textContent = entrada ? 'O sistema precisa do token do JMS' : 'Token do JMS'; q('.f .p').textContent = entrada ? 'Testar e abrir para todos' : 'Testar e salvar';
-    info(e === 'vencido' ? 'O token que o sistema usava venceu. Cole o novo.' : t ? 'O sistema já tem um token, colado em ' + new Date(t.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) + '. Para trocar, cole outro.' : '', e === 'vencido' ? 'ruim' : '');
+    const n = T.quantos(); info(e === 'vencido' ? 'Todos os tokens que o sistema tinha venceram. Cole o seu.' : t ? (n > 1 ? `O sistema tem ${n} tokens que valem; o último foi colado em ` : 'O sistema já tem um token, colado em ') + new Date(t.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) + '. Cole o seu também: quando um vencer, o sistema segue com o outro.' : '', e === 'vencido' ? 'ruim' : '');
     if (!dlg.open) dlg.showModal(); campo.focus();
   }
   q('.tk').onclick = q('.av').onclick = () => abrirToken(); q('.fecha').onclick = () => dlg.close();
