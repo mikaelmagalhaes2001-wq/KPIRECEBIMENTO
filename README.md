@@ -6,7 +6,7 @@ Páginas web do recebimento do MG CGE. Eram extensões do Chrome; agora abrem em
 
 O endereço do site abre a página principal: um quadro por módulo com os números do momento e a lista do que precisa de atenção. O mesmo menu lateral aparece em todos os módulos (no celular, pelo botão ☰): KPI Recebimento (`/kpi/`), Expedido e Não Chegou, TV de Recebimento, Mapa de veículos e Fila do pátio. Na TV em tela cheia e no Painel de TV do Expedido o menu some.
 
-- **Token do JMS:** colado uma vez, em qualquer página ou no menu, vale para todas; as abas já abertas recebem na hora. O menu mostra se ele está ativo, faltando ou vencido. Se o aparelho usa a TV, o token vai também para ela.
+- **Token do JMS:** é a primeira coisa que a página pede quando o navegador não tem um, ou quando o guardado venceu; quem já tem passa direto. Dá para entrar sem ele, com o que vem da planilha e da Techis. Na TV, no mapa e na fila, também passa direto se o servidor já tiver o token colado em outro aparelho, e o pedido sai sozinho depois de 2 min sem ninguém. Colado uma vez, em qualquer página ou no menu, vale para todas; as abas já abertas recebem na hora. O menu mostra se ele está ativo, faltando ou vencido. Se o aparelho usa a TV, o token vai também para ela.
 - **Mesmos números:** a página principal usa os mesmos arquivos de regra e as mesmas leituras guardadas de cada módulo. O que uma aba lê do JMS as outras aproveitam, e a principal só lê quando nenhuma leu há pouco. Desconsiderados, ENC lançado e prioridades da fila também valem em todas.
 - **Dias diferentes:** cada módulo conta o dia do seu jeito, e o quadro diz qual: KPI pelo dia da chegada, Expedido das 06h às 06h e TV das 22h às 22h. Por isso o recebido de um não é igual ao do outro.
 

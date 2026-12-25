@@ -26,6 +26,12 @@ test('token: estado, aviso entre abas e recusa valem só para o token guardado',
   b.recusado('um'); a.guardar('dois'); assert.equal(b.estado(), 'ok', 'token novo limpa a recusa'); a.apagar(); assert.equal(b.estado(), 'falta'); assert.equal(a.limpa(' "authtoken: abc" '), 'abc');
 });
 
+test('entrada: quem pede o token é só o menu, e a TV pergunta antes se o servidor já tem', async () => {
+  assert.match(ler('menu.js'), /situacao\(\); entrada\(\);/); for (const n of ['kpi/index.html', 'analisereceb.js', 'expedido-n5qnad/index.html', 'expedido-n5qnad/app.js', 'tv-q7m4xk/index.html', 'tv-q7m4xk/app.js', 'tv-q7m4xk/etiquetas.html', 'inicio.js']) assert.doesNotMatch(ler(n), /YL_TOKEN|TokenJms\.guardar\(/, n + ': a janela de colar é uma só, a do menu');
+  assert.equal((await fetch(sim.url + '/api/tv/jms')).status, 401); const cab = { 'x-tv-chave': CHAVE }, q = async () => (await (await fetch(sim.url + '/api/tv/jms', { headers: cab })).json()).token;
+  assert.equal(await q(), 'falta'); assert.equal((await fetch(sim.url + '/api/tv/token', { method: 'POST', headers: cab, body: JSON.stringify({ token: TOKEN }) })).status, 200); assert.equal(await q(), 'ok');
+});
+
 test('simulado: um endereço só para tudo, como no ar', async () => {
   const p = await fetch(sim.url + '/api/planilha', { headers: { authToken: TOKEN } }); assert.equal(p.status, 200); assert.equal((await fetch(sim.url + '/api/tv/estado')).status, 401);
   const e = await fetch(sim.url + '/api/tv/entrar', { method: 'POST', body: JSON.stringify({ chave: CHAVE }) }); assert.equal(e.status, 200); assert.equal((await fetch(sim.url + '/api/tv/estado', { headers: { cookie: e.headers.get('set-cookie').split(';')[0] } })).status, 200);

@@ -226,7 +226,7 @@
   async function perguntar() {
     if (rodando) return; rodando = true;
     try {
-      const r = await C.atualizar(); est = r; semServidor = 0; ultimo = C.agoraMs(); if (!app) app = r.app; else if (r.app !== app && quadroLivre() && !$('cfg').open) return location.reload();
+      const r = await C.atualizar(); est = r; semServidor = 0; ultimo = C.agoraMs(); if (!app) app = r.app; else if (r.app !== app && quadroLivre() && !$('cfg').open && !window.Menu.aberto()) { window.Menu.semPedir(); return location.reload(); }
       mostrar(true); desenhar(); renovarToken();
     } catch (e) {
       if (e.status === 401 || e.status === 403) return pedirChave(e.status === 401 ? '' : e.message); if (e.status === 503) return pedirChave(e.message);
@@ -243,21 +243,17 @@
   $('chamada').onclick = () => { $('chamada').hidden = true; vez++; };
   const somNoBotao = () => { const s = V.ligado(), b = $('btnSom'); b.textContent = s ? '🔊' : '🔇'; b.title = s ? 'Som ligado' : 'Toque na tela para ligar o som'; };
   document.addEventListener('click', async () => { if (V.ligado()) return; if (await V.ligar()) V.falar('Som ligado.'); somNoBotao(); });
-  const abrirToken = () => {
+  const abrirCfg = () => {
     por($('cfgFontes'), Object.keys(NOME).map((k) => `<li class="${parada(k) ? 'ruim' : ''}"><b>${NOME[k]}</b>: ${esc(situacaoDa(k))}${est.fontes[k].erro ? ' · ' + esc(est.fontes[k].erro) : ''}</li>`).join(''));
-    $('cfgMsg').textContent = ''; $('cfgToken').value = ''; $('cfg').showModal(); if (pedeToken()) $('cfgToken').focus();
+    $('cfg').showModal();
   };
-  $('btnCfg').onclick = $('mapaoToken').onclick = abrirToken; $('msg').onclick = (e) => { if (e.target.closest('button')) abrirToken(); };
-  $('cfgOk').onclick = async () => {
-    const m = $('cfgMsg'), t = window.TokenJms.limpa($('cfgToken').value), diz = (s, c) => { m.className = c; m.textContent = s; if (s) m.scrollIntoView({ block: 'nearest' }); }; if (!t) return diz('Cole o token primeiro.', 'erro');
-    diz('Conferindo no JMS…', ''); try { await C.pedir('token', { token: t }); window.TokenJms.guardar(t); enviado = t; recusado = ''; $('cfgToken').value = ''; diz('Token aceito pelo JMS. A leitura começa agora.', 'ok'); perguntar(); } catch (e) { diz(e.status === 401 ? 'O JMS recusou este token: ele venceu ou foi copiado incompleto.' : e.message, 'erro'); }
-  };
-  $('cfgToken').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('cfgOk').click(); } };
+  const abrirToken = () => { $('cfg').close(); window.Menu.abrirToken(); };   // a janela de colar é a do menu, a mesma em todas as páginas
+  $('btnCfg').onclick = abrirCfg; $('cfgOk').onclick = $('mapaoToken').onclick = abrirToken; $('msg').onclick = (e) => { if (e.target.closest('button')) abrirToken(); };
   $('cfgVoz').onclick = async () => { await V.ligar(); V.campainha(); V.falar(['Teste de voz da TV de recebimento.', 'Origem ' + V.soletrar('CHV') + '. Destino CGE.']); somNoBotao(); };
   // a TV não apaga; ao voltar para a aba, lê na hora
   let trava = null; const acesa = async () => { if (!navigator.wakeLock || document.hidden || (trava && !trava.released)) return; try { trava = await navigator.wakeLock.request('screen'); } catch (_) { /* sem permissão: segue */ } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { acesa(); perguntar(); } });
-  addEventListener('resize', () => { encaixar(); desenhar(); });
+  for (const [onde, e] of [[window, 'resize'], [document, 'fullscreenchange']]) onde.addEventListener(e, () => { encaixar(); if (est) desenhar(); });   // em tela cheia o menu some e o painel ocupa o lugar dele
   let seg = 0; setInterval(() => { const h = C.agora(); $('clock').textContent = h.slice(11, 19); if (++seg % 2 === 0 && est && !$('palco').hidden) desenhar(); if (seg % 3 === 0) somNoBotao(); }, 1000);
   (async () => { try { await C.chaveDoEndereco(); } catch (e) { pedirChave(e.message); return; } finally { setInterval(perguntar, DE_NOVO); } acesa(); V.ligar(); perguntar(); })();
 })();

@@ -74,6 +74,7 @@ function criarTv(op, Falha) {
   }
   const estadoDe = (f) => ({ em: f.em, erro: f.erro, lendo: !!f.lendo });
 
+  const situacaoToken = () => (!token ? 'falta' : token.ok ? 'ok' : 'vencido');
   async function darToken(valor) {
     const v = R.txt(valor).replace(/^["']+|["']+$/g, ''); if (!v || v.length > 4096 || /\s/.test(v)) throw new Falha(400, 'token inválido');
     if (token && token.valor === v && token.ok) return;
@@ -106,6 +107,7 @@ function criarTv(op, Falha) {
       const https = /https/.test(req.headers['x-forwarded-proto'] || ''); return s.json(200, '{"ok":true}', { 'Set-Cookie': `tv=${certo}; Path=/api/tv; HttpOnly; SameSite=Strict; Max-Age=${ANO}${https ? '; Secure' : ''}` });
     }
     if (!liberado(req)) throw new Falha(401, 'falta a chave da TV');
+    if (rota === 'jms') return s.json(200, JSON.stringify({ token: situacaoToken() }));   // a tela pergunta antes de pedir o token a alguém
     if (rota === 'token') { await darToken((await s.corpo()).token); return s.json(200, '{"ok":true}'); }
     if (rota === 'prioridades') {
       const { l, em } = await s.corpo(); if (!Array.isArray(l) || l.length > 100 || !l.every((i) => typeof i === 'string' && ID.test(i)) || !Number.isFinite(em) || em > agoraMs() + 6e4) throw new Falha(400, 'pedido inválido');
@@ -121,7 +123,7 @@ function criarTv(op, Falha) {
     if (op.lerPlanilha) manter('planilha', lerPlanilha); else fontes.planilha.erro = 'planilha do Feishu desligada no servidor';
     if (!fontes.planilha.em && fontes.planilha.lendo) await fontes.planilha.lendo;
     if (fontes.planilha.em || !op.lerPlanilha) { if (op.techis) manter('techis', lerTechis); if (token && token.ok) { manter('jms', lerJms); manter('bipes', lerBipes); } }   // quem são os veículos vem da planilha: ela é lida primeiro, e o mesmo pedido já põe as outras para ler
-    const f = { planilha: estadoDe(fontes.planilha), techis: op.techis ? estadoDe(fontes.techis) : { em: 0, erro: 'Techis desligada no servidor' }, jms: Object.assign(estadoDe(fontes.jms), { token: !token ? 'falta' : token.ok ? 'ok' : 'vencido', venceu: (token && token.venceu) || 0 }), bipes: estadoDe(fontes.bipes) };
+    const f = { planilha: estadoDe(fontes.planilha), techis: op.techis ? estadoDe(fontes.techis) : { em: 0, erro: 'Techis desligada no servidor' }, jms: Object.assign(estadoDe(fontes.jms), { token: situacaoToken(), venceu: (token && token.venceu) || 0 }), bipes: estadoDe(fontes.bipes) };
     const igualV = u.searchParams.get('v') === versao && versao; if (!versao) montar();
     s.json(200, `{"agora":${agoraMs()},"app":${JSON.stringify(op.versaoApp || '')},"versao":"${versao}","mapa":${mapbox.ligado},"prior":${JSON.stringify(prior)},"fontes":${JSON.stringify(f)}${igualV ? '' : ',"dados":' + texto}}`);
   }

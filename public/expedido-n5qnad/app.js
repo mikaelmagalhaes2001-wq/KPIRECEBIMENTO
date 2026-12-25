@@ -502,21 +502,9 @@
   }
 
   // ---------- eventos ----------
-  const info = (t) => { $('info').textContent = t; };
-  async function abrirTk() { const t = await salvo(); $('tk').value = ''; $('apagar').hidden = !t; info(t ? 'Já há um token guardado. Cole outro para trocar.' : ''); if (!$('dlg').open) $('dlg').showModal(); $('tk').focus(); }
-  $('token').onclick = abrirTk;
+  $('token').onclick = () => window.Menu.abrirToken();   // a janela de colar é a do menu, a mesma em todas as páginas
   $('voz').onclick = () => { S.voz = !S.voz; Guarda.gravar({ voz: S.voz }); botaoVoz(); };
-  TokenJms.aoMudar(() => { if ($('dlg').open) $('dlg').close(); $('token').classList.toggle('falta', !TokenJms.ler()); botaoToken(); S.vez++; S.lendo = false; ler(); });   // colado, trocado ou apagado pelo menu ou em outra aba
-  $('fechar').onclick = () => $('dlg').close();
-  $('apagar').onclick = async () => { TokenJms.apagar(); botaoToken(); $('dlg').close(); S.vez++; S.lendo = false; ler(); };
-  $('form').onsubmit = async (e) => {   // só guarda o token depois de o JMS aceitar
-    e.preventDefault(); const valor = TokenJms.limpa($('tk').value); if (!valor) return info('Cole o token.');
-    $('salvar').disabled = true; info('Testando no JMS…');
-    try {
-      await api('tmsShipment/page', 'monitoringSearch', { q: { current: 1, size: 1, searchType: 'manage', pointNetworkCode: E.BASE, startDateTime: hoje() + ' 00:00:00', endDateTime: hoje() + ' 23:59:59' } }, valor);
-      TokenJms.guardar(valor); Aviso.pedir(); $('tk').value = ''; $('dlg').close(); $('token').classList.remove('falta'); botaoToken(); S.vez++; S.lendo = false; ler();
-    } catch (x) { info('Não salvou: ' + x.message); } finally { $('salvar').disabled = false; }
-  };
+  TokenJms.aoMudar(() => { $('token').classList.toggle('falta', !TokenJms.ler()); botaoToken(); S.vez++; S.lendo = false; ler(); });   // colado, trocado ou apagado pelo menu ou em outra aba
   $('abas').onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; if (comSom() && b.dataset.a !== 'tv') Voz.parar(); S.aba = b.dataset.a; if (S.aba === 'tv') { audio = audio || new AudioContext(); audio.resume(); } /* este clique libera o som no Chrome */ document.querySelectorAll('#abas button').forEach((x) => x.classList.toggle('on', x === b)); desenhar(); };
   $('cards').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { $('fsit').value = $('fsit').value === b.dataset.f ? '' : b.dataset.f; lista(); } };
   $('tabV').onclick = $('secPainel').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if ('mais' in b.dataset) { S.mostra += 30; lista(); } else if (b.dataset.enc) marcarEnc(b.dataset.enc); else if (b.dataset.ver) ver(b.dataset.ver); else if (b.dataset.xl) excelUm(b.dataset.xl).catch((x) => alert('Não exportou: ' + x.message)); };
@@ -564,7 +552,7 @@
 
   (async () => {
     $('busca').value = new URLSearchParams(location.search).get('busca') || ''; diaAtual(); await carregar(); botaoVoz(); await botaoToken(); desenhar();
-    if (!(await salvo())) { $('token').classList.add('falta'); abrirTk(); }
+    if (!(await salvo())) { $('token').classList.add('falta'); }   // quem pede na entrada é o menu
     ler();
     setInterval(() => { if (!S.lendo && Date.now() - S.lidoEm >= CICLO) ler(); else if (!S.lendo) desenhar(); }, 30e3);
   })();

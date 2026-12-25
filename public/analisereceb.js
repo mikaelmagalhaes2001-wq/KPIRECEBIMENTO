@@ -50,7 +50,7 @@
 
   // ---------- JMS (somente consulta) ----------
   class SemSessao extends Error {} // falta o token ou o JMS recusou: quem resolve é o botão do token
-  const { limpa: limpaTk, ler: tkSalvo } = window.TokenJms;
+  const { ler: tkSalvo } = window.TokenJms;
   /** consulta o servidor da página: { status, json } */
   async function buscar(url, token, seg) {
     let r;
@@ -361,25 +361,10 @@
   $('limpar').addEventListener('click', () => { S.f = null; desenhar(); $('rol').scrollTop = 0; });
   $('cab').addEventListener('click', (e) => { const h = e.target.closest('[data-o]'); if (!h) return; if (S.ord === h.dataset.o) S.desc = !S.desc; else { S.ord = h.dataset.o; S.desc = true; } desenhar(); $('cab').parentElement.scrollLeft = 0; });   // no celular a ordem escolhida vai para o começo da fila
   $('mais').addEventListener('click', () => { S.mostra += PAGINA; desenhar(); });
-  // ---------- token do JMS colado à mão ----------
-  const infoTk = (t, c) => { $('tkInfo').className = 'aviso ' + (c || ''); $('tkInfo').textContent = t; };
-  function abrirTk() {
-    const t = tkSalvo(); $('tkValor').value = ''; $('tkApagar').hidden = !t;
-    infoTk(t ? 'Token colado em ' + hora(A.agoraBR(t.em)) + '. Cole outro para trocar.' : ''); if (!$('dlgTk').open) $('dlgTk').showModal(); $('tkValor').focus();
-  }
-  $('token').addEventListener('click', abrirTk); $('trocar').addEventListener('click', abrirTk);
-  $('tkFechar').addEventListener('click', () => $('dlgTk').close());
+  // ---------- token do JMS: a janela de colar é a do menu, a mesma em todas as páginas ----------
+  for (const b of ['token', 'trocar']) $(b).addEventListener('click', () => window.Menu.abrirToken());
   const esquecer = () => { S.cache.clear(); S.meses = {}; S.carregou = false; S.lidoEm = 0; Mem.limpar().catch(() => {}); juntar(); };
-  $('tkApagar').addEventListener('click', () => { window.TokenJms.apagar(); $('dlgTk').close(); esquecer(); ler(false); });   // sem o token, as viagens guardadas também saem deste navegador
-  $('tkForm').addEventListener('submit', async (e) => { // só guarda o token depois de o JMS aceitar
-    e.preventDefault(); const valor = limpaTk($('tkValor').value); if (!valor) return infoTk('Cole o token.', 'ruim');
-    $('tkOk').disabled = true; infoTk('Testando no JMS…');
-    try {
-      await api('tmsShipment/page', { current: 1, size: 1, searchType: 'manage', pointNetworkCode: A.BASE, startDateTime: hoje() + ' 00:00:00', endDateTime: hoje() + ' 23:59:59' }, valor);
-      window.TokenJms.guardar(valor); $('tkValor').value = ''; $('dlgTk').close(); ler(true);
-    } catch (x) { infoTk('Não salvou: ' + ((x && x.message) || x) + '.', 'ruim'); } finally { $('tkOk').disabled = false; }
-  });
-  window.TokenJms.aoMudar(() => { if ($('dlgTk').open) $('dlgTk').close(); if (!tkSalvo()) esquecer(); S.lidoEm = 0; ler(false); });   // colado, trocado ou apagado pelo menu ou em outra aba
+  window.TokenJms.aoMudar(() => { if (!tkSalvo()) esquecer(); S.lidoEm = 0; ler(false); });   // colado, trocado ou apagado pelo menu ou em outra aba
   $('atualizar').addEventListener('click', () => ler(true));
   $('excel').addEventListener('click', () => exportar().catch((e) => alert('Não exportou\n' + ((e && e.message) || e))));
   const dica = (b) => { const d = $('dica'); if (!b) { d.hidden = true; return; } d.innerHTML = b.dataset.d; d.hidden = false; const r = b.getBoundingClientRect(); d.style.left = Math.max(8, Math.min(innerWidth - d.offsetWidth - 8, r.left + r.width / 2 - d.offsetWidth / 2)) + 'px'; d.style.top = Math.max(8, r.top - d.offsetHeight - 6) + 'px'; };
@@ -391,5 +376,5 @@
   setInterval(() => { if (!document.hidden && !S.lendo && !S.erro) lerSePreciso(); }, 15e3);
   S.busca = $('busca').value = new URLSearchParams(location.search).get('busca') || '';
   const pedida = location.hash.slice(1); if (VISTAS.includes(pedida)) S.vista = pedida;
-  desenhar(); ler(false).then(() => { if (S.acao === 'token' && !S.lidoEm) abrirTk(); }); // sem token, a janela para colar já abre
+  desenhar(); ler(false);   // sem token, quem pede na entrada é o menu
 })();

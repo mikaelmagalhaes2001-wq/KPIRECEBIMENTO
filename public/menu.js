@@ -20,24 +20,25 @@ button,input{font:inherit;color:inherit}button{cursor:pointer;border:0;backgroun
 a,.tk{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;width:100%;min-height:66px;padding:8px 2px;border-radius:12px;color:#DEE2E6;text-align:center;text-decoration:none}
 a:hover,.tk:hover{background:#343A40;color:#fff}a[aria-current]{background:#E60012;color:#fff}
 .tk{margin-top:auto}.tk small{display:block;font-size:12px;font-weight:700}.tk.ok small{color:#69DB7C}.tk.falta,.tk.vencido{background:#FFD400;color:#212529}.tk.falta:hover,.tk.vencido:hover{background:#FFE359;color:#212529}
-.fundo{display:none}
+.fundo,.cel{display:none}
 @media (max-width:899px){
   .barra{height:var(--menu-topo);display:flex;align-items:center;gap:6px;padding:0 8px 0 4px;background:#212529}.barra b{flex:1;min-width:0;overflow:hidden;font-size:16px;text-overflow:ellipsis;white-space:nowrap}
   .barra button{display:flex;align-items:center;justify-content:center;min-width:44px;height:44px;border-radius:10px}.barra .av{padding:0 14px;background:#FFD400;color:#212529;font-size:14px;font-weight:700}
   .gaveta{position:fixed;inset:0 auto 0 0;width:min(300px,84vw);height:auto;gap:4px;padding:12px 10px;background:#212529;visibility:hidden;transform:translateX(-100%);transition:transform .18s ease,visibility 0s .18s}
   .aberto .gaveta{visibility:visible;transform:none;transition:transform .18s ease}.aberto .fundo{display:block;position:fixed;inset:0;width:100%;background:#0009}
-  .marca{padding:4px 12px 10px;text-align:left;font-size:13px}.marca b{font-size:20px}
+  .cel{display:block}.marca{padding:4px 12px 10px;text-align:left;font-size:13px}.marca b{font-size:20px}
   a,.tk{flex-direction:row;justify-content:flex-start;gap:14px;min-height:50px;padding:0 14px;font-size:16px;text-align:left}.tk small{font-size:13px}
 }
 @media (prefers-reduced-motion:reduce){.gaveta{transition:none!important}}
 dialog{margin:auto;width:min(480px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;padding:20px 22px;border:0;border-radius:14px;background:#fff;color:#212529;font-size:14px;font-weight:400;line-height:1.5}dialog::backdrop{background:#212529a0}
+dialog{visibility:visible}dialog.entrada::backdrop{background:#212529}.entrada .apaga{display:none}
 h3{margin-bottom:8px;font-size:18px}dialog p{margin-bottom:10px}code{padding:1px 5px;border-radius:5px;background:#F1F3F5;font-size:13px;overflow-wrap:anywhere;user-select:all}
 label{display:block;margin-bottom:4px;font-weight:700}input{width:100%;height:44px;padding:0 12px;border:1px solid #ADB5BD;border-radius:9px;background:#fff;font-size:16px}
 dialog p.pq{margin:8px 0 0;color:#5F656D;font-size:12.5px}.info{min-height:21px;margin:10px 0!important;font-weight:700}.info.ruim{color:#C4141C}.info.bom{color:#15803D}
 .f{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}.f button{height:42px;padding:0 16px;border:1px solid #CED4DA;border-radius:9px;background:#fff;font-weight:600}.f .p{border-color:#E60012;background:#E60012;color:#fff}.f button:disabled{opacity:.5}`;
   const HTML = `<style>${CSS}</style><div class="caixa"><div class="barra"><button class="abre" aria-label="Abrir o menu" aria-expanded="false">${ic('M4 7h16M4 12h16M4 17h16')}</button><b></b><button class="av" hidden>Colar token</button></div><button class="fundo" aria-label="Fechar o menu" tabindex="-1"></button>
 <nav class="gaveta" aria-label="Módulos"><div class="marca"><b>CGE</b>Recebimento</div>${ITENS.map(([h, n, d]) => `<a href="${h}">${ic(d)}<span>${n}</span></a>`).join('')}<button class="tk">${ic('M7.500 20a4.500 4.500 0 100-9 4.500 4.500 0 000 9zM10.700 12.300L20 3M16 7l3.500 3.500M13 10l2.500 2.500')}<span>Token JMS<small></small></span></button></nav></div>
-<dialog><form><h3>Token do JMS</h3><p>1. No computador, abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter: o token vai para a área de transferência.<br>3. Cole aqui embaixo.</p>
+<dialog><form><h3>Token do JMS</h3><p>1. No computador, abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter: o token vai para a área de transferência.<br>3. Cole aqui embaixo.</p><p class="cel">No celular não há F12: copie o token no computador, passe para este aparelho só por um meio seu e cole abaixo.</p>
 <label for="v">Token</label><input id="v" type="password" autocomplete="off" spellcheck="false"><p class="pq">Colado uma vez, vale para todos os módulos deste navegador. Se este aparelho usa a TV de Recebimento, vai também para a memória do servidor, para as TVs. Quem tem o token entra com o seu acesso: não mande para ninguém.</p>
 <p class="info" role="status"></p><div class="f"><button type="button" class="apaga">Apagar token</button><button type="button" class="fecha">Fechar</button><button class="p">Testar e salvar</button></div></form></dialog>`;
 
@@ -62,8 +63,9 @@ dialog p.pq{margin:8px 0 0;color:#5F656D;font-size:12.5px}.info{min-height:21px;
   const DIZ = { ok: 'ativo', falta: 'colar', vencido: 'venceu' };
   function situacao() { const e = T.estado(), b = q('.tk'); b.className = 'tk ' + e; b.querySelector('small').textContent = DIZ[e]; q('.av').hidden = e === 'ok'; q('.av').textContent = e === 'vencido' ? 'Token venceu' : 'Colar token'; }
   const info = (t, c) => { q('.info').textContent = t; q('.info').className = 'info ' + (c || ''); };
-  function abrirToken() {
+  function abrirToken(entrada) {
     const t = T.ler(), e = T.estado(); campo.value = ''; q('.apaga').hidden = !t;
+    dlg.classList.toggle('entrada', !!entrada); q('h3').textContent = entrada ? 'Para começar, cole o token do JMS' : 'Token do JMS'; q('.fecha').textContent = entrada ? 'Entrar sem o token' : 'Fechar'; q('.f .p').textContent = entrada ? 'Testar e entrar' : 'Testar e salvar';
     info(e === 'vencido' ? 'O JMS recusou o token guardado: ele venceu. Cole o novo.' : t ? 'Token colado em ' + new Date(t.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }) + '. Cole outro para trocar.' : '', e === 'vencido' ? 'ruim' : '');
     if (!dlg.open) dlg.showModal(); campo.focus();
   }
@@ -75,13 +77,36 @@ dialog p.pq{margin:8px 0 0;color:#5F656D;font-size:12.5px}.info{min-height:21px;
   }
   /** a TV lê o JMS pelo servidor: se este aparelho já entrou nela, o token novo vai junto */
   function mandarTv() { const t = T.ler(); try { if (t && T.estado() === 'ok' && localStorage.getItem('tv.entrou')) fetch('/api/tv/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t.valor }) }).catch(() => {}); } catch (_) { /* sem armazenamento */ } }
-  q('.tk').onclick = q('.av').onclick = abrirToken; q('.fecha').onclick = () => dlg.close();
+  q('.tk').onclick = q('.av').onclick = () => abrirToken(); q('.fecha').onclick = () => dlg.close();
   q('.apaga').onclick = () => { T.apagar(); if (root.Memoria) root.Memoria.limpar().catch(() => {}); dlg.close(); T.trocou(); };   // sem o token, as viagens guardadas também saem deste navegador
   q('form').onsubmit = async (e) => {
     e.preventDefault(); const valor = T.limpa(campo.value), b = q('.f .p'); if (!valor) return info('Cole o token.', 'ruim'); b.disabled = true; info('Testando no JMS…');
     try { await testar(valor); T.guardar(valor); campo.value = ''; dlg.close(); T.trocou(); } catch (x) { info('Não salvou: ' + x.message + '.', 'ruim'); } finally { b.disabled = false; }
   };
-  let ultimo = (T.ler() || {}).em; T.aoEstado(() => { situacao(); const em = (T.ler() || {}).em; if (em && em !== ultimo && !document.hidden) mandarTv(); ultimo = em; });
-  root.addEventListener('menu:onde', marcar); marcar(); situacao();
-  root.Menu = { abrirToken, mandarTv };
+
+  // ---------- entrada: sem token, ele é a primeira coisa de qualquer página; quem já tem passa direto ----------
+  const PULOU = 'token.depois', naTv = location.pathname.startsWith(TV), comChave = location.hash.length > 1, abriu = Date.now(); let entrando = false, sozinha = 0;
+  const pulou = (v) => { try { if (v === undefined) return !!sessionStorage.getItem(PULOU); if (v) sessionStorage.setItem(PULOU, '1'); else sessionStorage.removeItem(PULOU); } catch (_) { /* sem armazenamento */ } return false; };
+  /** a TV, o mapa e a fila leem o JMS pelo servidor: se ele já tem o token, colado em outro aparelho, a tela também passa direto. Com a chave no endereço, espera ela ser aceita */
+  async function servidorTem() {
+    for (let i = 0; naTv && i < (comChave ? 6 : 1); i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 500));
+      try { const r = await fetch('/api/tv/jms', { cache: 'no-store', signal: AbortSignal.timeout(8e3) }); if (r.ok) return (await r.json()).token === 'ok'; } catch (_) { return false; }
+    }
+    return false;
+  }
+  const falta = () => !entrando && !dlg.open && !pulou() && T.estado() !== 'ok';
+  /** TV que ligou sozinha, sem ninguém para colar: depois de 2 min parada mostra o painel com o que tem */
+  const contar = () => { clearTimeout(sozinha); if (entrando && naTv) sozinha = setTimeout(() => dlg.close(), 120e3); };
+  async function entrada() { if (!falta() || await servidorTem() || !falta()) return; entrando = true; abrirToken(true); contar(); }
+  campo.addEventListener('input', contar);
+  dlg.addEventListener('close', () => { if (entrando && T.estado() !== 'ok') pulou(true); entrando = false; clearTimeout(sozinha); });   // quem escolheu entrar sem o token não é perguntado de novo nesta aba
+
+  let ultimo = (T.ler() || {}).em; T.aoEstado(() => {
+    const e = T.estado(); if (e === 'ok') { pulou(false); if (entrando) dlg.close(); } else if (e === 'vencido' && Date.now() - abriu < 60e3) entrada();   // o guardado venceu: a primeira leitura da página descobre
+    situacao(); const em = (T.ler() || {}).em; if (em && em !== ultimo && !document.hidden) mandarTv(); ultimo = em; });
+  root.addEventListener('menu:onde', marcar); marcar(); situacao(); entrada();
+  /** antes de a TV recarregar sozinha: não cobre o painel com o pedido do token */
+  const semPedir = () => { if (T.estado() !== 'ok') pulou(true); };
+  root.Menu = { abrirToken: () => abrirToken(), mandarTv, semPedir, aberto: () => dlg.open };
 })(window);
