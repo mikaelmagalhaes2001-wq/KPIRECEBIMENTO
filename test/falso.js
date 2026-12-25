@@ -8,7 +8,7 @@ const mais = (s, min) => new Date(Date.parse(s.replace(' ', 'T') + 'Z') + min * 
 const serie = (s) => Date.parse(s.replace(' ', 'T') + 'Z') / 864e5 + 25569;
 const ORIGENS = ['SP BRE', 'RJ DCX', 'SP RBP', 'PR CWB', 'GO GYN'];
 
-const MOTORISTAS = ['JOÃO PEREIRA DA SILVA', 'MARIA TESTE SOUZA', 'CARLOS INVENTADO LIMA', 'ANA FICTÍCIA ROCHA'];
+const OUTRO = 'Porteiro Teste Um', MOTORISTAS = ['JOÃO PEREIRA DA SILVA', 'MARIA TESTE SOUZA', 'CARLOS INVENTADO LIMA', 'ANA FICTÍCIA ROCHA'];
 /** n viagens, umas 12 por dia, contadas de trás para a frente a partir de hoje */
 function viagens(n) {
   const hoje = A.agoraBR().slice(0, 10), l = [];
@@ -18,7 +18,7 @@ function viagens(n) {
     l.push({ id: 'TESTE' + String(i + 1).padStart(5, '0'), origem: ORIGENS[i % 5], lacre, // depois do 10º dia o resultado oscila: um dia ruim de vez em quando e, entre o 30º e o 42º, um período pior
       saida: mais(lacre, i >= 120 && (Math.floor(i / 12) % 17 === 5 || (Math.floor(i / 12) >= 30 && Math.floor(i / 12) < 42 && i % 2) || (i * 7919) % 23 < 4) ? 45 : i % 4 ? 5 : 35), plano: mais(chegada, i % 3 ? 25 : -50), chegada, deslacre, fim, semFim: i % 6 === 0, semChegada: i % 11 === 0, invertida: i === 7,
       // check-in: 1 em cada 9 feito por outra pessoa, 1 em cada 5 sem dizer quem (-1, como no app), 1 em cada 10 com a hora 40 min depois da que o pátio anotou
-      motorista: MOTORISTAS[i % 4], quemFez: i % 9 === 4 ? 'Porteiro Teste Um' : i % 5 === 2 ? '' : i % 2 ? MOTORISTAS[i % 4] : ['Joao Silva', '', 'Carlos Lima', ''][i % 4] || MOTORISTAS[i % 4], chegadaPatio: mais(chegada, i % 10 === 3 ? -40 : 2) });
+      motorista: MOTORISTAS[i % 4], quemFez: i % 9 === 4 ? OUTRO : i % 5 === 2 ? '' : i % 2 ? MOTORISTAS[i % 4] : ['Joao Silva', '', 'Carlos Lima', ''][i % 4] || MOTORISTAS[i % 4], chegadaPatio: mais(chegada, i % 10 === 3 ? -40 : 2) });
   }
   return l;
 }
@@ -89,11 +89,11 @@ async function subir(n = 60, passo = 5, comExpedicao = false, expurgo = null) {
       if (e) return json({ code: 1, data: { shipmentDetail: { tmsShipmentStopVOList: e.paradas } } });
       if (u.pathname.endsWith('/page')) {
         const de = u.searchParams.get('startDateTime'), ate = u.searchParams.get('endDateTime');
-        const r = vs.filter((v) => v.lacre >= de && v.lacre <= ate).map((v) => ({ shipmentNo: v.id, shipmentName: v.origem + '-CGE', shipmentState: 4, startCode: '1', plateNumber: 'ABC1D23', carrierName: 'TRANSPORTADORA TESTE', plannedDepartureTime: v.lacre, driverName: v.motorista })).concat(exp.filter((x) => !x.sec && x.r.actualDepartureTime >= de && x.r.actualDepartureTime <= ate).map((x) => x.r));
+        const r = vs.filter((v) => v.lacre >= de && v.lacre <= ate).map((v) => ({ shipmentNo: v.id, shipmentName: v.origem + '-CGE', shipmentState: 4, startCode: '1', plateNumber: 'ABC1D23', carrierName: 'TRANSPORTADORA TESTE', plannedDepartureTime: v.lacre, driverName: v.motorista, driverContact: '000****0000', driverNameTwo: null, createByName: 'SYSTEM' })).concat(exp.filter((x) => !x.sec && x.r.actualDepartureTime >= de && x.r.actualDepartureTime <= ate).map((x) => x.r));
         return json({ code: 1, data: { records: r.slice(0, Number(u.searchParams.get('size'))), total: r.length } });
       }
       const v = vs.find((x) => x.id === u.searchParams.get('shipmentNo'));
-      return json({ code: 1, data: { eventList: v.semChegada ? [] : [{ eventType: 4, eventDate: v.deslacre, networkCode: A.BASE, operatorCode: '99999999' }, { eventType: 6, eventDate: v.chegada, networkCode: A.BASE, eventContent: '到车打卡', operatorCode: '-1', operatorName: v.quemFez || null }], shipmentDetail: { driverName: v.motorista, driverPhone: '000', tmsShipmentStopVOList: [
+      return json({ code: 1, data: { eventList: v.semChegada ? [] : [{ eventType: 4, eventDate: v.deslacre, networkCode: A.BASE, operatorCode: '99999999' }, { eventType: 6, eventDate: v.chegada, networkCode: A.BASE, eventContent: '到车打卡', operatorCode: v.quemFez === OUTRO ? '000001' : '-1', createBy: v.quemFez === OUTRO ? 1 : -1, createByName: v.quemFez || null, updateByName: null, phone: '00000000000' }], shipmentDetail: { driverName: v.motorista, driverContact: '00000000000', driverNameTwo: null, tmsShipmentStopVOList: [
         { sortNum: 1, networkCode: '1', networkName: v.origem, optLoadEndTime: mais(v.lacre, -15), lockTime: v.lacre, actualDepartureTime: v.saida },
         { sortNum: 2, networkCode: A.BASE, networkName: 'MG CGE', plannedArrivalTime: v.plano, actualArrivalTime: v.semChegada ? null : v.chegada, unlockTime: v.deslacre, optUnloadEndTime: v.semFim ? null : v.invertida ? mais(v.deslacre, -30) : v.fim }] } } });
     }

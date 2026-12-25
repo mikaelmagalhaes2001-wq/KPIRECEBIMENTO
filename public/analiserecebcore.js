@@ -52,24 +52,24 @@
   }
 
   // ---------- check-in do motorista ----------
-  /* O check-in de chegada é o evento 6 (到车打卡) da parada do CGE em traceDetail.eventList. O JMS nem sempre diz quem fez: no app o código vem -1.
-     Por isso se procura o nome em qualquer campo do evento que fale de pessoa; sem nome nem código igual, a resposta é "não dá para saber", nunca "outra pessoa". */
+  /* O check-in de chegada é o evento 6 (到车打卡) da parada do CGE em traceDetail.eventList. Quem fez está em createByName (visto em 99 viagens reais de 19 a 25/12/2026:
+     86 com check-in, todas com nome). operatorCode = -1 é o check-in pelo app do motorista; com um código, foi um usuário do JMS.
+     O telefone do evento NÃO serve de prova: não se sabe se é o de quem fez ou o do motorista da viagem.
+     Sem nome para comparar, a resposta é "não dá para saber", nunca "outra pessoa". */
   const CHECKIN = 6;
   const pessoas = (o, campo) => Object.entries(o || {}).filter(([k, v]) => campo.test(k) && (typeof v === 'string' || typeof v === 'number') && !/^(|-1|0|null)$/.test(txt(v))).map(([, v]) => txt(v));
   const temLetra = (s) => /[A-Za-zÀ-ÿ]{2}/.test(s);
   const unicos = (l) => [...new Set(l)];
   const nomesMotorista = (...os) => unicos(os.flatMap((o) => pessoas(o, /driver.*name|name.*driver/i)).filter(temLetra));
-  const codsMotorista = (...os) => unicos(os.flatMap((o) => pessoas(o, /driver.*(code|phone|mobile|tel|account|no$|id$)/i)).filter((s) => !temLetra(s)));
   const SISTEMA = /^(system|sistema|admin|app|api|gps|job|driver|motorista|auto)\b/i;   // quem "fez" foi o programa, não uma pessoa
-  /** { quando, nome, igual } do check-in no CGE, ou null sem check-in. Com mais de um vale o primeiro: é o da chegada.
-      igual = o código ou o texto do evento é o do motorista; telefone e documento só servem para comparar aqui, não são guardados */
-  function checkin(eventos, parada, nomes, cods) {
+  /** { quando, nome, app } do check-in no CGE, ou null sem check-in. Com mais de um vale o primeiro: é o da chegada.
+      app = true pelo app do motorista, false por um usuário do JMS, null sem como saber */
+  function checkin(eventos, parada) {
     const l = (eventos || []).filter((e) => e && Number(e.eventType) === CHECKIN && String(e.networkCode) === BASE && txt(e.eventDate)).sort((a, b) => txt(a.eventDate).localeCompare(txt(b.eventDate))), e = l[0];
-    if (!e) { const t = txt(parada && parada.appArrivalTime); return t ? { quando: t, nome: '', igual: false } : null; }
+    if (!e) { const t = txt(parada && parada.appArrivalTime); return t ? { quando: t, nome: '', app: null } : null; }
     const gente = (l) => l.filter((s) => temLetra(s) && !/\d/.test(s) && !SISTEMA.test(s))[0];
     const nome = gente(nomesMotorista(e)) || gente(pessoas(e, /^(operat|scan|staff|sign|check).*name$/i)) || gente(pessoas(e, /^(creat|user).*name$/i)) || gente(pessoas(e, /^operatorCode$/)) || '';
-    const deles = pessoas(e, /^operatorCode$|driver.*(code|phone|mobile|tel|account|no$|id$)|phone/i), texto = palavras(e.eventContent).join(' ');
-    return { quando: txt(e.eventDate), nome, igual: deles.some((c) => (cods || []).includes(c)) || (nomes || []).some((n) => palavras(n).length > 1 && texto.includes(palavras(n).join(' '))) };
+    const cod = txt(e.operatorCode); return { quando: txt(e.eventDate), nome, app: cod ? cod === '-1' : null };
   }
   const palavras = (s) => txt(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/[^A-Z*]+/).filter((p) => p && !/^(DE|DA|DO|DAS|DOS|E)$/.test(p));
   /** mesmo nome, sem ligar para acento, "de/da" e sobrenome faltando ("João Silva" = "JOAO PEREIRA DA SILVA"). Nome mascarado (JO***) compara o que está à vista */
@@ -86,20 +86,13 @@
     const k = v.chk, r = { quem: 'sem', hora: 'sem', dif: null, apurado: '', fonte: '', feito: !!k };
     if (!k) return Object.assign(r, { anomalia: true });
     const nomes = v.motoristas || [];
-    if (k.igual || (k.nome && nomes.some((n) => mesmoNome(n, k.nome)))) r.quem = 'igual';
+    if (k.nome && nomes.some((n) => mesmoNome(n, k.nome))) r.quem = 'igual';
     else if (nomes.length && palavras(k.nome).length > 1) r.quem = 'outro';   // um nome só ("JOSE") não basta para dizer que é outra pessoa
     const p = x && x.chegada && x.chegada !== x.deslacre && x.chegada !== v.deslacre ? x.chegada : '';
     const jms = v.chegada && !v.chegPlanilha ? v.chegada : '';
     if (p) Object.assign(r, { apurado: p, fonte: 'planilha' }); else if (jms && Math.abs(minutos(jms, k.quando)) > tol) Object.assign(r, { apurado: jms, fonte: 'JMS' });
     if (r.apurado) { r.dif = minutos(r.apurado, k.quando); r.hora = Math.abs(r.dif) <= tol ? 'igual' : 'dif'; }
     return Object.assign(r, { anomalia: r.quem === 'outro' || r.hora === 'dif' });
-  }
-
-  /** como o JMS escreve o check-in e o motorista, sem nenhum dado: letra vira A e número vira 9. Serve para acertar a conferência quando o nome não é achado */
-  function formato(r, det) {
-    const d = det || {}, sd = d.shipmentDetail || {}, forma = (x) => (x == null ? 'vazio' : typeof x === 'object' ? 'lista' : txt(x) === '-1' ? '-1' : txt(x).replace(/\d/g, '9').replace(/\p{L}/gu, 'A').slice(0, 40)), so = (o, c) => Object.entries(o || {}).filter(([k]) => c.test(k)).map(([k, x]) => k + '=' + forma(x)).join('; ');
-    const GENTE = /driver|operat|user|staff|sign|check|creat|phone/i;
-    return ['evento: ' + (so((d.eventList || []).find((e) => e && Number(e.eventType) === CHECKIN && String(e.networkCode) === BASE), /./) || 'não achado'), 'viagem: ' + so(r, GENTE), 'detalhe: ' + so(sd, GENTE), 'parada: ' + so((sd.tmsShipmentStopVOList || []).find((p) => String(p.networkCode) === BASE), /driver|operat|check|sign|arriv/i), 'campos da viagem: ' + Object.keys(r || {}).join(' '), 'campos do detalhe: ' + Object.keys(sd).join(' ')].join('\n');
   }
 
   /** r = linha da lista; det = resposta do traceDetail (eventos e motorista); paradas = tmsShipmentStopVOList. Devolve null se a viagem sai do CGE ou não para nele */
@@ -116,7 +109,7 @@
       fimCarga: txt(o.optLoadEndTime), lacre: txt(o.lockTime), saida: txt(o.actualDepartureTime),
       plano: txt(c.plannedArrivalTime), chegada: txt(c.actualArrivalTime), deslacre: txt(c.unlockTime), fim: txt(c.optUnloadEndTime)
     };
-    const d = det || {}; v.partida = txt(r.plannedDepartureTime); v.motoristas = nomesMotorista(r, d.shipmentDetail); v.chk = checkin(d.eventList, c, v.motoristas, codsMotorista(r, d.shipmentDetail));
+    const d = det || {}; v.partida = txt(r.plannedDepartureTime); v.motoristas = nomesMotorista(r, d.shipmentDetail); v.chk = checkin(d.eventList, c);
     v.dia = (v.chegada || v.deslacre).slice(0, 10); // dia em que chegou ao CGE; sem chegada no JMS, o dia do deslacre
     v.s = saida(v); v.c = chegada(v); v.p = patio(v); v.d = descarga(v);
     return v;
@@ -233,7 +226,7 @@
     return montar(r, (d.shipmentDetail || {}).tmsShipmentStopVOList, d);
   }
 
-  const API = { VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, checkin, formato, mesmoNome, conferir, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, completa, resumo, porDia, listar, ler };
+  const API = { VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, checkin, mesmoNome, conferir, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, completa, resumo, porDia, listar, ler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ANREC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

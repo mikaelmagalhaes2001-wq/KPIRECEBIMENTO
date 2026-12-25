@@ -30,25 +30,23 @@ const patioDiz = (chegada, deslacre = '2026-12-20 19:00:00') => ({ chegada, desl
 
 test('check-in: nome do motorista com acento ou sobrenome a menos é normal; outra pessoa é anomalia', () => {
   const quem = (x) => A.conferir(chegou(evento(x)), patioDiz('2026-12-20 18:03:00'), 10);
-  assert.deepEqual([quem({ operatorName: 'Joao Silva' }).quem, quem({ operatorName: 'Joao Silva' }).anomalia], ['igual', false]);
-  assert.deepEqual([quem({ operatorName: 'Carlos Lima' }).quem, quem({ operatorName: 'Carlos Lima' }).anomalia], ['outro', true]);
+  assert.deepEqual([quem({ createByName: 'Joao Silva' }).quem, quem({ createByName: 'Joao Silva' }).anomalia], ['igual', false]);
+  assert.deepEqual([quem({ createByName: 'Carlos Lima' }).quem, quem({ createByName: 'Carlos Lima' }).anomalia], ['outro', true]);
   assert.ok(A.mesmoNome('JO*** SILVA', 'João Pereira')); assert.ok(!A.mesmoNome('Maria Souza', 'João Souza'));
 });
 test('check-in: ninguém é acusado quando o JMS não diz quem fez', () => {
-  for (const x of [{}, { operatorName: null }, { operatorName: 'SYSTEM' }, { operatorName: 'Carlos' }, { operatorCode: '12345678' }, { createByName: 'APP Motorista' }]) { const r = A.conferir(chegou(evento(x)), patioDiz('2026-12-20 18:03:00'), 10); assert.deepEqual([r.quem, r.anomalia], ['sem', false], JSON.stringify(x)); }
-  assert.equal(A.conferir(chegou(evento({ operatorName: 'Carlos Lima' }), { driverName: null }), null, 10).anomalia, false, 'sem o nome do motorista também não dá para comparar');
+  for (const x of [{}, { createByName: null }, { createByName: 'SYSTEM' }, { createByName: 'Carlos' }, { operatorCode: '12345678' }, { createByName: 'APP Motorista' }]) { const r = A.conferir(chegou(evento(x)), patioDiz('2026-12-20 18:03:00'), 10); assert.deepEqual([r.quem, r.anomalia], ['sem', false], JSON.stringify(x)); }
+  assert.equal(A.conferir(chegou(evento({ createByName: 'Carlos Lima' }), { driverName: null }), null, 10).anomalia, false, 'sem o nome do motorista também não dá para comparar');
 });
-test('check-in: código igual ao do motorista vale, e telefone não fica guardado', () => {
-  const v = chegou(evento({ operatorCode: '31999990000' }), { driverPhone: '31999990000' }); assert.equal(A.conferir(v, null, 10).quem, 'igual'); assert.doesNotMatch(JSON.stringify(v), /31999990000/);
+test('check-in: telefone igual não prova quem fez, e não fica guardado; o código diz se foi pelo app', () => {
+  const v = chegou({ ...evento({ createByName: 'Carlos Lima', operatorCode: '000001', phone: '31999990000' }), shipmentDetail: { driverContact: '31999990000' } }); assert.equal(A.conferir(v, null, 10).quem, 'outro'); assert.doesNotMatch(JSON.stringify(v), /31999990000/);
+  assert.deepEqual([v.chk.app, chegou(evento({})).chk.app, chegou(evento({ operatorCode: null })).chk.app], [false, true, null]);
 });
 test('check-in: hora é comparada com a chegada anotada no pátio, e cópia do deslacre não serve', () => {
-  const v = chegou(evento({ operatorName: 'João Silva' })), c = (h, tol = 10) => A.conferir(v, patioDiz(h), tol);
+  const v = chegou(evento({ createByName: 'João Silva' })), c = (h, tol = 10) => A.conferir(v, patioDiz(h), tol);
   assert.deepEqual([c('2026-12-20 17:20:00').hora, c('2026-12-20 17:20:00').dif, c('2026-12-20 17:20:00').anomalia], ['dif', 40, true]);
   assert.equal(c('2026-12-20 17:20:00', 60).hora, 'igual'); assert.equal(c('2026-12-20 18:10:00').hora, 'igual'); assert.equal(c('2026-12-20 19:00:00').hora, 'sem'); assert.equal(A.conferir(v, null, 10).hora, 'sem');
   assert.deepEqual([A.conferir(chegou({ eventList: [] }), null, 10).feito, A.conferir(chegou({ eventList: [] }), null, 10).anomalia], [false, true]);
-});
-test('formato do check-in sai sem nenhum dado', () => {
-  const t = A.formato({ driverName: 'JOÃO SILVA', driverPhone: '31999990000' }, evento({ operatorName: 'Ana Rocha' })); assert.match(t, /operatorCode=-1/); assert.match(t, /driverName=AAAA AAAAA/); assert.doesNotMatch(t, /JO|Ana|319|2026/);
 });
 test('meses e semanas', () => {
   assert.deepEqual([A.somaMes('2026-01', -1), A.fimMes('2026-02'), A.fimMes('2026-12')], ['2025-12', '2026-02-28', '2026-12-31']);

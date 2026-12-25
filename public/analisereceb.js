@@ -45,7 +45,7 @@
   ];
 
   const S = { de: A.somaDia(hoje(), -6), ate: hoje(), origem: '', busca: '', f: null, ord: 'chegada', desc: true, mostra: PAGINA,
-    vista: 'periodo', viagens: [], viagensFora: [], todas: [], fora: [], cache: new Map(), meses: {}, pedidos: new Set(), naFila: new Set(), mesFech: '', mesCarta: '', ind: 's', fChk: '', tol: 10, resumoChk: '', avisoChk: '', inicio: Date.now(),
+    vista: 'periodo', viagens: [], viagensFora: [], todas: [], fora: [], cache: new Map(), meses: {}, pedidos: new Set(), naFila: new Set(), mesFech: '', mesCarta: '', ind: 's', fChk: '', tol: 10, inicio: Date.now(),
     fs: { mapa: null, em: 0, erro: '', sem: false }, vez: 0, lendo: false, prog: 0, msg: '', erro: '', falhas: 0, lidoEm: 0, acao: '' };
 
   // ---------- JMS (somente consulta) ----------
@@ -125,6 +125,7 @@
   /** viagem que não precisa ser lida de novo: a que já tem tudo e a antiga; lida logo que chegou, é conferida mais uma vez depois de 3 dias */
   function guardada(r, forcar) {
     const v = S.cache.get(r.shipmentNo); if (v === undefined) return false; if (v === null) return true; if (!v.dia) return false;
+    if (v.chk && v.chk.app === undefined && A.conferir(v, null, 0).quem === 'outro') return false;   // guardada antes de se anotar como o check-in foi feito
     const firme = v.em >= S.inicio || A.agoraBR(v.em).slice(0, 10) >= A.somaDia(v.dia, 3); return firme && (A.completa(v) || (!forcar && v.dia < A.somaDia(hoje(), -2)));
   }
   /** lê uma faixa de dias de chegada (o período da tela ou um mês inteiro) */
@@ -217,7 +218,8 @@
   const doFs = (s, col) => `<td title="Não achado no JMS: ${col} da planilha CGE Controle de Pátio">${hora(s)} <span class="fsh">Feishu</span><small>não achado no JMS</small></td>`;
   const quando = (s) => (s ? `<td>${hora(s)}</td>` : '<td class="q">—</td>');
   const etiquetaPlano = (x) => (x.sit === 'sem' ? etiqueta(x) : `<span class="tg ${x.sit}"><span class="ic ${x.sit}">${SIT[x.sit][0]}</span>${difPlano(x.min)}</span>`);
-  const linha = (v) => `<tr><td><b>${esc(v.id)}</b><button type="button" class="tira" data-exp="${esc(v.id)}" title="Desconsiderar esta viagem" aria-label="Desconsiderar a viagem ${esc(v.id)}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M3.800 3.800l8.400 8.400"/></svg><span>Desconsiderar</span></button><small>${esc(v.linha)}</small><small>${esc([v.placa, v.carreta].filter(Boolean).join(' + ') || 'sem placa')}</small></td>
+  const tira = (v) => `<button type="button" class="tira" data-exp="${esc(v.id)}" title="Desconsiderar esta viagem" aria-label="Desconsiderar a viagem ${esc(v.id)}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M3.800 3.800l8.400 8.400"/></svg><span>Desconsiderar</span></button>`;
+  const linha = (v) => `<tr><td><b>${esc(v.id)}</b>${tira(v)}<small>${esc(v.linha)}</small><small>${esc([v.placa, v.carreta].filter(Boolean).join(' + ') || 'sem placa')}</small></td>
     <td title="${esc(v.rota)}">${esc(v.origem)}${v.segue ? `<small>para no CGE, segue p/ ${esc(v.segue)}</small>` : ''}<small>${v.fimCarga ? 'fim da carga ' + hora(v.fimCarga) : 'fim da carga sem registro'}</small></td>
     ${quando(v.lacre)}${quando(v.saida)}<td class="i">${etiquetaDe(v, 's')}</td>${quando(v.plano)}${v.chegPlanilha ? doFs(v.chegada, 'CHECK-IN') : quando(v.chegada)}<td class="i">${etiquetaPlano(v.c)}</td>${v.deslPlanilha ? doFs(v.deslacre, 'DESLACRE') : quando(v.deslacre)}<td class="i">${etiquetaDe(v, 'p')}</td>${v.fimPlanilha ? doFs(v.fim, 'TÉRMINO DESCARGA') : quando(v.fim)}<td class="i">${etiquetaDe(v, 'd')}</td></tr>`;
 
@@ -253,7 +255,7 @@
     const ors = [...new Set((doPeriodo() ? S.viagens : S.todas).map((v) => v.origem).concat(S.origem || []))].sort((a, b) => a.localeCompare(b)), op = '<option value="">Todas as origens</option>' + ors.map((o) => `<option>${esc(o)}</option>`).join('');
     if ($('origem').dataset.h !== op) { $('origem').innerHTML = op; $('origem').dataset.h = op; } $('origem').value = S.origem;
     $('excel').disabled = ocupado();
-    if (!per) { const foco = document.activeElement; if (foco && (foco.id === 'txChk' || (S.lendo && foco.id === 'tol'))) return; const aberto = !!document.querySelector('#visao details[open]'); G.desenhar(); const d = document.querySelector('#visao details'); if (d) d.open = aberto; return; }
+    if (!per) { const foco = document.activeElement; if (S.lendo && foco && foco.id === 'tol') return; const aberto = !!document.querySelector('#visao details[open]'); G.desenhar(); const d = document.querySelector('#visao details'); if (d) d.open = aberto; return; }
     const t = daTabela(l), dias = A.porDia(l, S.de, S.ate);
     $('cards').innerHTML = CAMPOS.map((k) => cartao(k, l, dias)).join('');
     $('cab').innerHTML = COLS.map((c) => `<th data-o="${c.k}"${c.i ? ' class="i"' : ''} aria-sort="${S.ord === c.k ? (S.desc ? 'descending' : 'ascending') : 'none'}">${c.t}${S.ord === c.k ? (S.desc ? ' ↓' : ' ↑') : ''}</th>`).join('');
@@ -299,7 +301,7 @@
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 25 } };
   }
 
-  const G = window.Gestao({ S, A, IND, CAMPOS, esc, nf, hora, ddmm, dur, $, hoje, filtradas, folhaViagens, PAGINA });
+  const G = window.Gestao({ S, A, IND, CAMPOS, esc, nf, hora, ddmm, dur, $, hoje, filtradas, folhaViagens, tira, PAGINA });
 
   // ---------- eventos ----------
   function periodo(de, ate) {
@@ -321,20 +323,8 @@
     if (d.ler) { S.pedidos.add(d.ler); ler(false); } else if (d.fechar) { ver('fechamento', { mesFech: d.fechar }); scrollTo(0, 0); } else if (d.ind) { S.ind = d.ind; desenhar(); }
     else if (d.dia) { ver('periodo'); periodo(d.dia, d.dia); } else if (d.abre) window.Expurgo.abrir(); else if (d.volta) { window.Expurgo.tirar(d.volta); juntar(); desenhar(); }
     else if (d.chk !== undefined) { S.fChk = d.chk; S.mostra = PAGINA; desenhar(); } else if (d.maischk !== undefined) { S.mostra += PAGINA; desenhar(); }
-    else if (d.formato !== undefined) resumirChk(b);
+    else if (d.exp) window.Expurgo.abrir(d.exp);
   });
-  /** números da conferência e como o JMS escreve o check-in, lido na hora em até 4 viagens. Sem nomes nem números de ninguém */
-  async function resumirChk(b) {
-    b.disabled = true; b.textContent = 'Lendo no JMS…'; let t = G.contasChk();
-    try {
-      for (const [caso, v] of G.amostraChk()) {
-        const dia = (v.partida || v.saida || v.lacre || v.chegada || v.deslacre).slice(0, 10), l = await api('tmsShipment/page', { current: 1, size: 1000, searchType: 'manage', pointNetworkCode: A.BASE, startDateTime: dia + ' 00:00:00', endDateTime: dia + ' 23:59:59' });
-        t += `\n\n[${caso}]\n` + A.formato((l.records || []).find((r) => r.shipmentNo === v.id), await api('tmsShipment/traceDetail', { shipmentNo: v.id }));
-      }
-    } catch (e) { t += '\n\nnão deu para ler no JMS: ' + ((e && e.message) || e); }
-    S.resumoChk = t; try { await navigator.clipboard.writeText(t); S.avisoChk = 'Copiado: agora é só colar'; } catch (_) { S.avisoChk = 'O navegador não deixou copiar: selecione o texto abaixo'; }
-    desenhar(); const c = $('txChk'); if (c) { c.focus(); c.select(); }
-  }
   $('visao').addEventListener('change', (e) => { if (e.target.id === 'tol') { S.tol = Number(e.target.value); S.mostra = PAGINA; e.target.blur(); desenhar(); } });
   $('abreExp').addEventListener('click', () => window.Expurgo.abrir()); $('corpo').addEventListener('click', (e) => { const b = e.target.closest('[data-exp]'); if (b) window.Expurgo.abrir(b.dataset.exp); });
   window.Expurgo.aoMudar(() => { juntar(); desenhar(); });

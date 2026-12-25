@@ -17,7 +17,7 @@ Quando o JMS não tem a chegada, o deslacre ou o fim da descarga, valem o CHECK-
 - **Evolução:** os três últimos meses lado a lado, semana a semana, e a tabela mês a mês. Os meses mais antigos só são lidos quando alguém pede.
 - **Carta de controle:** o resultado de cada dia com a média e os limites calculados dos próprios dados. Nos percentuais é uma carta p (média ± 3 desvios, conforme o número de viagens do dia); na espera no pátio, uma carta de valores individuais (média ± 2,66 × amplitude móvel média). Marca o dia fora dos limites e as sequências de 8 dias ou mais do mesmo lado da média. Os limites não são meta.
 - **Fechamento do mês:** o resultado oficial ao lado do que seria sem desconsiderar nada, o mês anterior e a lista das viagens desconsideradas com o motivo. O botão Excel gera o arquivo do fechamento. O mês é o da chegada ao CGE; um mês não muda mais quando é lido depois de 10 dias do fim.
-- **Check-in:** lista só as anomalias. Compara o nome de quem fez o check-in no CGE com o do motorista da viagem, e a hora do check-in com o CHECK-IN anotado na planilha do pátio (tolerância de 10 min, que dá para mudar na tela). Quando o JMS não diz quem fez, a viagem não conta como anomalia de nome.
+- **Check-in:** lista só as anomalias. Compara o nome de quem fez o check-in no CGE com o do motorista da viagem, e a hora do check-in com o CHECK-IN anotado na planilha do pátio (tolerância de 10 min, que dá para mudar na tela). Mostra também se o check-in foi pelo app do motorista ou por um usuário do JMS. Quando falta um dos nomes, a viagem não conta como anomalia de nome.
 
 Cada viagem é lida do JMS uma vez e fica guardada no navegador de quem lê, por até 12 meses. Apagar o token apaga também o que estava guardado.
 
