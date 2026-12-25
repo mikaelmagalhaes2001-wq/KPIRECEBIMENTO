@@ -99,7 +99,7 @@
   function formato(r, det) {
     const d = det || {}, sd = d.shipmentDetail || {}, forma = (x) => (x == null ? 'vazio' : typeof x === 'object' ? 'lista' : txt(x) === '-1' ? '-1' : txt(x).replace(/\d/g, '9').replace(/\p{L}/gu, 'A').slice(0, 40)), so = (o, c) => Object.entries(o || {}).filter(([k]) => c.test(k)).map(([k, x]) => k + '=' + forma(x)).join('; ');
     const GENTE = /driver|operat|user|staff|sign|check|creat|phone/i;
-    return ['evento: ' + (so((d.eventList || []).find((e) => e && Number(e.eventType) === CHECKIN && String(e.networkCode) === BASE), /./) || 'não achado'), 'viagem: ' + so(r, GENTE), 'detalhe: ' + so(sd, GENTE), 'parada: ' + so((sd.tmsShipmentStopVOList || []).find((p) => String(p.networkCode) === BASE), /driver|operat|check|sign|arriv/i)].join('\n');
+    return ['evento: ' + (so((d.eventList || []).find((e) => e && Number(e.eventType) === CHECKIN && String(e.networkCode) === BASE), /./) || 'não achado'), 'viagem: ' + so(r, GENTE), 'detalhe: ' + so(sd, GENTE), 'parada: ' + so((sd.tmsShipmentStopVOList || []).find((p) => String(p.networkCode) === BASE), /driver|operat|check|sign|arriv/i), 'campos da viagem: ' + Object.keys(r || {}).join(' '), 'campos do detalhe: ' + Object.keys(sd).join(' ')].join('\n');
   }
 
   /** r = linha da lista; det = resposta do traceDetail (eventos e motorista); paradas = tmsShipmentStopVOList. Devolve null se a viagem sai do CGE ou não para nele */
@@ -228,9 +228,8 @@
     for (let a = somaDia(de, -ANTES); a <= fim; a = somaDia(a, 10)) { const b = somaDia(a, 9); l.push(...await bloco(api, a, b < fim ? b : fim)); }
     return [...new Map(l.map((x) => [x.shipmentNo, x])).values()].filter((r) => { const st = Number(r.shipmentState); return st >= 1 && st !== CANCELADA && String(r.startCode) !== BASE; });
   }
-  /** ver(d) = quem quiser olhar a resposta inteira do JMS */
-  async function ler(api, r, ver) {
-    const d = await api('tmsShipment/traceDetail', { shipmentNo: r.shipmentNo }); if (ver) ver(d);
+  async function ler(api, r) {
+    const d = await api('tmsShipment/traceDetail', { shipmentNo: r.shipmentNo });
     return montar(r, (d.shipmentDetail || {}).tmsShipmentStopVOList, d);
   }
 

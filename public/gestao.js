@@ -96,6 +96,9 @@ window.Gestao = (K) => {
   const conferidas = () => K.filtradas().map((v) => ({ v, r: A.conferir(v, S.fs.mapa && S.fs.mapa.get(v.id.toUpperCase()), S.tol) }));
   const TIPOS = { quem: ['Outra pessoa fez', (x) => x.r.quem === 'outro'], hora: ['Horário diferente', (x) => x.r.hora === 'dif'], nada: ['Sem check-in', (x) => !x.r.feito] };
   const motivos = (x) => Object.values(TIPOS).filter(([, f]) => f(x)).map(([t], i) => (i ? t.toLowerCase() : t));
+  const contasChk = () => { const l = conferidas(), n = (f) => l.filter(f).length; return `Check-in de ${ddmm(S.de)} a ${ddmm(S.ate)}, tolerância ${S.tol} min: ${l.length} viagens; anomalias ${n((x) => x.r.anomalia)}; ${Object.values(TIPOS).map(([t, f]) => t.toLowerCase() + ' ' + n(f)).join('; ')}; mesmo nome ${n((x) => x.r.quem === 'igual')}; nome não conferido ${n((x) => x.r.feito && x.r.quem === 'sem')} (sem quem fez ${n((x) => x.r.feito && !x.v.chk.nome && !x.v.chk.igual)}, sem motorista ${n((x) => !(x.v.motoristas || []).length)}); hora igual ${n((x) => x.r.hora === 'igual')}; hora não conferida ${n((x) => x.r.feito && x.r.hora === 'sem')}`; };
+  /** uma viagem de cada caso, a mais recente */
+  const amostraChk = () => { const l = conferidas(); return [['nome não conferido', (x) => x.r.feito && x.r.quem === 'sem'], ['outra pessoa', (x) => x.r.quem === 'outro'], ['mesmo nome', (x) => x.r.quem === 'igual'], ['sem check-in', (x) => !x.r.feito]].map(([t, f]) => [t, (l.find(f) || {}).v]).filter(([, v]) => v); };
   const difTxt = (r) => (r.dif == null ? '—' : !r.dif ? 'na mesma hora' : `${dur(Math.abs(r.dif))} ${r.dif > 0 ? 'depois' : 'antes'}`);
   const feitoPor = (v) => (!v.chk ? '—' : esc(v.chk.nome) || 'o JMS não diz');
   function checkin() {
@@ -104,8 +107,9 @@ window.Gestao = (K) => {
     return `<section class="cx"><h2>Check-in do motorista<small>quem fez o check-in no CGE é o motorista da viagem? E a hora bate com a chegada que o pátio anotou?</small></h2>
       <div class="fx"><button type="button" class="fb${f ? '' : ' on'}" data-chk=""><span class="ic fora">!</span><b>${nf(an.length)}</b> anomalias</button>${Object.entries(TIPOS).map(([k, [t, g]]) => `<button type="button" class="fb${S.fChk === k ? ' on' : ''}" data-chk="${k}"><b>${nf(an.filter(g).length)}</b> ${t.toLowerCase()}</button>`).join('')}<span class="fb"><span class="ic ok">✓</span><b>${nf(l.length - an.length - nada)}</b> normais</span>${nada ? `<span class="fb"><span class="ic sem">–</span><b>${nf(nada)}</b> sem como conferir</span>` : ''}
       <label class="tl">Aceitar diferença de <select id="tol">${[5, 10, 15, 30, 60].map((n) => `<option value="${n}"${n === S.tol ? ' selected' : ''}>${n} min</option>`).join('')}</select></label></div>
-      ${nome ? `<p class="nt av">Em <b>${nf(nome)}</b> de ${nf(l.length)} viagens o JMS não disse o nome de quem fez o check-in: nelas só a hora foi conferida, e elas não contam como anomalia por isso.${S.formato ? ' <button type="button" class="mid" data-formato>Copiar o formato do check-in (sem dados)</button>' : ''}</p>` : ''}
-      ${grade(['ID', 'Motorista', 'Check-in feito por', 'Check-in', 'Chegada apurada', 'Diferença', 'Resultado'], lin, S.lendo ? 'lendo o JMS…' : 'Nenhuma anomalia no período.')}${m.length > S.mostra ? `<p><button type="button" class="ghost" data-maischk>Mostrar mais ${nf(Math.min(K.PAGINA, m.length - S.mostra))}</button></p>` : ''}
+      ${nome ? `<p class="nt av">Em <b>${nf(nome)}</b> de ${nf(l.length)} viagens não deu para comparar os nomes: no JMS falta quem fez o check-in ou o motorista, ou o nome veio incompleto. Nelas só a hora foi conferida, e elas não contam como anomalia por isso.</p>` : ''}
+      ${l.length ? `<p class="fmt"><button type="button" class="ghost" data-formato>Copiar o resumo do check-in</button> <span>${S.avisoChk || 'só os números e o formato dos campos, sem nome de ninguém'}</span></p>${S.resumoChk ? `<textarea id="txChk" readonly aria-label="Resumo do check-in">${esc(S.resumoChk)}</textarea>` : ''}` : ''}
+      ${grade(['ID', 'Motorista', 'Check-in feito por', 'Check-in', 'Chegada apurada', 'Diferença', 'Resultado'], lin, S.lendo ? 'lendo o JMS…' : S.erro ? esc(S.erro) : l.length ? 'Nenhuma anomalia no período.' : 'Nenhuma viagem no período.')}${m.length > S.mostra ? `<p><button type="button" class="ghost" data-maischk>Mostrar mais ${nf(Math.min(K.PAGINA, m.length - S.mostra))}</button></p>` : ''}
       <p class="nt">A lista mostra só as anomalias. A chegada apurada é o CHECK-IN da planilha do pátio; quando ele é cópia do deslacre, não vale para conferir. Nome igual aceita acento, “de/da” e sobrenome faltando.</p></section>`;
   }
 
@@ -132,5 +136,5 @@ window.Gestao = (K) => {
   const VISTAS = { evolucao, carta, fechamento, checkin };
   /** meses que a visão aberta precisa, do mais novo para o mais antigo */
   const meses = () => (S.vista === 'evolucao' ? [...ultimos(3), ...S.pedidos] : S.vista === 'carta' ? mesesCarta() : S.vista === 'fechamento' ? [mesFech()] : []);
-  return { desenhar: () => { $('visao').innerHTML = VISTAS[S.vista](); }, meses, nomeMes: Mes, ultimos, mesFech, excel, folhaExp };
+  return { desenhar: () => { $('visao').innerHTML = VISTAS[S.vista](); }, meses, nomeMes: Mes, ultimos, mesFech, excel, folhaExp, contasChk, amostraChk };
 };
