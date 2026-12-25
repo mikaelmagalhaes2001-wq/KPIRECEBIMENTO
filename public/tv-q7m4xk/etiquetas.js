@@ -60,7 +60,7 @@
   function erro(m, falta) { const el = $('erro'); el.hidden = !m; el.textContent = m; if (falta) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Colar o token do JMS'; b.onclick = () => window.Menu.abrirToken(); el.append(' ', b); } }
   async function perguntar() {
     try { est = await C.atualizar('ordem'); ultimo = Date.now(); window.Menu.deixou(true); const f = est.fontes.planilha; erro(f.erro ? `Planilha não lida (${f.erro})${f.em ? `: a fila é das ${R.agoraBR(f.em).slice(11, 16)}` : ''}.` : ''); }
-    catch (e) { if (e.status === 401) { est = null; erro('Cole o token do JMS para ver a fila.', true); $('quadro').replaceChildren(); window.Menu.deixou(false); return; } erro(`${e.message[0].toUpperCase() + e.message.slice(1)}${ultimo ? `: a fila é das ${R.agoraBR(ultimo).slice(11, 16)}` : ''}.`); }
+    catch (e) { if (e.status === 401) { est = null; erro('O sistema está sem token do JMS. Cole um para abrir para todos.', true); $('quadro').replaceChildren(); window.Menu.deixou(false); return; } erro(`${e.message[0].toUpperCase() + e.message.slice(1)}${ultimo ? `: a fila é das ${R.agoraBR(ultimo).slice(11, 16)}` : ''}.`); }
     desenhar();
   }
   let relogio = null;

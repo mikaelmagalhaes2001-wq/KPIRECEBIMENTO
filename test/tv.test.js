@@ -19,17 +19,10 @@ before(async () => { a = await abrir(); assert.equal((await a.tv('token', { toke
 after(() => abertos.forEach((f) => f()));
 const v = (d, n) => R.juntar(d, R.agoraBR()).find((x) => x.id.endsWith(String(n).padStart(3, '0')));
 
-test('TV: o token do JMS é a senha: sem um que valha não sai nada, nem com a chave do servidor', async () => {
-  for (const cab of [{}, { 'x-tv-chave': CHAVE }, { cookie: 'tv=' + CHAVE }, { cookie: 'tv=' + 'a'.repeat(64) }, { cookie: `tv=9999999999.${'a'.repeat(64)}` }]) for (const r of ['estado', 'jms', 'caminho?id=TSTX26000000009', 'rastros', 'mapa/ruas/5/11/17']) assert.equal((await a.tv(r, null, cab)).status, 401, r);
-  assert.equal((await a.tv('entrar', { chave: CHAVE }, {})).status, 405, 'a chave não abre mais'); const ruim = await a.tv('token', { token: 'inventado' }, {}); assert.equal(ruim.status, 401); assert.equal(ruim.h.get('set-cookie'), null, 'token recusado não libera');
-  const l = await a.tv('token', { token: TOKEN }, { 'x-forwarded-proto': 'https' }), ck = l.h.get('set-cookie'); assert.equal(l.status, 200); assert.match(ck, /HttpOnly; SameSite=Strict; Max-Age=2592000; Secure/); assert.ok(!ck.includes(TOKEN) && !ck.includes(CHAVE)); assert.equal((await a.tv('estado', null, { cookie: ck.split(';')[0] })).status, 200);
-  const [ate, sinal] = ck.split(';')[0].slice(3).split('.'); assert.equal((await a.tv('jms', null, { cookie: `tv=${Number(ate) + 1}.${sinal}` })).status, 401, 'não dá para esticar o prazo');
-  const sai = await a.tv('sair', {}, {}); assert.match(sai.h.get('set-cookie'), /^tv=; .*Max-Age=0/); assert.equal((await a.tv('estado', { x: 1 })).status, 405); const s = await abrir({ chaveTv: '' }); assert.equal((await s.tv('estado')).status, 503);
-});
-
-test('TV: a liberação do aparelho vale 30 dias, e só com o servidor tendo um token bom', async () => {
-  let adianta = 0; const s = await abrir({ relogio: () => Date.now() + adianta }); assert.equal((await s.tv('jms')).status, 200); adianta = 31 * 864e5; assert.equal((await s.tv('jms')).status, 401); adianta = 0; assert.equal((await s.tv('jms')).status, 200);
-  const outro = await abrir(null, true); assert.equal((await outro.tv('jms', null, s.eu)).status, 401, 'servidor que reiniciou não tem token: nem aparelho liberado entra'); await outro.tv('token', { token: TOKEN }, {}); assert.equal((await outro.tv('jms', null, s.eu)).status, 200, 'alguém colou: o aparelho liberado volta sozinho');
+test('TV: sem um token do JMS que valha não sai nada, nem com a chave do servidor; com um, abre para qualquer aparelho', async () => {
+  const s = await abrir(null, true); for (const cab of [{}, { 'x-tv-chave': CHAVE }, { cookie: 'tv=' + CHAVE }, { cookie: 'cofre=' + 'a'.repeat(80) }]) for (const r of ['estado', 'caminho?id=TSTX26000000009', 'rastros', 'mapa/ruas/5/11/17']) assert.equal((await s.tv(r, null, cab)).status, 401, r);
+  assert.equal((await s.tv('entrar', { chave: CHAVE }, {})).status, 405, 'a chave não abre'); const ruim = await s.tv('token', { token: 'inventado' }, {}); assert.equal(ruim.status, 401); assert.equal(ruim.h.get('set-cookie'), null); assert.equal((await s.tv('estado', null, {})).status, 401);
+  assert.equal((await s.tv('token', { token: TOKEN }, {})).status, 200); assert.equal((await s.tv('estado', null, {})).status, 200, 'outro aparelho, sem cookie nem token'); assert.equal((await s.tv('estado', { x: 1 })).status, 405); assert.equal((await (await abrir({ chaveTv: '' })).tv('estado')).status, 503);
 });
 
 test('TV: nenhum segredo nem documento de motorista chega à tela, e a chave não está em arquivo nenhum', async () => {

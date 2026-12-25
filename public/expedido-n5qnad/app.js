@@ -30,10 +30,10 @@
         if (corpo) init.body = JSON.stringify(corpo);
         const r = await fetch('/api/jms/' + caminho + (q ? '?' + new URLSearchParams(q) : ''), init);
         const j = await r.json();
-        if (r.status === 401 || r.status === 403 || j.code === 401 || (j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) { if (!teste) TokenJms.recusado(tk); throw new SemSessao('o JMS recusou o token: está vencido ou foi copiado incompleto'); }
+        if (r.status === 401 || r.status === 403 || j.code === 401 || (j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) { if (!teste) TokenJms.recusado(); throw new SemSessao('o JMS recusou o token: está vencido ou foi copiado incompleto'); }
         if (j.erro) { ultimo = j.erro; continue; }
         if (j.code !== 1) { ultimo = 'o JMS respondeu: ' + String(j.msg || '').slice(0, 120) + ' (código ' + j.code + ')'; continue; }
-        if (!teste) TokenJms.valeu(tk); return j.data || {};
+        if (!teste) TokenJms.valeu(); return j.data || {};
       } catch (e) {
         if (e instanceof SemSessao) throw e;
         ultimo = /failed to fetch|JSON/i.test(String(e)) ? 'o servidor da página não respondeu: confira a internet' : String((e && e.message) || e);
@@ -80,6 +80,7 @@
     desenhar();
   }
   async function ler(tudo) {
+    if (TokenJms.estado() === 'lendo') await TokenJms.conferir();   // primeira vez neste aparelho: o servidor diz se o sistema já tem token
     if (S.lendo && !tudo) return;
     diaAtual();
     const vez = ++S.vez, vale = () => vez === S.vez;
@@ -506,7 +507,7 @@
   // ---------- eventos ----------
   $('token').onclick = () => window.Menu.abrirToken();   // a janela de colar é a do menu, a mesma em todas as páginas
   $('voz').onclick = () => { S.voz = !S.voz; Guarda.gravar({ voz: S.voz }); botaoVoz(); };
-  TokenJms.aoMudar(() => { $('token').classList.toggle('falta', !TokenJms.ler()); botaoToken(); S.vez++; S.lendo = false; ler(); });   // colado, trocado ou apagado pelo menu ou em outra aba
+  TokenJms.aoMudar(() => { $('token').classList.toggle('falta', !TokenJms.ler()); botaoToken(); S.vez++; S.lendo = false; ler(); });   // alguém colou um token, aqui ou em outro aparelho
   $('abas').onclick = (e) => { const b = e.target.closest('[data-a]'); if (!b) return; if (comSom() && b.dataset.a !== 'tv') Voz.parar(); S.aba = b.dataset.a; if (S.aba === 'tv') { audio = audio || new AudioContext(); audio.resume(); } /* este clique libera o som no Chrome */ document.querySelectorAll('#abas button').forEach((x) => x.classList.toggle('on', x === b)); desenhar(); };
   $('cards').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { $('fsit').value = $('fsit').value === b.dataset.f ? '' : b.dataset.f; lista(); } };
   $('tabV').onclick = $('secPainel').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if ('mais' in b.dataset) { S.mostra += 30; lista(); } else if (b.dataset.enc) marcarEnc(b.dataset.enc); else if (b.dataset.ver) ver(b.dataset.ver); else if (b.dataset.xl) excelUm(b.dataset.xl).catch((x) => alert('Não exportou: ' + x.message)); };

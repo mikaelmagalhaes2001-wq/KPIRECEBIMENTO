@@ -1,5 +1,5 @@
 'use strict';
-/* TV de Recebimento: conversa com o servidor e formatação, comum à tela e às etiquetas. Quem libera o aparelho é o token do JMS, o mesmo das outras páginas. */
+/* TV de Recebimento: conversa com o servidor e formatação, comum à tela e às etiquetas. O servidor lê o JMS com o token do sistema, colado por qualquer pessoa em qualquer página. */
 (function (root) {
   const R = root.TV, $ = (i) => document.getElementById(i), API = '../api/tv/';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,17 +15,12 @@
     if (!r.ok || !j) throw Object.assign(new Error((j && j.erro) || 'o servidor da página respondeu ' + r.status), { status: r.status });
     return j;
   }
-  /** aparelho ainda não liberado: manda o token do JMS guardado aqui; aceito, o servidor libera. true = pode perguntar de novo */
-  async function liberar() {
-    const T = root.TokenJms, t = T.ler(); if (!t || T.estado() !== 'ok') return false;
-    try { await pedir('token', { token: t.valor }); return true; } catch (e) { if (e.status !== 401) throw e; T.recusado(t.valor); return false; }
-  }
   let versao = '', dados = null, delta = 0, ordem = null, versaoOrdem = '';
   /** hora de Brasília pelo relógio do servidor: relógio errado no computador da TV não muda conta nenhuma */
   const agora = () => R.agoraBR(Date.now() + delta);
   /** pergunta ao servidor; dados só vêm quando mudaram. rota 'ordem' traz também o que a Ordem de descarga usa */
   async function atualizar(rota = 'estado') {
-    const onde = () => `${rota}?v=${versao}` + (rota === 'ordem' ? '&o=' + versaoOrdem : ''); let t0 = Date.now(), r; try { r = await pedir(onde()); } catch (e) { if (e.status !== 401 || !(await liberar())) throw e; t0 = Date.now(); r = await pedir(onde()); } delta = r.agora - (t0 + Date.now()) / 2;
+    const onde = () => `${rota}?v=${versao}` + (rota === 'ordem' ? '&o=' + versaoOrdem : ''); const t0 = Date.now(), r = await pedir(onde()); delta = r.agora - (t0 + Date.now()) / 2;
     acertarPrior(r.prior);
     if (r.dados) { dados = r.dados; versao = r.versao; primeiraVez(dados.techis); }
     if (r.ordem) { ordem = r.ordem; versaoOrdem = r.versaoOrdem; }

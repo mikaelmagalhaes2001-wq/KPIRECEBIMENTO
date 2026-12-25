@@ -6,7 +6,8 @@ Páginas web do recebimento do MG CGE. Eram extensões do Chrome; agora abrem em
 
 O endereço do site abre a página principal: um quadro por módulo com os números do momento e a lista do que precisa de atenção. O mesmo menu lateral aparece em todos os módulos (no celular, pelo botão ☰): KPI Recebimento (`/kpi/`), Expedido e Não Chegou, TV de Recebimento, Mapa de veículos, Fila do pátio e Ordem de descarga (`/ordem-descarga/`). Na TV em tela cheia e no Painel de TV do Expedido o menu some. O tamanho de tudo se ajusta em um lugar só, `--escala` em `public/menu.css`; os ícones são um conjunto próprio, em `public/icones.js`.
 
-- **Token do JMS:** é a primeira coisa que a página pede quando o navegador não tem um, ou quando o guardado venceu; quem já tem passa direto. **Ele é a senha: sem um token aceito pelo JMS nenhuma página abre.** Quando vence, tudo volta a pedir. Colado uma vez, em qualquer página ou no menu, vale para todas; as abas já abertas recebem na hora. O menu mostra se ele está ativo, faltando ou vencido. O token vai também para a memória do servidor, que lê o JMS para a TV, o mapa e a fila, e libera o aparelho neles.
+- **Token do JMS:** um só para o sistema inteiro. Uma pessoa cola, em qualquer página ou no menu, e **todos passam a ver tudo, em qualquer aparelho, sem colar nada**. O servidor guarda os três mais recentes, usa o mais novo que o JMS aceita e, quando ele vence, passa para o seguinte. Só quando não sobra nenhum as páginas pedem outro; assim que alguém cola, as telas abertas voltam sozinhas. Por isso quem tem o endereço vê as informações, inclusive nome e telefone dos motoristas: não divulgue o link.
+- **Reinício do servidor:** ele perde a memória quando reinicia ou dorme (plano grátis do Render). Cada aparelho leva uma cópia do token num cookie cifrado, que nenhum script lê e que só o servidor abre com a `TV_CHAVE`: o primeiro que voltar devolve o token para todos.
 - **Mesmos números:** a página principal usa os mesmos arquivos de regra e as mesmas leituras guardadas de cada módulo. O que uma aba lê do JMS as outras aproveitam, e a principal só lê quando nenhuma leu há pouco. Desconsiderados, ENC lançado e prioridades da fila também valem em todas.
 - **Dias diferentes:** cada módulo conta o dia do seu jeito, e o quadro diz qual: KPI pelo dia da chegada, Expedido das 06h às 06h e TV das 22h às 22h. Por isso o recebido de um não é igual ao do outro.
 
@@ -31,7 +32,7 @@ Quando o JMS não tem a chegada, o deslacre ou o fim da descarga, valem o CHECK-
 - **Fechamento do mês:** o resultado oficial ao lado do que seria sem desconsiderar nada, o mês anterior e a lista das viagens desconsideradas com o motivo. O botão Excel gera o arquivo do fechamento. O mês é o da chegada ao CGE; um mês não muda mais quando é lido depois de 10 dias do fim.
 - **Check-in:** abre com as anomalias; as viagens normais ficam a um clique. Compara o nome de quem fez o check-in no CGE com o do motorista da viagem, e a hora do check-in com a **chegada apurada** (tolerância de 10 min, que dá para mudar na tela). A chegada apurada é a do rastreamento da Techis; quando ela não tem hora, ou a hora é impossível (depois do deslacre ou antes da saída da origem), vale o CHECK-IN da planilha do pátio. A fonte aparece ao lado de cada hora. Mostra também se o check-in foi pelo app do motorista ou por um usuário do JMS. Quando falta um dos nomes, a viagem não conta como anomalia de nome.
 
-Cada viagem é lida do JMS uma vez e fica guardada no navegador de quem lê, por até 12 meses. Apagar o token apaga também o que estava guardado.
+Cada viagem é lida do JMS uma vez e fica guardada no navegador de quem lê, por até 12 meses.
 
 ## Desconsiderar viagens e pacotes
 
@@ -46,8 +47,8 @@ A viagem sai dos indicadores daqui e da página Expedido e Não Chegou. O pacote
 
 O JMS só aceita pedidos vindos do site dele, e o App Secret do Feishu não pode ficar numa página que qualquer um abre. Por isso o GitHub Pages não serve: a página precisa do `server.js` rodando.
 
-- Cada pessoa cola o próprio token do JMS. Ele fica no navegador dela e na memória do servidor, que lê o JMS com ele para a TV, o mapa e a fila; nunca é gravado em arquivo nem devolvido.
-- O App Secret fica só no servidor. A planilha só é entregue a quem tem um token que o JMS aceita, e só com o ID da viagem, os três horários e a lista de desconsiderados.
+- O token do JMS é colado à mão por alguém e fica no servidor (`servidor/cofre.js`), que lê o JMS com ele para todos. As páginas nunca recebem o valor: mandam só a palavra `sistema`. Ele não vai para arquivo nem para o log.
+- O App Secret fica só no servidor. A planilha só é entregue enquanto o sistema tem um token que o JMS aceita, e só com o ID da viagem, os três horários e a lista de desconsiderados.
 - O servidor só faz consultas. Não grava nada no JMS nem na planilha.
 
 ## Página Produtividade
@@ -70,7 +71,7 @@ Mostra, por veículo, o que foi carregado e não foi descarregado, chegando no C
 
 ## TV de Recebimento
 
-Tela para a TV da operação, que também funciona no celular. Ela mostra motorista, placa, telefone e a posição dos caminhões, por isso o servidor só entrega os dados ao aparelho em que alguém já colou um **token do JMS** aceito pelo JMS. O aparelho fica liberado por um cookie de 30 dias, que também serve para o mapa e a fila, mas só abre enquanto o servidor tiver um token que vale: quando ele vence, a TV pede outro, que pode ser colado nela ou em qualquer aparelho.
+Tela para a TV da operação, que também funciona no celular. Ela mostra motorista, placa, telefone e a posição dos caminhões. Abre em qualquer aparelho enquanto o sistema tiver um **token do JMS** que vale; quando ele vence, pode ser colado nela ou em qualquer outro aparelho.
 
 - **Recebido:** cada pacote conta uma vez, na hora do primeiro bipe de descarga da viagem no JMS ("Monitoramento de descarga do veículo"). Não contam a etiqueta de saca nem o bipe da balança. O total de bipes de quem está na doca é conferido a cada 30 s. Sem o JMS vale a QTD RECEBIDA da planilha, na hora do término. A QTD PREVISTA nunca passa por recebido. A tela diz de onde veio a conta e avisa quando o JMS e a planilha não batem (mais de 50 pacotes e 2%).
 - **Previsto, pátio e fila:** planilha CGE Controle de Pátio. Previsto = recebido + pendente + o que não veio nas viagens já descarregadas. O dia vai das 22:00 da véspera às 22:00 (T3 22h às 06h, T1 06h às 14h, T2 14h às 22h).
@@ -78,7 +79,7 @@ Tela para a TV da operação, que também funciona no celular. Ela mostra motori
 - **Mapa de veículos:** lista do mais perto ao mais longe com rota, ID, placas, motorista e o botão que abre o WhatsApp dele (o telefone é o do JMS). O mapa tem ruas, trânsito, satélite e escuro, anéis de 100, 250 e 500 km e rastros; tocando num caminhão aparecem o caminho que falta pela estrada, as paradas e a cidade onde ele está. `?mapa` no endereço abre direto nele.
 - **Fila do pátio:** prioridade (vale em todas as telas) e etiquetas A4 com QR da viagem e do WhatsApp do motorista. Embaixo de cada caminhão, o cruzamento das fontes.
 - **Cruzamento das fontes:** cada caminhão é casado pelo ID entre planilha, JMS e Techis. Chegada, check-in, deslacre, término, quantidade, placa, previsão e situação que não batem aparecem com os valores de cada fonte, qual vale, a causa provável e o que corrigir (`cruzar`, em `regras.js`). A mesma conta serve a Fila, a Conferência da Ordem de descarga, a TV e a página principal. Fonte que ainda não foi lida não acusa nada.
-- **Token do JMS:** ele vence, então não é um acesso fixo. Só entra colado à mão, em ⚙ ou no botão que aparece no aviso; quando vence, a tela pede o novo. Diferente das outras páginas, o da TV fica na memória do servidor enquanto ele está ligado, para todas as telas; não é gravado nem devolvido.
+- **Token do JMS:** é o do sistema. Dá para trocar em ⚙ ou no botão que aparece no aviso.
 - **Fonte parada:** a tela mostra a hora da última leitura e o motivo, e não passa número velho por atual.
 
 ## Ordem de descarga
@@ -126,7 +127,7 @@ Para ver a tela com viagens inventadas, sem JMS nem Feishu: `npm run simulado` (
 2. **New > Blueprint** e escolha este repositório. O `render.yaml` já traz a configuração.
 3. Preencha as variáveis do Feishu e da Techis quando ele pedir e confirme.
 
-Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS viaja em cada consulta.
+Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS viaja quando alguém cola, e a cópia cifrada vai no cookie.
 
 ## Estrutura
 

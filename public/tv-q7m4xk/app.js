@@ -23,7 +23,7 @@
     if (!f.em) return f.erro ? 'não lida' : 'lendo…';
     return idade > LIMITE[k] ? 'parada desde ' + horaMs(f.em) : idade < 90e3 ? 'agora' : 'há ' + span(idade / 6e4);
   }
-  /** o token do JMS só entra colado à mão: sem ele, ou vencido, os avisos trazem o botão que abre a janela */
+  /** o token do JMS só entra colado à mão, por qualquer pessoa: sem nenhum que valha, os avisos trazem o botão que abre a janela */
   const lendoTechis = () => !!est && !est.fontes.techis.em && !est.fontes.techis.erro;   // primeira leitura depois de o servidor subir
   function fontes() {
     if (!est) return;
@@ -224,7 +224,7 @@
     } finally { rodando = false; }
   }
   const mostrar = (tela) => { if ($('palco').hidden !== tela) return; $('palco').hidden = !tela; $('entrar').hidden = tela; if (tela) { encaixar(); abrirMapa(); } };
-  function pedirAcesso(msg, espera) { est = null; mostrar(false); $('entrar').hidden = false; $('entrarMsg').className = msg ? 'erro' : ''; $('entrarMsg').textContent = msg ? msg[0].toUpperCase() + msg.slice(1) + (espera ? '. Tentando de novo…' : '.') : 'Cole o token do JMS para abrir a TV. Este aparelho fica liberado depois disso.'; }
+  function pedirAcesso(msg, espera) { est = null; mostrar(false); $('entrar').hidden = false; $('entrarMsg').className = msg ? 'erro' : ''; $('entrarMsg').textContent = msg ? msg[0].toUpperCase() + msg.slice(1) + (espera ? '. Tentando de novo…' : '.') : window.TokenJms.estado() === 'lendo' ? 'Abrindo…' : 'O sistema está sem token do JMS. Quando alguém colar um, em qualquer aparelho, a TV abre sozinha.'; }
 
   $('entrar').querySelector('button').onclick = () => window.Menu.abrirToken();
   const mudarDia = (n) => { dia = R.somaDia(dia, n); diaEm = Date.now(); desenhar(); }; $('dPrev').onclick = () => mudarDia(-1); $('dNext').onclick = () => mudarDia(1);

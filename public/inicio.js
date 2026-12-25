@@ -1,6 +1,6 @@
 'use strict';
 /* PÁGINA PRINCIPAL. Um quadro por módulo, com as mesmas contas de cada um (os mesmos arquivos de regra), então o número daqui é o número de lá:
-     TV, mapa, fila e ordem de descarga: servidor (/api/tv/ordem), só para o aparelho liberado pelo token do JMS
+     TV, mapa, fila e ordem de descarga: servidor (/api/tv/ordem), com o token do JMS que o sistema guarda
      KPI: viagens que chegaram hoje, guardadas em memoria.js junto com a página KPI
      Expedido e Não Chegou: veículos deslacrados no dia operacional, guardados em navegador.js junto com a página dele
    O que uma página lê do JMS a outra aproveita. Esta só lê quando nenhuma leu há pouco, e uma aba por vez. Somente leitura. */
@@ -20,7 +20,7 @@
     for (let t = 0; t < 3; t++) {
       if (t) await new Promise((ok) => setTimeout(ok, 2000 * t)); let r, j;
       try { r = await fetch(url, { method: corpo ? 'POST' : 'GET', body: corpo ? JSON.stringify(corpo) : undefined, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(120e3), headers: { authToken: tk, 'Content-Type': 'application/json' } }); j = (await r.json()) || {}; } catch (_) { ultimo = 'o servidor da página não respondeu'; continue; }
-      if (r.status === 401 || r.status === 403 || j.code === 401 || (j.code !== undefined && j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) { T.recusado(tk); throw new SemSessao('o token do JMS venceu'); }
+      if (r.status === 401 || r.status === 403 || j.code === 401 || (j.code !== undefined && j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) { T.recusado(); throw new SemSessao('o token do JMS venceu'); }
       if (j.erro) { ultimo = j.erro; continue; } T.valeu(tk); return j;
     }
     throw new Error(ultimo);
@@ -91,7 +91,7 @@
   // ---------- desenho ----------
   const num = (v, t, mais, c) => `<div class="${c || ''}"><b>${v}</b><span>${t}</span>${mais ? `<small>${mais}</small>` : ''}</div>`, nada = (t) => `<p class="nada">${t}</p>`, corpo = (m) => document.querySelector(`[data-m=${m}] .c`);
   const pe = (o, dia) => `<p class="pe">${dia}${o.lendo ? ' · ' + o.lendo : o.em > 1 ? ` · lido às <b>${hm(o.em)}</b>` : ''}${o.erro ? ` · <span class="ruim">${esc(o.erro)}</span>` : ''}</p>`;
-  const semToken = () => nada(T.estado() === 'vencido' ? 'O token do JMS venceu. Cole o novo para ver os números.' : 'Cole o token do JMS para ver os números.') + '<button type="button" class="bt" data-tk>Colar o token do JMS</button>';
+  const semToken = () => (T.estado() === 'lendo' ? nada('lendo…') : nada(T.estado() === 'vencido' ? 'O token do JMS venceu. Quando alguém colar o novo, os números voltam.' : 'O sistema está sem token do JMS.') + '<button type="button" class="bt" data-tk>Colar o token do JMS</button>');
   function quadroKpi() {
     const el = corpo('kpi'), K = S.kpi; if (!temToken()) return por(el, semToken()); if (!K.em && !resumoKpi().n) return por(el, nada(K.lendo || (K.erro ? 'Não leu: ' + esc(K.erro) : 'lendo…')));
     const r = resumoKpi(), p = (x, t) => num(pc(x.pct), t, x.base ? `${fmtN(x.ok)} de ${fmtN(x.base)}` : 'sem medida');
@@ -104,7 +104,7 @@
   function quadrosTv(l, agora, hoje) {
     const V = S.tv, tv = corpo('tv'), mapa = corpo('mapa'), fila = corpo('fila'), ordem = corpo('ordem');
     if (!l) {
-      const falta = V.status === 401 && !temToken(), diz = V.erro ? esc(V.erro[0].toUpperCase() + V.erro.slice(1)) + '.' : 'lendo…'; for (const x of [mapa, fila, ordem]) por(x, nada(falta ? 'Aparece depois do token do JMS.' : diz));
+      const falta = V.status === 401 && !temToken(), diz = V.erro ? esc(V.erro[0].toUpperCase() + V.erro.slice(1)) + '.' : 'lendo…'; for (const x of [mapa, fila, ordem]) por(x, nada(falta && T.estado() !== 'lendo' ? 'Aparece depois do token do JMS.' : falta ? 'lendo…' : diz));
       return por(tv, falta ? semToken() : nada(diz));
     }
     const F = V.est.fontes, espT = !F.techis.em && !F.techis.erro, lida = F.planilha.em > 0, n = (x) => (lida ? fmtN(x) : '—'), c = R.cartoes(l, hoje, 'DIA', hoje), vem = R.aCaminho(l, hoje, 'DIA', hoje), px = vem.find((v) => v.eta.h && !v.eta.vencida), f = R.fila(l, C.prioridades()), doca = l.filter((v) => v.sit === 'descg'), antigo = f.map((v) => v.chegou).filter(Boolean).sort()[0];
@@ -128,9 +128,9 @@
     const V = S.tv, agora = C.agora(), hoje = R.diaOp(agora), l = V.est && C.dados() ? R.juntar(C.dados(), agora) : null, r = temToken() && S.exp.v.size ? resumoExp() : null, F = V.est && V.est.fontes;
     quadrosTv(l, agora, hoje); quadroKpi(); quadroExp(r); quadroAtencao(l, agora, hoje, r); const e = T.estado(), li = (n, t, c) => `<li class="${c || ''}"><span><b>${n}</b> ${t}</span></li>`;
     const pl = F ? F.planilha : { em: S.plan.em > 1 ? S.plan.em : 0, erro: S.plan.erro }, fonte = (n, f, max) => (f.em && Date.now() - f.em < max ? li(n, hm(f.em)) : f.erro ? li(n, f.em ? 'parada desde ' + hm(f.em) : 'não lida', 'ruim') : f.em ? li(n, 'parada desde ' + hm(f.em), 'ruim') : li(n, e !== 'ok' && !F ? 'espera o token' : 'lendo…', 'ler'));
-    const lidoJms = Math.max(S.kpi.em, S.exp.em, F ? F.jms.em : 0); por($('fontes'), (e === 'ok' ? li('JMS', lidoJms ? hm(lidoJms) : 'lendo…', lidoJms ? '' : 'ler') : li('JMS', e === 'falta' ? 'sem token' : 'token venceu', 'ruim')) + (S.plan.sem && !F ? li('Planilha', 'desligada', 'ruim') : fonte('Planilha', pl, 5 * MIN)) + (F ? fonte('Techis', F.techis, 5 * MIN) : ''));
+    const lidoJms = Math.max(S.kpi.em, S.exp.em, F ? F.jms.em : 0); por($('fontes'), (e === 'ok' ? li('JMS', lidoJms ? hm(lidoJms) : 'lendo…', lidoJms ? '' : 'ler') : e === 'lendo' ? li('JMS', 'lendo…', 'ler') : li('JMS', e === 'falta' ? 'sem token' : 'token venceu', 'ruim')) + (S.plan.sem && !F ? li('Planilha', 'desligada', 'ruim') : fonte('Planilha', pl, 5 * MIN)) + (F ? fonte('Techis', F.techis, 5 * MIN) : ''));
     $('quando').textContent = new Date(Date.now() - 3 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) + ', ' + agora.slice(11, 16);
-    const av = $('aviso'); av.hidden = e === 'ok'; if (e !== 'ok') por(av, `<span>${e === 'falta' ? 'Cole o token do JMS uma vez: ele vale para todos os módulos.' : 'O token do JMS venceu. Cole o novo: ele vale para todos os módulos.'}</span><button type="button" class="bt" data-tk>Colar o token do JMS</button>`);
+    const av = $('aviso'); av.hidden = e === 'ok' || e === 'lendo'; if (!av.hidden) por(av, `<span>${e === 'falta' ? 'O sistema está sem token do JMS. Basta uma pessoa colar: ele abre tudo para todos.' : 'O token do JMS venceu. Basta uma pessoa colar o novo: ele abre tudo para todos.'}</span><button type="button" class="bt" data-tk>Colar o token do JMS</button>`);
   }
 
   // ---------- ciclo ----------

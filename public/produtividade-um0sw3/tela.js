@@ -323,7 +323,7 @@ const token = () => (TokenJms.ler() || {}).valor || '';
 function botoesTk() { const tem = !!token(); $('#tkAbrir').hidden = tem && !recusado; $('#tkTrocar').hidden = !tem; status(); }
 const info = (id, t, ruim) => { $(id).textContent = t; $(id).className = ruim ? 'ruim' : ''; };
 function abrirTk() {
-  const t = TokenJms.ler(); $('#tkValor').value = ''; $('#tkApagar').hidden = !t;
+  const t = TokenJms.ler(); $('#tkValor').value = '';
   info('#tkInfo', recusado ? 'O JMS recusou o token salvo: está vencido ou foi copiado incompleto. Cole um novo.' : t ? 'Token colado em ' + new Date(t.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '. Cole outro para trocar.' : '', recusado);
   if (!$('#dlgTk').open) $('#dlgTk').showModal(); $('#tkValor').focus();
 }
@@ -334,13 +334,12 @@ $('#tkForm').onsubmit = async (e) => {                      // só guarda o toke
   try {
     const quando = (ms) => loc(ms).replace('T', ' ') + ':00', agora = Date.now();
     await Jms.pagina(valor, Jms.corpo('卸车扫描', quando(agora - 600000), quando(agora), { size: 1 }), { vezes: 1 });
-    TokenJms.guardar(valor); $('#tkValor').value = ''; $('#dlgTk').close(); usarToken();
+    await TokenJms.guardar(valor); $('#tkValor').value = ''; $('#dlgTk').close(); usarToken();
   } catch (x) { info('#tkInfo', 'Não salvou: ' + x.message + '.', true); } finally { $('#tkOk').disabled = false; }
 };
 $('#tkAbrir').onclick = $('#tkTrocar').onclick = abrirTk;
 $('#tkFechar').onclick = () => $('#dlgTk').close();
-$('#tkApagar').onclick = () => { TokenJms.apagar(); $('#dlgTk').close(); usarToken(); };
-window.addEventListener('storage', (e) => { if (!e.key || e.key === TokenJms.CHAVE) usarToken(); });   // colado ou apagado em outra aba
+TokenJms.aoMudar(usarToken);   // alguém colou um token, aqui ou em outro aparelho
 
 // ---------- planilha do sorter (ele só responde na rede da empresa) ----------
 function abrirSor() {

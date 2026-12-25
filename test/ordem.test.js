@@ -63,8 +63,8 @@ let cheio; before(async () => {
 });
 after(() => { falso.fechar(); srv.closeAllConnections(); srv.close(); });
 
-test('servidor: só abre com o token e nenhum número de pacote, motorista ou documento sai na ordem', async () => {
-  assert.equal((await fetch(base + '/api/tv/ordem')).status, 401); const t = JSON.stringify(cheio.ordem); assert.doesNotMatch(t, /8880\d{6}|billCode|waybill|INVENTADO|000\.111/i); for (const c of ['tmsBranchLine/page', 'tmsVehicleLine/page']) assert.equal((await fetch(base + '/api/jms/' + c, { headers: { authToken: TOKEN } })).status, 404, 'o cadastro não sai pela consulta aberta');
+test('servidor: só abre com o sistema tendo token, e nenhum número de pacote, motorista ou documento sai na ordem', async () => {
+  assert.equal((await fetch(base + '/api/tv/ordem')).status, 200, 'quem não colou nada também vê'); const t = JSON.stringify(cheio.ordem); assert.doesNotMatch(t, /8880\d{6}|billCode|waybill|INVENTADO|000\.111/i); for (const c of ['tmsBranchLine/page', 'tmsVehicleLine/page']) assert.equal((await fetch(base + '/api/jms/' + c, { headers: { authToken: TOKEN } })).status, 404, 'o cadastro não sai pela consulta aberta');
   const r = await pedir(`?v=${cheio.versao}&o=${cheio.versaoOrdem}`); assert.equal(r.ordem, undefined, 'sem mudança não manda de novo'); assert.ok(falso.pedidos.filter((p) => p.caminho.startsWith('/transportation/')).every((p) => /\/(page|list|traceDetail)$/.test(p.caminho)), 'só leitura');
 });
 test('servidor: linhas do cadastro inteiro, sem as desligadas, e as que passam pelo CGE', () => {

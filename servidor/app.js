@@ -1,14 +1,14 @@
 'use strict';
 /* Servidor da página KPI Recebimento. Faz cinco coisas:
    1) entrega os arquivos de public/
-   2) /api/jms/...    repassa ao JMS só as consultas das telas (somente leitura), com o token de quem está usando
-   3) /api/planilha   lê a planilha do Feishu com o App Secret guardado no servidor, só para quem tem um token do JMS válido
-   4) /api/techis     lê a chegada no CGE pelo rastreamento da Techis, com o usuário guardado no servidor, também só para quem tem token válido
-   5) /api/tv/...     junta planilha, Techis e JMS para a TV de Recebimento e a Ordem de descarga, só para o aparelho liberado por um token do JMS (servidor/tv.js)
-   O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página.
-   O token do JMS passa por aqui a cada consulta e não é gravado nem registrado em log; só o da TV, dado na própria TV, fica na memória enquanto o servidor está ligado. */
+   2) /api/token      diz se o sistema tem um token do JMS que vale e recebe o que alguém colar: ele serve a todos (servidor/cofre.js)
+   3) /api/jms/...    repassa ao JMS só as consultas das telas (somente leitura)
+   4) /api/planilha   lê a planilha do Feishu com o App Secret guardado no servidor, e /api/techis a chegada no CGE pelo rastreamento da Techis
+   5) /api/tv/...     junta planilha, Techis e JMS para a TV de Recebimento e a Ordem de descarga (servidor/tv.js)
+   Tudo isso só anda enquanto o sistema tiver um token do JMS que vale. As telas mandam authToken: sistema e o servidor põe o verdadeiro, que nunca vai para a página.
+   O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');
-const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { criarDocas } = require('./docas.js');
+const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { criarDocas } = require('./docas.js'), { criarCofre, SISTEMA } = require('./cofre.js');
 const { BASE, agoraBR } = require('../public/analiserecebcore.js');
 
 const PUBLICO = path.join(__dirname, '..', 'public');
@@ -32,7 +32,7 @@ const CONSULTAS = new Map(Object.entries({
   'tmsBranchTrackingDetail/loading/scan/list': { url: '/transportation/tmsBranchTrackingDetail/loading/scan/list', rota: 'monitoringSearchView' },
   'tmsBranchTrackingDetail/loading/scan/page': { url: '/transportation/tmsBranchTrackingDetail/loading/scan/page', rota: 'brancTaskTrackSearchLoading', prazo: 90, campos: REMESSAS }
 }));
-// bipes de descarga de uma viagem e cadastro de linhas: só o servidor usa, para a TV e a Ordem de descarga; não saem em /api/jms/
+// bipes de descarga de uma viagem, cadastro de linhas: só o servidor usa, para a TV e a Ordem de descarga; não saem em /api/jms/
 const SO_TV = new Map(Object.entries({
   [LINHAS_SEC]: { url: '/transportation/' + LINHAS_SEC, rota: 'lineBranchNew', prazo: 60 }, [LINHAS_PRI]: { url: '/transportation/' + LINHAS_PRI, rota: 'lineMainNew', prazo: 90 },
   [PRIMARIA]: { url: '/transportation/' + PRIMARIA, rota: 'monitoringSearchUnLoading', prazo: 90 }, [SECUNDARIA]: { url: '/transportation/' + SECUNDARIA, rota: 'brancTaskTrackSearchView', prazo: 90 }
@@ -73,11 +73,12 @@ function criarServidor(op = {}) {
   const lerREC = appId && secret && link ? criarLeitor({ appId, secret, planilha: link, base: op.feishu }) : null;
   const [usuario, senha] = [op.usuarioTechis, op.senhaTechis].map(limpaValor), lerTechis = usuario && senha ? criarTechis({ usuario, senha, base: op.techis }) : null;
   const lerTV = lerREC ? criarLeitor({ appId, secret, planilha: link, base: op.feishu, colunas: COLUNAS_TV, obriga: OBRIGA_TV }) : null;
-  const tv = criarTv({ chave: limpaValor(op.chaveTv), mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => /^\/(tv-|menu|tokenjms|ordem)/.test(c)).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
-    lerPlanilha: lerTV && (async () => (await lerTV()).linhas), lerDocas: appId && secret ? criarDocas({ appId, secret, planilha: limpaValor(op.docas), base: op.feishu }) : null, conferirToken: (t) => exigirToken(t),
+  const tokensBons = new Map(); // resumo do token -> até quando vale sem perguntar de novo ao JMS
+  const cofre = criarCofre({ segredo: limpaValor(op.chaveTv) || secret, relogio: op.relogio, conferir: (t, denovo) => { if (denovo) tokensBons.delete(resumoDe(t)); return exigirToken(t); }, aoTrocar: () => tv.recomecar() }, Falha);
+  const tv = criarTv({ chave: limpaValor(op.chaveTv), cofre, mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => /^\/(tv-|menu|tokenjms|ordem)/.test(c)).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
+    lerPlanilha: lerTV && (async () => (await lerTV()).linhas), lerDocas: appId && secret ? criarDocas({ appId, secret, planilha: limpaValor(op.docas), base: op.feishu }) : null,
     api: async (c, d, t) => { const k = CONSULTAS.get(c) || SO_TV.get(c), { status, json } = await jms(k, k.corpo ? d : new URLSearchParams(d), t), msg = String((json && json.msg) || ''); if (json && json.code === 1) return json.data; const ruim = recusou(status, json, msg); if (ruim) tokensBons.delete(resumoDe(t));   // venceu: o mesmo token não volta sem o JMS aceitar
       throw ruim ? new Falha(401, 'o JMS recusou o token') : new Falha(502, 'o JMS recusou a consulta: ' + (msg.slice(0, 120) || status)); } }, Falha);
-  const tokensBons = new Map(); // resumo do token -> até quando vale sem perguntar de novo ao JMS
   let rec = { em: 0, pedido: null };
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
 
@@ -138,25 +139,27 @@ function criarServidor(op = {}) {
 
   return http.createServer(async (req, res) => {
     try {
-      const u = new URL(req.url, 'http://x'), consulta = u.pathname.startsWith('/api/jms/') ? CONSULTAS.get(u.pathname.slice('/api/jms/'.length)) : null;
+      const u = new URL(req.url, 'http://x'); if (u.pathname.startsWith('/api/')) { await cofre.abrir(req); cofre.levar(req, res); }
+      if (u.pathname === '/api/token' || u.pathname === '/api/tv/token') { if (req.method === 'POST') { await cofre.guardar((await lerCorpo(req)).token); cofre.levar(req, res); } else if (req.method !== 'GET') throw new Falha(405, 'só consulta'); return responder(req, res, 200, JSON.stringify(cofre.estado())); }
+      const consulta = u.pathname.startsWith('/api/jms/') ? CONSULTAS.get(u.pathname.slice('/api/jms/'.length)) : null;
       if (u.pathname.startsWith('/api/tv/')) return await tv.tratar(req, u, { json: (st, t, h) => responder(req, res, st, t, h), corpo: () => lerCorpo(req), bruto: (st, h, c) => res.writeHead(st, Object.assign({}, SEGURANCA, h, { 'Content-Length': c.length })).end(c) });
       const post = !!(consulta && consulta.corpo);
       if (post ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') throw new Falha(405, 'só consulta');
-      const token = String(req.headers.authtoken || '').trim() || (/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '') || [])[1] || '', agente = req.headers['user-agent'];
+      const token = String(req.headers.authtoken || '').trim() || (/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '') || [])[1] || '', agente = req.headers['user-agent'], entrar = () => (token === SISTEMA ? cofre.usar((t) => exigirToken(t, agente)) : exigirToken(token, agente));
       if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado, techis: lerTechis ? 'ligado' : 'desligado' }));
       if (u.pathname === '/api/planilha') {
-        await exigirToken(token, agente);
+        await entrar();
         return responder(req, res, 200, JSON.stringify(lerREC ? await planilha() : { configurada: false, linhas: [] }));
       }
       if (u.pathname === '/api/techis') {
-        await exigirToken(token, agente); if (!lerTechis) return responder(req, res, 200, '{"configurada":false,"viagens":{}}');
+        await entrar(); if (!lerTechis) return responder(req, res, 200, '{"configurada":false,"viagens":{}}');
         const ids = [...new Set((u.searchParams.get('ids') || '').toUpperCase().split(',').filter(Boolean))]; if (!ids.length || ids.length > MAX_IDS || !ids.every((x) => ID.test(x))) throw new Falha(400, 'pedido inválido');
         const viagens = await lerTechis.chegadas(ids).catch((e) => { throw new Falha(502, e.message); }); return responder(req, res, 200, JSON.stringify({ configurada: true, viagens }));
       }
       if (u.pathname.startsWith('/api/jms/')) {
         if (!consulta) throw new Falha(404, 'consulta não permitida');
         if (!token) throw new Falha(401, 'falta o token do JMS');
-        const r = await jms(consulta, consulta.corpo ? await lerCorpo(req) : u.searchParams, token, agente);
+        const dados = consulta.corpo ? await lerCorpo(req) : u.searchParams, r = token === SISTEMA ? await cofre.usar((t) => jms(consulta, dados, t, agente), (x) => recusou(x.status, x.json, x.json && x.json.code !== 1 ? String(x.json.msg || '') : '')) : await jms(consulta, dados, token, agente);
         return responder(req, res, r.status, enxugar(r, consulta.campos));
       }
       arquivo(req, res, u.pathname);

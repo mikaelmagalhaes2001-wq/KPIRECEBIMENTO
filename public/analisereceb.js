@@ -65,8 +65,8 @@
       if (t) await new Promise((r) => setTimeout(r, 2000 * t));
       try {
         const { status, json: j } = await buscar('/api/jms/' + caminho + '?' + new URLSearchParams(q), tk, 60);
-        if (status === 401 || status === 403 || j.code === 401 || (!j.erro && j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) { if (!teste) window.TokenJms.recusado(tk); throw new SemSessao('o JMS recusou o token: está vencido ou foi copiado incompleto'); }
-        if (j.code === 1) { if (!teste) window.TokenJms.valeu(tk); return j.data || {}; }
+        if (status === 401 || status === 403 || j.code === 401 || (!j.erro && j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) { if (!teste) window.TokenJms.recusado(); throw new SemSessao('o JMS recusou o token: está vencido ou foi copiado incompleto'); }
+        if (j.code === 1) { if (!teste) window.TokenJms.valeu(); return j.data || {}; }
         ultimo = j.erro || 'o JMS respondeu: ' + String(j.msg || 'sem mensagem').slice(0, 120) + ' (código ' + j.code + ')';
       } catch (e) { if (e instanceof SemSessao) throw e; ultimo = String((e && e.message) || e); }
     }
@@ -79,7 +79,7 @@
     const tk = (tkSalvo() || {}).valor; if (!tk) return;
     try {
       const { status, json: j } = await buscar('/api/planilha', tk, 120);
-      if (status === 401) { window.TokenJms.recusado(tk); if (!S.lendo && !S.fundo && !S.erro) { S.erro = 'o JMS recusou o token: está vencido ou foi copiado incompleto'; S.acao = 'token'; desenhar(); } return; }   // lendo o JMS, é a leitura que avisa
+      if (status === 401) { window.TokenJms.recusado(); if (!S.lendo && !S.fundo && !S.erro) { S.erro = 'o JMS recusou o token: está vencido ou foi copiado incompleto'; S.acao = 'token'; desenhar(); } return; }   // lendo o JMS, é a leitura que avisa
       if (j.erro || !j.linhas) throw new Error(j.erro || 'o servidor da página respondeu ' + status);
       if (j.expurgo !== undefined) window.Expurgo.daPlanilha(j.expurgo);   // null = a planilha não tem a aba; sem o campo = não deu para ler, fica a última lista
       S.fs.sem = !j.configurada; S.fs.mapa = j.configurada ? A.horarios(j.linhas) : null; S.fs.em = Date.now(); S.fs.erro = '';
@@ -178,6 +178,7 @@
 
   /** forcar = relê também as viagens antigas que ainda não têm todos os horários */
   async function ler(forcar) {
+    if (window.TokenJms.estado() === 'lendo') await window.TokenJms.conferir();   // primeira vez neste aparelho: o servidor diz se o sistema já tem token
     const vez = ++S.vez, vale = () => vez === S.vez, token = !!tkSalvo();
     if (token && !S.carregou) { S.carregou = S.lendo = true; andamento(); await carregar(); if (!vale()) return; juntar(); }
     const fila = tarefas(forcar); S.naFila = new Set(fila.map((t) => t.mes).filter(Boolean)); S.lendoPeriodo = doPeriodo() ? S.de + S.ate : '';
@@ -363,8 +364,7 @@
   $('mais').addEventListener('click', () => { S.mostra += PAGINA; desenhar(); });
   // ---------- token do JMS: a janela de colar é a do menu, a mesma em todas as páginas ----------
   for (const b of ['token', 'trocar']) $(b).addEventListener('click', () => window.Menu.abrirToken());
-  const esquecer = () => { S.cache.clear(); S.meses = {}; S.carregou = false; S.lidoEm = 0; Mem.limpar().catch(() => {}); juntar(); };
-  window.TokenJms.aoMudar(() => { if (!tkSalvo()) esquecer(); S.lidoEm = 0; ler(false); });   // colado, trocado ou apagado pelo menu ou em outra aba
+  window.TokenJms.aoMudar(() => { S.lidoEm = 0; ler(false); });   // alguém colou um token, aqui ou em outro aparelho
   $('atualizar').addEventListener('click', () => ler(true));
   $('excel').addEventListener('click', () => exportar().catch((e) => alert('Não exportou\n' + ((e && e.message) || e))));
   const dica = (b) => { const d = $('dica'); if (!b) { d.hidden = true; return; } d.innerHTML = b.dataset.d; d.hidden = false; const r = b.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1; d.style.left = Math.max(8, Math.min(innerWidth / z - d.offsetWidth - 8, (r.left + r.width / 2) / z - d.offsetWidth / 2)) + 'px'; d.style.top = Math.max(8, r.top / z - d.offsetHeight - 6) + 'px'; };
