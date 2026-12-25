@@ -1,6 +1,6 @@
 /* O que vale para todas as páginas: o lugar do menu lateral (menu.js), a escala e os ícones (icones.js). O visual do menu fica dentro do próprio menu.
    Para tudo ficar maior ou menor de uma vez, mude só --escala (o painel da TV tem a dele em app.js, encaixar). */
-:root{--menu:64px;--menu-topo:0px;--escala:.85}
+:root{--menu:84px;--menu-topo:0px;--escala:.85}
 html{padding-left:var(--menu);padding-top:var(--menu-topo)}
 body{zoom:var(--escala)}
 menu-lateral{position:fixed;z-index:2100;left:0;top:0;bottom:0;width:var(--menu);display:block;background:#212529}

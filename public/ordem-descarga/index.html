@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Ordem de descarga · MG CGE</title>
+<link rel="icon" href="/tv-q7m4xk/icone.png">
+<link rel="stylesheet" href="/menu.css">
+<link rel="stylesheet" href="ordem.css">
+</head>
+<body>
+<header class="barra">
+  <div><h1>Ordem de descarga</h1><p>Qual caminhão descarregar primeiro para a carga pegar a saída do CGE</p></div>
+  <ul id="fontes" aria-label="Fontes"></ul>
+</header>
+<p id="erro" class="erro" role="alert" hidden></p>
+<section id="agora" aria-live="polite"></section>
+<section id="numeros" aria-label="Resumo"></section>
+<nav class="abas" role="tablist" aria-label="Visões">
+  <button role="tab" data-aba="veiculos"><i data-ico="fila"></i>Caminhões</button><button role="tab" data-aba="bases"><i data-ico="base"></i>Bases de destino</button><button role="tab" data-aba="saidas"><i data-ico="saida"></i>Saídas do CGE</button><button role="tab" data-aba="conferencia"><i data-ico="confere"></i>Conferência <b id="nConf" hidden></b></button>
+</nav>
+<div class="linha">
+<form id="filtros" class="filtros">
+  <label class="busca">Buscar<input id="busca" type="search" placeholder="ID, base, origem ou linha" autocomplete="off" spellcheck="false"></label>
+  <label data-de="veiculos">Primeiro<select id="por"><option value="janela">saída mais próxima</option><option value="atraso">mais atrasado</option></select></label>
+  <label data-de="veiculos">Descarga e triagem (min)<input id="tempo" type="number" min="0" max="720" step="5" inputmode="numeric"></label>
+  <p id="medida" data-de="veiculos"></p>
+  <button type="button" id="excel"><i data-ico="planilha"></i>Baixar Excel</button>
+</form>
+<form id="cortes" class="filtros" data-de="veiculos">
+  <label>Chegam até<input id="c1" type="time" required></label><label>e até<input id="c2" type="time"></label><button><i data-ico="planilha"></i>Excel por horário de chegada</button>
+</form>
+</div>
+<main id="corpo"></main>
+<script src="/tokenjms.js"></script>
+<script src="/memoria.js"></script>
+<script src="/excel.js"></script>
+<script src="/icones.js"></script>
+<script src="/menu.js"></script>
+<script src="/tv-q7m4xk/regras.js"></script>
+<script src="/tv-q7m4xk/comum.js"></script>
+<script src="regras.js"></script>
+<script src="planilha.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

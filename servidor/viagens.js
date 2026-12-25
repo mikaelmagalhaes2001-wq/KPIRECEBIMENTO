@@ -42,7 +42,7 @@ function montar(r, det) {
   return { nome: semHtml(r.shipmentName) || semHtml(r.lineName), origem: semHtml(r.startName) || semHtml((ps[0] || {}).networkName), estado: st, cancelada: st === CANCELADA,
     plan: txt(c.plannedArrivalTime) || (fim ? txt(r.plannedArrivalTime) : ''), prev: txt(c.estimateArrivalTime) || (fim ? txt(r.estimateArrivalTime) : ''), saiu, partiu: !!saiu || st === EM_VIAGEM,
     chegou, deslacre: txt(c.unlockTime) || (fim ? txt(r.actualUnlockTime) || txt(r.unlockTime) : ''), fim: txt(c.optUnloadEndTime),
-    seguiu: !!(i >= 0 && (txt(c.actualDepartureTime) || ps.slice(i + 1).some((p) => txt(p.actualArrivalTime)))), atraso: atraso(ps, i, r), qtd: num(r.scanMainWaybillNum),
+    seguiu: !!(i >= 0 && (txt(c.actualDepartureTime) || ps.slice(i + 1).some((p) => txt(p.actualArrivalTime)))), atraso: atraso(ps, i, r), qtd: num(r.scanMainWaybillNum), rota: ps.slice(0, Math.max(0, i)).map((p) => txt(p.networkCode)), direto: fim && ps.length <= 2,
     motorista: semHtml(sh.driverName || r.driverName), transp: semHtml(sh.carrierName || r.carrierName), placas: [sh.plateNumber || r.plateNumber, sh.plateNumberTwo || r.plateNumberTwo].map(txt).filter(Boolean), fone: [telefone(sh), telefone(r)].sort((a, b) => (b.length > 1) - (a.length > 1))[0], veiculo: semHtml(r.vehicleClassName || r.vehicleTypegroup) };
 }
 
@@ -86,4 +86,4 @@ function criarViagens(relogio = Date.now) {
 }
 async function emParalelo(l, f) { let i = 0; await Promise.all(Array.from({ length: Math.min(PARALELO, l.length) }, async () => { while (i < l.length) await f(l[i++]); })); }
 
-module.exports = { criarViagens, montar, atraso, telefone };
+module.exports = { criarViagens, montar, atraso, telefone, periodo, semHtml, emParalelo };

@@ -4,7 +4,7 @@ Páginas web do recebimento do MG CGE. Eram extensões do Chrome; agora abrem em
 
 ## Página principal e menu
 
-O endereço do site abre a página principal: um quadro por módulo com os números do momento e a lista do que precisa de atenção. O mesmo menu lateral aparece em todos os módulos (no celular, pelo botão ☰): KPI Recebimento (`/kpi/`), Expedido e Não Chegou, TV de Recebimento, Mapa de veículos e Fila do pátio. Na TV em tela cheia e no Painel de TV do Expedido o menu some. O tamanho de tudo se ajusta em um lugar só, `--escala` em `public/menu.css`; os ícones são um conjunto próprio, em `public/icones.js`.
+O endereço do site abre a página principal: um quadro por módulo com os números do momento e a lista do que precisa de atenção. O mesmo menu lateral aparece em todos os módulos (no celular, pelo botão ☰): KPI Recebimento (`/kpi/`), Expedido e Não Chegou, TV de Recebimento, Mapa de veículos, Fila do pátio e Ordem de descarga (`/ordem-descarga/`). Na TV em tela cheia e no Painel de TV do Expedido o menu some. O tamanho de tudo se ajusta em um lugar só, `--escala` em `public/menu.css`; os ícones são um conjunto próprio, em `public/icones.js`.
 
 - **Token do JMS:** é a primeira coisa que a página pede quando o navegador não tem um, ou quando o guardado venceu; quem já tem passa direto. **Ele é a senha: sem um token aceito pelo JMS nenhuma página abre.** Quando vence, tudo volta a pedir. Colado uma vez, em qualquer página ou no menu, vale para todas; as abas já abertas recebem na hora. O menu mostra se ele está ativo, faltando ou vencido. O token vai também para a memória do servidor, que lê o JMS para a TV, o mapa e a fila, e libera o aparelho neles.
 - **Mesmos números:** a página principal usa os mesmos arquivos de regra e as mesmas leituras guardadas de cada módulo. O que uma aba lê do JMS as outras aproveitam, e a principal só lê quando nenhuma leu há pouco. Desconsiderados, ENC lançado e prioridades da fila também valem em todas.
@@ -80,6 +80,17 @@ Tela para a TV da operação, que também funciona no celular. Ela mostra motori
 - **Token do JMS:** ele vence, então não é um acesso fixo. Só entra colado à mão, em ⚙ ou no botão que aparece no aviso; quando vence, a tela pede o novo. Diferente das outras páginas, o da TV fica na memória do servidor enquanto ele está ligado, para todas as telas; não é gravado nem devolvido.
 - **Fonte parada:** a tela mostra a hora da última leitura e o motivo, e não passa número velho por atual.
 
+## Ordem de descarga
+
+Diz qual caminhão descarregar primeiro para a carga pegar a próxima saída do CGE, até que horas começar e o que se perde se esperar. Usa os mesmos caminhões da TV, do mapa e da fila, cruzados pelo ID entre JMS, planilha e Techis, e abre com o mesmo token.
+
+- **Horário das saídas:** só do JMS. Vale a viagem criada; enquanto ela não existe, vale o cadastro da linha (Gestão de Linha Principal e Secundária): só linha habilitada, dentro da vigência e que roda no dia da semana, sempre marcado como "só no cadastro". O H EXPED do plano de docas aparece apenas para comparar.
+- **Destino dos pacotes:** os bipes de carregamento de cada viagem no JMS, sem repetido, sem etiqueta de saca, sem o que segue para outra base e sem o que desceu numa parada antes do CGE. Do servidor só saem totais por base.
+- **Em qual saída cada base vai:** 1) o caminhão em que ela embarcou nas últimas 48 h; 2) a linha que para nela; 3) o grupo do plano de docas; 4) grupo sem saída própria segue pelo MG CHV. Fora disso aparece "sem saída confirmada": nenhum horário é presumido.
+- **Começar até:** hora da saída menos o tempo de descarga e triagem (120 min, dá para mudar na tela). Priorizar: folga de até 60 min; atenção: até 120 min. Prioridade da planilha ou marcada na Fila do pátio vem sempre antes.
+- **Conferência:** cada ponto em que as fontes não batem, com os dois valores, qual vale, a causa provável e o que corrigir.
+- **Excel:** a ordem com a carga por base, as saídas e a conferência; e a planilha por horário de chegada (12:00 e 16:00, dá para mudar), uma coluna por base.
+
 ## Configuração
 
 | Variável | O que é |
@@ -90,6 +101,7 @@ Tela para a TV da operação, que também funciona no celular. Ela mostra motori
 | `TECHIS_USUARIO` e `TECHIS_SENHA` | acesso ao portal da Techis, de onde sai a chegada apurada do check-in |
 | `TV_CHAVE` | segredo que assina a liberação dos aparelhos na TV, no mapa e na fila, com 16 letras ou mais; ninguém precisa digitar |
 | `MAPBOX_TOKEN` | token público do Mapbox (`pk.…`), para o mapa da TV |
+| `FEISHU_DOCAS` | opcional: link do plano de docas. Sem ela vale o que está em `servidor/docas.js`, cifrado com o App Secret |
 | `PORT` | porta do servidor (padrão 3000) |
 
 Sem as três do Feishu a página funciona só com os horários do JMS.
@@ -119,5 +131,5 @@ Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS via
 
 - Celular e tablet (até 900 px de largura): todas as páginas trocam as tabelas largas por cartões, sem rolar para o lado; no computador e na TV nada muda.
 - `public/`: as páginas. `inicio.js` é a principal, `menu.js` e `menu.css` o menu de todas e `kpi/` a página do KPI, que usa os arquivos da raiz. Na pasta da TV, `regras.js` tem as contas (as mesmas no servidor e na tela), `app.js` a tela, `mapa.js` o mapa, `voz.js` os avisos falados e `etiquetas.js` a fila do pátio. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `gestao.js` as visões de gestão, `memoria.js` guarda as viagens lidas, `expurgo.js` a lista e a janela de desconsiderados, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens fixas no código que nenhuma página lê. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
-- `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha; `techis.js` lê a chegada no CGE e a posição dos caminhões pelo rastreamento; `tv.js` junta tudo para a TV, com `viagens.js` (viagens a caminho no JMS), `descargas.js` (bipes de descarga) e `mapbox.js` (mapa, caminho e cidade).
+- `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha; `techis.js` lê a chegada no CGE e a posição dos caminhões pelo rastreamento; `tv.js` junta tudo para a TV, com `viagens.js` (viagens a caminho no JMS), `descargas.js` (bipes de descarga) e `mapbox.js` (mapa, caminho e cidade). Para a Ordem de descarga, `saidas.js` lê as linhas e as viagens que saem, `cargas.js` o destino dos pacotes e `docas.js` o plano de docas; as contas estão em `public/ordem-descarga/regras.js`.
 - `test/`: testes (`npm test`) e os dados inventados.

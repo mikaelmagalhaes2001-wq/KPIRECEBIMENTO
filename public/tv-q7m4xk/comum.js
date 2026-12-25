@@ -20,15 +20,16 @@
     const T = root.TokenJms, t = T.ler(); if (!t || T.estado() !== 'ok') return false;
     try { await pedir('token', { token: t.valor }); return true; } catch (e) { if (e.status !== 401) throw e; T.recusado(t.valor); return false; }
   }
-  let versao = '', dados = null, delta = 0;
+  let versao = '', dados = null, delta = 0, ordem = null, versaoOrdem = '';
   /** hora de Brasília pelo relógio do servidor: relógio errado no computador da TV não muda conta nenhuma */
   const agora = () => R.agoraBR(Date.now() + delta);
-  /** pergunta ao servidor; dados só vêm quando mudaram */
-  async function atualizar() {
-    let t0 = Date.now(), r; try { r = await pedir('estado?v=' + versao); } catch (e) { if (e.status !== 401 || !(await liberar())) throw e; t0 = Date.now(); r = await pedir('estado?v=' + versao); } delta = r.agora - (t0 + Date.now()) / 2;
+  /** pergunta ao servidor; dados só vêm quando mudaram. rota 'ordem' traz também o que a Ordem de descarga usa */
+  async function atualizar(rota = 'estado') {
+    const onde = () => `${rota}?v=${versao}` + (rota === 'ordem' ? '&o=' + versaoOrdem : ''); let t0 = Date.now(), r; try { r = await pedir(onde()); } catch (e) { if (e.status !== 401 || !(await liberar())) throw e; t0 = Date.now(); r = await pedir(onde()); } delta = r.agora - (t0 + Date.now()) / 2;
     acertarPrior(r.prior);
     if (r.dados) { dados = r.dados; versao = r.versao; primeiraVez(dados.techis); }
-    return { fontes: r.fontes, app: r.app, mapa: r.mapa, novo: !!r.dados };
+    if (r.ordem) { ordem = r.ordem; versaoOrdem = r.versaoOrdem; }
+    return { fontes: r.fontes, app: r.app, mapa: r.mapa, novo: !!r.dados || !!r.ordem };
   }
   /** prioridades marcadas nas etiquetas: valem em todas as telas. Vale a lista mais nova; o servidor esquece a dele ao reiniciar e recebe a deste aparelho de volta */
   const prior = () => { const p = ler('prior', null); return p && Array.isArray(p.l) ? p : { l: [], em: 0 }; };
@@ -41,5 +42,5 @@
     for (const [id, t] of Object.entries(ts)) if (t.dentro) { const h = g[id]; if (h && h.h > lim && h.h < t.dentro.h) t.dentro = h; else if (!h || h.h !== t.dentro.h) { g[id] = t.dentro; mudou = true; } }
     if (mudou) gravar('dentro', Object.fromEntries(Object.entries(g).filter(([, v]) => v.h > lim)));
   }
-  root.TVC = { $, esc, fmtN, span, ler, gravar, pedir, atualizar, agora, dados: () => dados, prioridades: () => prior().l, priorizar, agoraMs: () => Date.now() + delta };
+  root.TVC = { $, esc, fmtN, span, ler, gravar, pedir, atualizar, agora, dados: () => dados, ordem: () => ordem, prioridades: () => prior().l, priorizar, agoraMs: () => Date.now() + delta };
 })(window);

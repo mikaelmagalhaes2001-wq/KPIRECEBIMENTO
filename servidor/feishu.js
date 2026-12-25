@@ -53,11 +53,9 @@ function mapear(cab, canon) {
   return { pos, achadas, faltando: canon.filter((_, i) => pos[i] < 0).map((n) => n[0]) };
 }
 
-/** cfg = { appId, secret, planilha, base?, colunas?, obriga? } (colunas = letra -> nome da coluna; padrão USADAS). Devolve uma função que lê { linhas: [{ C, N, O, T }] da aba REC, expurgo: [{ item, motivo, quem }] ou null sem a aba } */
-function criarLeitor(cfg) {
-  const API = (cfg.base || 'https://open.feishu.cn') + '/open-apis', sp = tokenPlanilha(cfg.planilha);
-  const colunas = cfg.colunas || USADAS, obriga = cfg.obriga || Object.values(USADAS);
-  let tk = null; // { valor, ate }
+/** acesso à API do Feishu com o app da operação: { API, pedir(url, op), cabecalho() } */
+function criarAcesso(cfg) {
+  const API = (cfg.base || 'https://open.feishu.cn') + '/open-apis'; let tk = null; // { valor, ate }
 
   async function pedir(url, op) {
     let res, j = null;
@@ -77,6 +75,13 @@ function criarLeitor(cfg) {
     tk = { valor: j.tenant_access_token, ate: Date.now() + (j.expire || 7200) * 1000 };
     return tk.valor;
   }
+  return { API, pedir, cabecalho: async () => ({ Authorization: 'Bearer ' + await token() }) };
+}
+
+/** cfg = { appId, secret, planilha, base?, colunas?, obriga? } (colunas = letra -> nome da coluna; padrão USADAS). Devolve uma função que lê { linhas: [{ C, N, O, T }] da aba REC, expurgo: [{ item, motivo, quem }] ou null sem a aba } */
+function criarLeitor(cfg) {
+  const { API, pedir, cabecalho } = criarAcesso(cfg), sp = tokenPlanilha(cfg.planilha);
+  const colunas = cfg.colunas || USADAS, obriga = cfg.obriga || Object.values(USADAS);
 
   /** aba EXPURGO: as colunas são achadas pelo nome; sem cabeçalho valem A = ID ou pacote, B = motivo, C = quem decidiu */
   async function lerExpurgo(aba, headers) {
@@ -89,7 +94,7 @@ function criarLeitor(cfg) {
   }
 
   return async function lerREC() {
-    const headers = { Authorization: 'Bearer ' + await token() };
+    const headers = await cabecalho();
     const meta = await pedir(`${API}/sheets/v3/spreadsheets/${sp}/sheets/query`, { headers });
     const aba = ((meta.data && meta.data.sheets) || []).find((a) => String(a.title).trim().toUpperCase() === 'REC');
     if (!aba) throw new Error('a planilha não tem a aba REC');
@@ -122,4 +127,4 @@ function criarLeitor(cfg) {
   };
 }
 
-module.exports = { criarLeitor, limpaValor, mapear, celula, tokenPlanilha, REC, COLUNAS_TV, OBRIGA_TV };
+module.exports = { criarLeitor, criarAcesso, limpaValor, mapear, celula, norm, LETRA, tokenPlanilha, REC, COLUNAS_TV, OBRIGA_TV };

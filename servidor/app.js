@@ -4,11 +4,11 @@
    2) /api/jms/...    repassa ao JMS só as consultas das telas (somente leitura), com o token de quem está usando
    3) /api/planilha   lê a planilha do Feishu com o App Secret guardado no servidor, só para quem tem um token do JMS válido
    4) /api/techis     lê a chegada no CGE pelo rastreamento da Techis, com o usuário guardado no servidor, também só para quem tem token válido
-   5) /api/tv/...     junta planilha, Techis e JMS para a TV de Recebimento, só para o aparelho liberado por um token do JMS (servidor/tv.js)
+   5) /api/tv/...     junta planilha, Techis e JMS para a TV de Recebimento e a Ordem de descarga, só para o aparelho liberado por um token do JMS (servidor/tv.js)
    O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página.
    O token do JMS passa por aqui a cada consulta e não é gravado nem registrado em log; só o da TV, dado na própria TV, fica na memória enquanto o servidor está ligado. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');
-const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js');
+const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { criarDocas } = require('./docas.js');
 const { BASE, agoraBR } = require('../public/analiserecebcore.js');
 
 const PUBLICO = path.join(__dirname, '..', 'public');
@@ -32,8 +32,9 @@ const CONSULTAS = new Map(Object.entries({
   'tmsBranchTrackingDetail/loading/scan/list': { url: '/transportation/tmsBranchTrackingDetail/loading/scan/list', rota: 'monitoringSearchView' },
   'tmsBranchTrackingDetail/loading/scan/page': { url: '/transportation/tmsBranchTrackingDetail/loading/scan/page', rota: 'brancTaskTrackSearchLoading', prazo: 90, campos: REMESSAS }
 }));
-// bipes de descarga de uma viagem: só o servidor usa, para a TV; não sai em /api/jms/
+// bipes de descarga de uma viagem e cadastro de linhas: só o servidor usa, para a TV e a Ordem de descarga; não saem em /api/jms/
 const SO_TV = new Map(Object.entries({
+  [LINHAS_SEC]: { url: '/transportation/' + LINHAS_SEC, rota: 'lineBranchNew', prazo: 60 }, [LINHAS_PRI]: { url: '/transportation/' + LINHAS_PRI, rota: 'lineMainNew', prazo: 90 },
   [PRIMARIA]: { url: '/transportation/' + PRIMARIA, rota: 'monitoringSearchUnLoading', prazo: 90 }, [SECUNDARIA]: { url: '/transportation/' + SECUNDARIA, rota: 'brancTaskTrackSearchView', prazo: 90 }
 }));
 const LISTA = CONSULTAS.get('tmsShipment/page'), MAX_CORPO = 64 * 1024;
@@ -64,7 +65,7 @@ async function lerCorpo(req) {
   return j;
 }
 
-/** op = { appId, secret, planilha, usuarioTechis?, senhaTechis?, chaveTv?, mapbox?, aquecer?, jms?, feishu?, techis?, mapa?, relogio? } (aquecer lê a planilha já ao iniciar; jms, feishu, techis, mapa e relogio só mudam nos testes) */
+/** op = { appId, secret, planilha, usuarioTechis?, senhaTechis?, chaveTv?, mapbox?, docas?, aquecer?, jms?, feishu?, techis?, mapa?, relogio? } (aquecer lê a planilha já ao iniciar; jms, feishu, techis, mapa e relogio só mudam nos testes) */
 function criarServidor(op = {}) {
   const JMS = op.jms || 'https://gw.jtjms-br.com';
   const arquivos = carregarArquivos();
@@ -72,8 +73,8 @@ function criarServidor(op = {}) {
   const lerREC = appId && secret && link ? criarLeitor({ appId, secret, planilha: link, base: op.feishu }) : null;
   const [usuario, senha] = [op.usuarioTechis, op.senhaTechis].map(limpaValor), lerTechis = usuario && senha ? criarTechis({ usuario, senha, base: op.techis }) : null;
   const lerTV = lerREC ? criarLeitor({ appId, secret, planilha: link, base: op.feishu, colunas: COLUNAS_TV, obriga: OBRIGA_TV }) : null;
-  const tv = criarTv({ chave: limpaValor(op.chaveTv), mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => /^\/(tv-|menu|tokenjms)/.test(c)).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
-    lerPlanilha: lerTV && (async () => (await lerTV()).linhas), conferirToken: (t) => exigirToken(t),
+  const tv = criarTv({ chave: limpaValor(op.chaveTv), mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => /^\/(tv-|menu|tokenjms|ordem)/.test(c)).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
+    lerPlanilha: lerTV && (async () => (await lerTV()).linhas), lerDocas: appId && secret ? criarDocas({ appId, secret, planilha: limpaValor(op.docas), base: op.feishu }) : null, conferirToken: (t) => exigirToken(t),
     api: async (c, d, t) => { const k = CONSULTAS.get(c) || SO_TV.get(c), { status, json } = await jms(k, k.corpo ? d : new URLSearchParams(d), t), msg = String((json && json.msg) || ''); if (json && json.code === 1) return json.data; const ruim = recusou(status, json, msg); if (ruim) tokensBons.delete(resumoDe(t));   // venceu: o mesmo token não volta sem o JMS aceitar
       throw ruim ? new Falha(401, 'o JMS recusou o token') : new Falha(502, 'o JMS recusou a consulta: ' + (msg.slice(0, 120) || status)); } }, Falha);
   const tokensBons = new Map(); // resumo do token -> até quando vale sem perguntar de novo ao JMS
