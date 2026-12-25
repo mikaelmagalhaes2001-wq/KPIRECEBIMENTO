@@ -29,7 +29,7 @@
 .prog i{display:block;height:100%;width:0;background:var(--primary);transition:width .35s}.prog.off i{opacity:0}
 .fresh{width:100%;color:#DEE2E6;font-size:12px;display:flex;gap:14px;flex-wrap:wrap}.fresh b{color:#fff}.fresh .erro:not(:empty){padding:1px 8px;border-radius:6px;background:var(--danger);color:#fff;font-weight:600}
 .filtros{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.filtros input,.filtros select{padding:6px 10px;width:auto!important;border-radius:9px}.filtros #busca{width:290px!important}.filtros .ate{color:var(--ink-3)}
+.filtros input,.filtros select{padding:6px 10px;width:auto!important;border-radius:9px}.filtros #busca{flex:1 1 180px;max-width:290px}.filtros .ate{color:var(--ink-3)}
 .filtros input,.filtros select{border-color:var(--rule)}.seg{display:inline-flex;background:#fff;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
 .seg button{border:0;border-radius:0;background:transparent;height:32px;padding:0 13px;font-weight:600;color:var(--ink-2)}.seg button+button{border-left:1px solid var(--rule)}
 .seg button:hover{background:var(--hover)}.seg button.on{background:var(--primary);color:#fff}
@@ -95,7 +95,7 @@
 /* ---------- celular e tablet: sem rolagem para o lado; cada viagem da tabela vira um cartão ---------- */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:manipulation}.cel{display:none}
 @media (max-width:900px){
-  .fs .cel{display:block}.filtros #busca{flex:1 1 290px}
+  .fs .cel{display:block}.filtros #busca{flex:1 1 290px;max-width:none}
   #painel.content.ar{padding:10px 10px 24px;gap:10px;overflow:visible}
   .ar input,.ar select,.fs input{height:42px;font-size:16px}   /* letra menor que 16 px faz o iPhone dar zoom ao tocar no campo */
   .hero button,.seg button,.th button,#mais,.fs button,.fb{height:auto;min-height:40px}.seg{height:42px}.fb{padding:0 13px;font-size:13px}
