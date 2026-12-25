@@ -65,7 +65,7 @@ Página avulsa para a TV da operação, que também funciona no celular. Tem end
 - **Chegada e previsão:** a chegada é a da Techis; sem ela, o check-in; sem ele, o GPS dentro do pátio. A previsão é a da Techis, depois a do JMS e por último o plano com o atraso que a viagem já tem, sempre com a fonte ao lado.
 - **Mapa de veículos:** lista do mais perto ao mais longe com rota, ID, placas, motorista e o botão que abre o WhatsApp dele (o telefone é o do JMS). O mapa tem ruas, trânsito, satélite e escuro, anéis de 100, 250 e 500 km e rastros; tocando num caminhão aparecem o caminho que falta pela estrada, as paradas e a cidade onde ele está. `?mapa` no endereço abre direto nele.
 - **Fila do pátio:** prioridade (vale em todas as telas) e etiquetas A4 com QR da viagem e do WhatsApp do motorista.
-- **Token do JMS:** ele vence, então não é um acesso fixo. É colado em ⚙ ou enviado pela extensão "Ponte do JMS". Diferente das outras páginas, o da TV fica na memória do servidor enquanto ele está ligado, para todas as telas; não é gravado nem devolvido.
+- **Token do JMS:** ele vence, então não é um acesso fixo. Só entra colado à mão, em ⚙ ou no botão que aparece no aviso; quando vence, a tela pede o novo. Diferente das outras páginas, o da TV fica na memória do servidor enquanto ele está ligado, para todas as telas; não é gravado nem devolvido.
 - **Fonte parada:** a tela mostra a hora da última leitura e o motivo, e não passa número velho por atual.
 
 ## Configuração

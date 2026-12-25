@@ -46,7 +46,7 @@
     </div>
     <ul class="leg" id="mapaoLinhas" hidden><li class="l1">falta pela estrada</li><li class="l2">caminho provável desde a origem</li><li class="l3">por onde o GPS passou</li></ul>
   </div>
-  <aside><ul class="leg"><li class="ok">no horário</li><li class="atr">atrasado</li><li class="velho">sem sinal recente</li><li class="fora">fora da planilha</li></ul><p id="mapaoAviso"></p><div id="mapaoLista"></div></aside>
+  <aside><ul class="leg"><li class="ok">no horário</li><li class="atr">atrasado</li><li class="velho">sem sinal recente</li><li class="fora">fora da planilha</li></ul><p id="mapaoAviso"></p><button type="button" id="mapaoToken" hidden>Colar o token do JMS</button><div id="mapaoLista"></div></aside>
 </section>
 <div id="chamada" role="alertdialog" hidden></div>
 
@@ -63,7 +63,8 @@
     <h3>Fontes da TV</h3>
     <ul id="cfgFontes"></ul>
     <label for="cfgToken">Token do JMS</label>
-    <input id="cfgToken" type="password" autocomplete="off" spellcheck="false" placeholder="cole aqui o authtoken">
+    <p>1. No computador, abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter: o token vai para a área de transferência.<br>3. Cole aqui embaixo. Quando ele vencer, a tela avisa e é só colar o novo.</p>
+    <input id="cfgToken" type="password" autocomplete="off" spellcheck="false" placeholder="cole aqui o token">
     <p>O token fica neste aparelho e na memória do servidor, para todas as TVs. É o mesmo da página KPI: colado em uma, vale nas duas.</p>
     <p id="cfgMsg" role="status"></p>
     <div class="bts"><button type="button" id="cfgVoz">Testar a voz</button><span></span><button value="cancel" formnovalidate>Fechar</button><button type="button" id="cfgOk" class="pri">Salvar o token</button></div>

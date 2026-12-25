@@ -21,24 +21,26 @@
   function situacaoDa(k) {
     const f = est.fontes[k], idade = C.agoraMs() - f.em;
     if (k === 'jms' && f.token === 'falta' && !f.em) return 'falta o token';
-    if (!f.em) return f.lendo && !f.erro ? 'lendo…' : 'não lida';
+    if (!f.em) return f.erro ? 'não lida' : 'lendo…';
     return idade > LIMITE[k] ? 'parada desde ' + horaMs(f.em) : idade < 90e3 ? 'agora' : 'há ' + span(idade / 6e4);
   }
+  /** o token do JMS só entra colado à mão: sem ele, ou vencido, os avisos trazem o botão que abre a janela */
+  const pedeToken = () => !!est && /^(falta|vencido)$/.test(est.fontes.jms.token);
   function fontes() {
     if (!est) return;
-    const espera = (k) => !est.fontes[k].em && est.fontes[k].lendo && !est.fontes[k].erro;
+    const espera = (k) => !est.fontes[k].em && !est.fontes[k].erro;   // a primeira leitura ainda não acabou: não é falha
     por($('fontes'), Object.keys(NOME).map((k) => `<li class="${parada(k) && !espera(k) ? 'ruim' : ''}"><b>${NOME[k]}</b><small>${esc(situacaoDa(k))}</small></li>`).join(''));
     const f = est.fontes, m = [], erro = (k) => (f[k].erro ? ` (${f[k].erro})` : '');
     if (semServidor) m.push(`Sem resposta do servidor desde ${horaMs(semServidor)}: a tela mostra a última leitura.`);
     if (parada('planilha') && !espera('planilha')) m.push(f.planilha.em ? `Planilha parada desde ${horaMs(f.planilha.em)}${erro('planilha')}: os volumes são dessa hora.` : `Planilha não lida${erro('planilha')}.`);
     if (parada('techis') && !espera('techis')) m.push(f.techis.em ? `Techis parada desde ${horaMs(f.techis.em)}${erro('techis')}: posição e previsão dos caminhões são dessa hora.` : `Techis não lida${erro('techis')}: sem posição nem previsão dos caminhões.`);
-    if (f.jms.token === 'falta') m.push('JMS sem token: o recebido vem da QTD RECEBIDA da planilha, só no fim de cada descarga, e faltam o contato dos motoristas e os caminhões fora da planilha. Toque em ⚙ e cole o token.');
-    else if (f.jms.token === 'vencido') m.push(`O token do JMS venceu às ${horaMs(f.jms.venceu)}: ${f.bipes.em ? `a contagem de descarga é das ${horaMs(f.bipes.em)}. ` : ''}Toque em ⚙ e cole o novo.`);
+    if (f.jms.token === 'falta') m.push('JMS sem token: o recebido vem da QTD RECEBIDA da planilha, só no fim de cada descarga, e faltam o contato dos motoristas e os caminhões fora da planilha.');
+    else if (f.jms.token === 'vencido') m.push(`O token do JMS venceu às ${horaMs(f.jms.venceu)}${f.bipes.em ? `: a contagem de descarga é das ${horaMs(f.bipes.em)}` : ''}.`);
     else {
       if (parada('jms') && !espera('jms')) m.push(`JMS parado${f.jms.em ? ' desde ' + horaMs(f.jms.em) : ''}${erro('jms')}.`);
       if (parada('bipes') && !espera('bipes') && (f.bipes.em || f.bipes.erro)) m.push(`Contagem de descarga parada${f.bipes.em ? ' desde ' + horaMs(f.bipes.em) : ''}${erro('bipes')}: o que falta vem da planilha.`);
     }
-    const el = $('msg'); el.hidden = !m.length; el.className = semServidor || (parada('planilha') && !espera('planilha')) ? 'erro' : ''; el.textContent = m.join(' ');
+    const el = $('msg'); el.hidden = !m.length; el.className = semServidor || (parada('planilha') && !espera('planilha')) ? 'erro' : ''; por(el, esc(m.join(' ')) + (pedeToken() ? ' <button type="button">Colar o token do JMS</button>' : ''));
     $('kpis').classList.toggle('velho', parada('planilha'));
   }
 
@@ -94,7 +96,7 @@
     const dist = (x) => { const k = kmDe(x); return k !== null ? `<em>${x.kmAprox ? '≈ ' : ''}${fmtN(k)} km</em>` : `<em class="sem">${x.sinal === null ? 'sem posição' : 'sem sinal há ' + span(x.sinal)}</em>`; };
     const quando = (x) => (!x.eta.h ? '' : x.eta.vencida ? `era para ${dmhm(x.eta.h)}` : `chega ${dmhm(x.eta.h)}${/^plano/.test(x.eta.f) ? ' (plano)' : ''}`);
     por(el, v.length ? `<div class="cabe ${v.length > 5 ? 'col2' : ''}">` + v.map((x) => `<div class="lv ${x.atrasado ? 'atr' : ''}"><b>${esc(nome(x))}</b>${dist(x)}<small><span>${esc(x.id)}</span><span>${quando(x)}</span>${placas(x)}</small></div>`).join('') + '</div>' : '<p class="vazio">Nenhum caminhão a caminho.</p>');
-    caber(el, 0.6); pinos(v); M.desenhar({ vem: v, fila: R.fila(l, C.prioridades()), doca: l.filter((x) => x.sit === 'descg'), agora, nome, kmDe, fundo: est.mapa, aviso: $('msg').hidden ? '' : $('msg').textContent, semToken: est.fontes.jms.token !== 'ok' && !est.fontes.jms.em });
+    caber(el, 0.6); pinos(v); M.desenhar({ vem: v, fila: R.fila(l, C.prioridades()), doca: l.filter((x) => x.sit === 'descg'), agora, nome, kmDe, fundo: est.mapa, aviso: $('msg').hidden ? '' : ($('msg').firstChild || {}).textContent || '', pedeToken: pedeToken(), semToken: est.fontes.jms.token !== 'ok' && !est.fontes.jms.em });
     if (abrirNoMapa) { abrirNoMapa = false; M.abrir(); }
   }
   function alertas() {
@@ -239,12 +241,13 @@
   $('chamada').onclick = () => { $('chamada').hidden = true; vez++; };
   const somNoBotao = () => { const s = V.ligado(), b = $('btnSom'); b.textContent = s ? '🔊' : '🔇'; b.title = s ? 'Som ligado' : 'Toque na tela para ligar o som'; };
   document.addEventListener('click', async () => { if (V.ligado()) return; if (await V.ligar()) V.falar('Som ligado.'); somNoBotao(); });
-  $('btnCfg').onclick = () => {
+  const abrirToken = () => {
     por($('cfgFontes'), Object.keys(NOME).map((k) => `<li class="${parada(k) ? 'ruim' : ''}"><b>${NOME[k]}</b>: ${esc(situacaoDa(k))}${est.fontes[k].erro ? ' · ' + esc(est.fontes[k].erro) : ''}</li>`).join(''));
-    $('cfgMsg').textContent = ''; $('cfgToken').value = ''; $('cfg').showModal();
+    $('cfgMsg').textContent = ''; $('cfgToken').value = ''; $('cfg').showModal(); if (pedeToken()) $('cfgToken').focus();
   };
+  $('btnCfg').onclick = $('mapaoToken').onclick = abrirToken; $('msg').onclick = (e) => { if (e.target.closest('button')) abrirToken(); };
   $('cfgOk').onclick = async () => {
-    const m = $('cfgMsg'), t = window.TokenJms.limpa($('cfgToken').value), diz = (s, c) => { m.className = c; m.textContent = s; }; if (!t) return diz('Cole o token primeiro.', 'erro');
+    const m = $('cfgMsg'), t = window.TokenJms.limpa($('cfgToken').value), diz = (s, c) => { m.className = c; m.textContent = s; if (s) m.scrollIntoView({ block: 'nearest' }); }; if (!t) return diz('Cole o token primeiro.', 'erro');
     diz('Conferindo no JMS…', ''); try { await C.pedir('token', { token: t }); window.TokenJms.guardar(t); enviado = t; recusado = ''; $('cfgToken').value = ''; diz('Token aceito pelo JMS. A leitura começa agora.', 'ok'); perguntar(); } catch (e) { diz(e.status === 401 ? 'O JMS recusou este token: ele venceu ou foi copiado incompleto.' : e.message, 'erro'); }
   };
   $('cfgToken').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('cfgOk').click(); } };

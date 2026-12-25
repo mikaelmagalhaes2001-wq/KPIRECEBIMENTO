@@ -21,7 +21,7 @@ header{flex:none;min-height:74px;display:grid;grid-template-columns:1fr auto 1fr
 button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
 
 #msg,#fora{flex:none;padding:8px 18px;border-radius:10px;font-size:17px;line-height:1.3;text-align:center}
-#msg{background:#FFD400;color:#3A2A00;font-weight:700}#msg.erro{background:#8F0B20;color:#fff}
+#msg{background:#FFD400;color:#3A2A00;font-weight:700}#msg.erro{background:#8F0B20;color:#fff}#msg button,#mapaoToken{height:36px;padding:0 14px;border:0;border-radius:8px;background:#1F2328;color:#fff;font-size:15px;font-weight:700}#msg button{margin-left:8px}#mapaoToken{display:block;width:100%;height:44px;margin-top:8px}#mapaoToken[hidden]{display:none}
 #fora{background:#FFF6CC;border:1px solid #F0D56B;color:#3A2A00}
 
 #kpis{flex:none;height:192px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) repeat(4,minmax(0,1fr));gap:12px}
@@ -120,7 +120,7 @@ main{flex:1 1 0;min-height:0;display:grid;gap:12px;grid-template-columns:minmax(
 #entrar button,.pri{height:46px;padding:0 26px;border:0;border-radius:10px;background:var(--jt2);color:#fff;font-weight:700}
 dialog{margin:auto;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:20px;overflow:auto;border:0;border-radius:16px;color:var(--ink)}dialog::backdrop{background:#0008}
 #cfgForm{display:flex;flex-direction:column;gap:10px}#cfgFontes{display:grid;gap:6px;list-style:none;font-size:15px}#cfgFontes li{padding:8px 10px;border-radius:8px;background:#F4F6F9}#cfgFontes li.ruim{background:#FFF6CC}
-#cfgForm label{font-weight:700}#cfgForm input{height:44px;padding:0 12px;border:1px solid #B9BEC5;border-radius:10px;font-size:16px}#cfgForm p{font-size:14px;color:var(--muted)}#cfgMsg.erro{color:var(--tarde);font-weight:700}#cfgMsg.ok{color:var(--ok);font-weight:700}
+#cfgForm label{font-weight:700}#cfgForm input{height:44px;padding:0 12px;border:1px solid #B9BEC5;border-radius:10px;font-size:16px}#cfgForm p{font-size:14px;line-height:1.45;color:var(--muted)}#cfgForm code{padding:1px 5px;border-radius:5px;background:#EDF0F3;color:var(--ink);overflow-wrap:anywhere}#cfgMsg.erro{color:var(--tarde);font-weight:700}#cfgMsg.ok{color:var(--ok);font-weight:700}
 .bts{display:flex;flex-wrap:wrap;gap:8px}.bts span{flex:1}.bts button{height:44px;padding:0 16px;border:1px solid #CBD2DA;border-radius:10px;background:#fff;font-weight:600}.bts .pri{border:0;background:var(--jt2);color:#fff}
 
 /* celular: mesma informação, uma coluna, com rolagem */
@@ -130,7 +130,7 @@ dialog{margin:auto;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 
   header{display:flex;flex-wrap:wrap;gap:8px;padding:8px 10px}.marca{flex:1 1 170px;min-width:0;white-space:normal}.marca img{height:38px}.marca h1{font-size:16px}.marca span{font-size:13px}
   .fim{flex:1 1 100%;order:2;justify-content:space-between;gap:8px}.rel{text-align:left}#clock{font-size:24px}.dia{justify-content:flex-start;font-size:14px}.dia button{width:44px;height:36px}.tools button,.tools a{height:44px}
   #fontes{order:3;flex:1 1 100%;gap:6px}#fontes li{flex:1;min-width:0;padding:4px 6px;white-space:normal}#fontes b{font-size:13px}#fontes small{font-size:12px}
-  #msg,#fora{font-size:14px;padding:8px 10px;text-align:left}
+  #msg,#fora{font-size:14px;padding:8px 10px;text-align:left}#msg button{display:block;width:100%;height:44px;margin:8px 0 0}
   #kpis{height:auto;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.k{min-height:132px;padding:8px;gap:4px}.k h3{font-size:12.5px;letter-spacing:.2px;white-space:normal}.k .n{font-size:34px}.k p{font-size:14px;white-space:normal}.k .f{font-size:13px}.k.vol,.k.receb{grid-column:1/-1;min-height:0}.k.receb{order:9}
   main{display:flex;flex-direction:column;gap:8px}.painel{flex:none;padding:8px 10px}.cab{gap:8px;flex-wrap:wrap}.cab h2{font-size:15px}.cab span{position:static;transform:none}#pAl{order:-1}
   .corpo{flex:none;overflow:visible}#horas{height:270px}.mapa{flex:none;height:320px}

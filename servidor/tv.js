@@ -3,7 +3,7 @@
    aberta, e entrega tudo junto em /api/tv/estado.
    Quem abre a tela precisa da chave TV_CHAVE (o repositório é público e a tela mostra motoristas, placas e a posição dos caminhões): a chave vira um cookie que
    nenhum script lê. As prioridades marcadas nas etiquetas também ficam só na memória.
-   O token do JMS muda e vence: fica só na memória do servidor, vem da tela (⚙) ou da extensão "ponte do JMS" e nunca é gravado nem devolvido.
+   O token do JMS muda e vence: fica só na memória do servidor, só entra colado à mão numa das telas (⚙) e nunca é gravado nem devolvido.
    Fonte que falha não apaga a última leitura: a tela recebe a hora dela e o motivo da falha. */
 const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const R = require('../public/tv-q7m4xk/regras.js'), { criarViagens } = require('./viagens.js'), { criarDescargas } = require('./descargas.js'), { criarMapbox } = require('./mapbox.js'), { ID } = require('./techis.js');

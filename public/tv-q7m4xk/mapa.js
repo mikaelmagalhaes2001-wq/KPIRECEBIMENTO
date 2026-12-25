@@ -84,10 +84,10 @@
   }
   function soltar() { sel = ''; cam = null; pedido = ''; $('mapaoLinhas').hidden = true; if (camadas) camadas.foco.clearLayers(); lista(); pinos(); }
 
-  /** x = { vem, fila, doca, agora, nome(v), kmDe(v), fundo: há mapa de fundo?, aviso, semToken } */
+  /** x = { vem, fila, doca, agora, nome(v), kmDe(v), fundo: há mapa de fundo?, aviso, pedeToken, semToken } */
   function desenhar(x) {
     d = x; if (!aberto() || !L()) return; if (!mapa) criar(); vestir();
-    $('mapaoAviso').textContent = [x.aviso, x.fundo ? '' : 'Mapa sem fundo e sem caminho pela estrada: falta MAPBOX_TOKEN no servidor.'].filter(Boolean).join(' '); if (sel && !achar(sel)) soltar(); lista();
+    $('mapaoAviso').textContent = [x.aviso, x.fundo ? '' : 'Mapa sem fundo e sem caminho pela estrada: falta MAPBOX_TOKEN no servidor.'].filter(Boolean).join(' '); $('mapaoToken').hidden = !x.pedeToken; if (sel && !achar(sel)) soltar(); lista();
     const ids = x.vem.filter((v) => v.pos).map((v) => v.id).sort().join(); if (ids !== vistos && !mexeu && !sel) { vistos = ids; mapa.invalidateSize(); enquadrar(); }   // até alguém mexer, o mapa mostra todos
     const k = JSON.stringify([x.fila.length, x.doca.length, x.vem.map((v) => [v.id, v.pos, x.kmDe(v), v.atrasado, v.fora])]); if (k !== chave) { chave = k; pinos(); desenharRastros(); if (sel) foco(achar(sel), false); }
     lerRastros(); if (sel) { const v = achar(sel); if (v.pos) buscarCaminho(v, false); }
