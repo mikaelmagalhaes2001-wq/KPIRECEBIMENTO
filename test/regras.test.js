@@ -71,3 +71,16 @@ test('desconsiderados: separa o que foi colado, soma a planilha e volta atrás',
   assert.ok(X.tem('dkgx00000000001') && X.tem('JBGX00000000002') && X.tem('SRTR00000000003')); assert.deepEqual([X.todos().get('DKGX00000000001').motivo, X.todos().get('JBGX00000000002').fonte, X.tipo('BR000000001'), X.tipo('SRTR1')], ['quebrou', 'planilha', 'pacote', 'viagem']);
   X.tirar('DKGX00000000001'); X.daPlanilha([]); assert.equal(X.todos().size, 0);
 });
+
+test('chegada apurada: vale a da Techis; hora impossível não vale e volta para a do pátio', () => {
+  const v = { chk: { quando: '2026-01-10 10:00:00', nome: 'João Silva', app: true }, motoristas: ['JOAO SILVA'], chegada: '2026-01-10 10:00:00', deslacre: '2026-01-10 11:00:00', saida: '2026-01-09 20:00:00' }, patio = { chegada: '2026-01-10 10:05:00', deslacre: '2026-01-10 11:00:00' }, c = (...h) => A.conferir(v, patio, 10, { chegadas: h }), so = (r) => [r.apurado.slice(11, 16), r.fonte, r.hora, r.techisRuim];
+  assert.deepEqual(so(c('2026-01-10 09:20:00')), ['09:20', 'Techis', 'dif', false]); assert.deepEqual(so(c('2026-01-10 11:30:00')), ['10:05', 'planilha', 'igual', true]);
+  assert.deepEqual(so(c('2026-01-09 10:00:00', '2026-01-10 09:55:00')), ['09:55', 'Techis', 'igual', false]); assert.deepEqual(so(A.conferir(v, patio, 10)), ['10:05', 'planilha', 'igual', false]);
+  assert.equal(A.conferir({ ...v, chk: null }, patio, 10, { chegadas: ['2026-01-10 09:20:00'] }).apurado, '2026-01-10 09:20:00');
+});
+test('Techis: os três nomes do mesmo pátio valem, os outros locais e viagem cancelada não', () => {
+  const { resumir } = require('../servidor/techis.js'), um = (destino, mais) => ({ status: { descricao: 'Finalizado' }, rota: { destino }, dataChegadaNoDestino: '10/01/2026 09:20', dataFim: '10/01/2026 15:00', ...mais }), h = (...l) => resumir(l).chegadas;
+  for (const d of ['MG CGE', 'PA MELI-CGE-MG', 'VIA VEREADOR JOAQUIM COSTA']) assert.deepEqual(h(um(d)), ['2026-01-10 09:20:00']);
+  assert.deepEqual(h(um('MG CHV'), um('CHECKPOINT ACÁCIAS (SENTIDO CGE)'), um('MG CGE', { status: { descricao: 'Cancelado' } }), um('MG CGE', { dataChegadaNoDestino: '' })), []);
+  assert.deepEqual(h(um('MG CGE', { dataChegadaNoDestino: '', checkpointsExecutados: [{ tipo: 'Origem', local: 'MG CGE', chegadaExecutada: '10/01/2026 01:00' }, { tipo: 'Destino', local: 'MG CGE', chegadaExecutada: '10/01/2026 08:00' }] })), ['2026-01-10 08:00:00']);
+});

@@ -74,11 +74,27 @@ test('planilha: segredo colado com aspas, espaço ou a linha inteira do arquivo 
 
 test('/saude diz se a planilha abriu, sem dados nem segredo', async () => {
   const saude = async (x) => { const b = await abrir(cfg(x)); let j; for (let i = 0; i < 40; i++) { j = (await pega(b + '/saude')).j; if (j.planilha !== 'ainda não lida') break; await new Promise((ok) => setTimeout(ok, 25)); } return j; };
-  assert.deepEqual(await saude({ aquecer: true }), { ok: true, planilha: 'lida' });
-  assert.deepEqual(await saude({ aquecer: true, secret: 'errado' }), { ok: true, planilha: 'erro', codigo: 10014 });
-  assert.deepEqual(await saude({ aquecer: true, secret: '' }), { ok: true, planilha: 'desligada' });
+  assert.deepEqual(await saude({ aquecer: true }), { ok: true, planilha: 'lida', techis: 'desligado' });
+  assert.deepEqual(await saude({ aquecer: true, secret: 'errado' }), { ok: true, planilha: 'erro', codigo: 10014, techis: 'desligado' });
+  assert.deepEqual(await saude({ aquecer: true, secret: '' }), { ok: true, planilha: 'desligada', techis: 'desligado' });
 });
 
 test('JMS fora do ar vira mensagem clara', async () => {
   const r = await pega(await abrir(cfg({ jms: 'http://127.0.0.1:1' })) + PAGE, TOKEN); assert.equal(r.status, 502); assert.match(r.j.erro, /não alcançou o JMS/);
+});
+
+test('Techis: só com token do JMS, só horários, e pede o acesso uma vez', async () => {
+  const b = await abrir(cfg({ techis: falso.url, usuarioTechis: 'techis', senhaTechis: SEGREDO })), rota = '/api/techis?ids=TESTE00001,TESTE00002,TESTE00006,TESTE00007';
+  assert.equal((await pega(b + rota)).status, 401); assert.equal((await pega(b + rota, 'errado')).status, 401);
+  const { status, j } = await pega(b + rota, TOKEN), t = JSON.stringify(j); assert.equal(status, 200); assert.equal(j.configurada, true);
+  assert.deepEqual(Object.keys(j.viagens).sort(), ['TESTE00001', 'TESTE00002', 'TESTE00006', 'TESTE00007']); assert.match(j.viagens.TESTE00001.chegadas[0], /^\d{4}-\d\d-\d\d \d\d:\d\d:00$/);
+  assert.deepEqual([j.viagens.TESTE00006.chegadas, j.viagens.TESTE00007], [[], { chegadas: [], fim: false, achou: false }]); assert.doesNotMatch(t, /cpf|motorista|JO[ÃA]O|MARIA|00000000000|acesso/i);
+  const n = () => falso.pedidos.filter((p) => p.caminho.includes('/rest/')).length, antes = n(); await pega(b + rota, TOKEN); assert.ok(n() - antes <= 1, 'terminada fica guardada'); assert.equal(falso.pedidos.filter((p) => p.caminho.endsWith('/autenticacao/login')).length, 1);
+  for (const ids of ['', 'x', '../../login', Array.from({ length: 41 }, (_, i) => 'TESTE' + (10000 + i)).join()]) assert.equal((await pega(b + '/api/techis?ids=' + encodeURIComponent(ids), TOKEN)).status, 400);
+});
+test('Techis: desligada avisa, senha errada não é repetida', async () => {
+  assert.deepEqual((await pega(base + '/api/techis?ids=TESTE00001', TOKEN)).j, { configurada: false, viagens: {} });
+  const b = await abrir(cfg({ techis: falso.url, usuarioTechis: 'techis', senhaTechis: 'errada' })), n = () => falso.pedidos.filter((p) => p.caminho.endsWith('/autenticacao/login')).length, antes = n();
+  for (let i = 0; i < 3; i++) { const r = await pega(b + '/api/techis?ids=TESTE00001', TOKEN); assert.equal(r.status, 502); assert.match(r.j.erro, /recusou o usuário ou a senha/); } assert.equal(n() - antes, 1);
+  assert.equal((await (await fetch(b + '/saude')).json()).techis, 'ligado');
 });

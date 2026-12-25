@@ -17,7 +17,7 @@ Quando o JMS não tem a chegada, o deslacre ou o fim da descarga, valem o CHECK-
 - **Evolução:** os três últimos meses lado a lado, semana a semana, e a tabela mês a mês. Os meses mais antigos só são lidos quando alguém pede.
 - **Carta de controle:** o resultado de cada dia com a média e os limites calculados dos próprios dados. Nos percentuais é uma carta p (média ± 3 desvios, conforme o número de viagens do dia); na espera no pátio, uma carta de valores individuais (média ± 2,66 × amplitude móvel média). Marca o dia fora dos limites e as sequências de 8 dias ou mais do mesmo lado da média. Os limites não são meta.
 - **Fechamento do mês:** o resultado oficial ao lado do que seria sem desconsiderar nada, o mês anterior e a lista das viagens desconsideradas com o motivo. O botão Excel gera o arquivo do fechamento. O mês é o da chegada ao CGE; um mês não muda mais quando é lido depois de 10 dias do fim.
-- **Check-in:** lista só as anomalias. Compara o nome de quem fez o check-in no CGE com o do motorista da viagem, e a hora do check-in com o CHECK-IN anotado na planilha do pátio (tolerância de 10 min, que dá para mudar na tela). Mostra também se o check-in foi pelo app do motorista ou por um usuário do JMS. Quando falta um dos nomes, a viagem não conta como anomalia de nome.
+- **Check-in:** abre com as anomalias; as viagens normais ficam a um clique. Compara o nome de quem fez o check-in no CGE com o do motorista da viagem, e a hora do check-in com a **chegada apurada** (tolerância de 10 min, que dá para mudar na tela). A chegada apurada é a do rastreamento da Techis; quando ela não tem hora, ou a hora é impossível (depois do deslacre ou antes da saída da origem), vale o CHECK-IN da planilha do pátio. A fonte aparece ao lado de cada hora. Mostra também se o check-in foi pelo app do motorista ou por um usuário do JMS. Quando falta um dos nomes, a viagem não conta como anomalia de nome.
 
 Cada viagem é lida do JMS uma vez e fica guardada no navegador de quem lê, por até 12 meses. Apagar o token apaga também o que estava guardado.
 
@@ -63,11 +63,14 @@ Terceira página, também sem nenhum link apontando para ela. Mostra, por veícu
 | `FEISHU_APP_ID` | App ID do app do Feishu que lê a planilha |
 | `FEISHU_APP_SECRET` | App Secret do mesmo app |
 | `FEISHU_PLANILHA` | link da planilha (`https://…/sheets/…`) |
+| `TECHIS_USUARIO` e `TECHIS_SENHA` | acesso ao portal da Techis, de onde sai a chegada apurada do check-in |
 | `PORT` | porta do servidor (padrão 3000) |
 
 Sem as três do Feishu a página funciona só com os horários do JMS.
 
-**Nunca coloque o App Secret em um arquivo do repositório.** Use as variáveis da hospedagem ou um arquivo `.env`, que o Git ignora.
+Sem as duas da Techis a chegada apurada fica com a hora do pátio.
+
+**Nunca coloque o App Secret nem a senha da Techis em um arquivo do repositório.** Use as variáveis da hospedagem ou um arquivo `.env`, que o Git ignora.
 
 ## Rodar no computador
 
@@ -82,7 +85,7 @@ Para ver a tela com viagens inventadas, sem JMS nem Feishu: `npm run simulado` (
 
 1. Em [render.com](https://render.com), entre com o GitHub.
 2. **New > Blueprint** e escolha este repositório. O `render.yaml` já traz a configuração.
-3. Preencha as três variáveis do Feishu quando ele pedir e confirme.
+3. Preencha as variáveis do Feishu e da Techis quando ele pedir e confirme.
 
 Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS viaja em cada consulta.
 
@@ -90,5 +93,5 @@ Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS via
 
 - Celular e tablet (até 900 px de largura): as três páginas trocam as tabelas largas por cartões, sem rolar para o lado; no computador e na TV nada muda.
 - `public/`: as páginas. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `gestao.js` as visões de gestão, `memoria.js` guarda as viagens lidas, `expurgo.js` a lista e a janela de desconsiderados, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens fixas no código que nenhuma página lê. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
-- `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha.
+- `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha; `techis.js` lê a chegada no CGE pelo rastreamento.
 - `test/`: testes (`npm test`) e os dados inventados.

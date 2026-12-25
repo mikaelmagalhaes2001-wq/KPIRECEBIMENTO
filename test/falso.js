@@ -97,6 +97,13 @@ async function subir(n = 60, passo = 5, comExpedicao = false, expurgo = null) {
         { sortNum: 1, networkCode: '1', networkName: v.origem, optLoadEndTime: mais(v.lacre, -15), lockTime: v.lacre, actualDepartureTime: v.saida },
         { sortNum: 2, networkCode: A.BASE, networkName: 'MG CGE', plannedArrivalTime: v.plano, actualArrivalTime: v.semChegada ? null : v.chegada, unlockTime: v.deslacre, optUnloadEndTime: v.semFim ? null : v.invertida ? mais(v.deslacre, -30) : v.fim }] } } });
     }
+    if (u.pathname.endsWith('/autenticacao/login')) { const c = await lerCorpo(req); return c.user === 'techis' && c.password === SEGREDO ? res.writeHead(200).end('acesso-' + pedidos.length) : json({ erro: 'não' }, 401); }
+    if (u.pathname.includes('/rest/v1/viagens/')) {
+      if (!/^acesso-/.test(req.headers.authorization || '')) return json({}, 401);
+      const i = vs.findIndex((x) => x.id === u.pathname.split('/').pop()), v = vs[i]; if (!v || i % 7 === 6) return json({ viagens: [] }, 202);   // 1 em 7 sem registro, 1 em 6 sem chegada, 1 em 8 só depois do deslacre
+      const br = (s) => s && `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)} ${s.slice(11, 16)}`, h = i % 6 === 5 ? '' : i % 8 === 1 ? mais(v.deslacre, 90) : mais(v.chegada, i % 10 === 3 ? -70 : -4);
+      return json({ viagens: [{ status: { descricao: 'Finalizado' }, rota: { destino: i % 3 ? 'MG CGE' : 'VIA VEREADOR JOAQUIM COSTA', checkpoints: [] }, dataChegadaNoDestino: br(h), dataFim: br(mais(v.deslacre, 200)), motorista: { nomeMotorista: v.motorista, cpfMotorista: '00000000000' }, checkpointsExecutados: null }] }, 202);
+    }
     if (u.pathname.endsWith('/tenant_access_token/internal')) {
       return (await lerCorpo(req)).app_secret === SEGREDO ? json({ code: 0, tenant_access_token: 't', expire: 7200 }) : json({ code: 10014, msg: 'app secret invalid' });
     }

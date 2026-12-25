@@ -79,18 +79,24 @@
     if (x.length > y.length) [x, y] = [y, x];
     return x[0] === y[0] && x.every((p) => y.includes(p));
   }
-  /** confere o check-in de uma viagem que chegou. x = linha da planilha; tol = minutos aceitos de diferença.
-      quem: igual | outro | sem (o JMS não diz quem fez). hora: igual | dif | sem (o pátio não anotou a chegada).
-      A chegada apurada é o CHECK-IN da planilha do pátio: a chegada do JMS costuma ser o próprio check-in, então só entra quando é diferente dele */
-  function conferir(v, x, tol) {
-    const k = v.chk, r = { quem: 'sem', hora: 'sem', dif: null, apurado: '', fonte: '', feito: !!k };
+  /** chegada no CGE pelo rastreamento (Techis): { hora, ruim }. Só vale hora possível: depois da saída da origem e até o deslacre. ruim = havia hora, mas impossível */
+  function chegadaTechis(v, t) {
+    const l = (t && t.chegadas) || [], h = l.find((c) => (!v.deslacre || c <= v.deslacre) && (!v.saida || c >= v.saida)) || ''; return { hora: h, ruim: !h && l.length > 0 };
+  }
+  /** confere o check-in de uma viagem que chegou. x = linha da planilha; t = resposta da Techis; tol = minutos aceitos de diferença.
+      quem: igual | outro | sem (o JMS não diz quem fez). hora: igual | dif | sem (não há chegada apurada).
+      A chegada apurada é a do rastreamento da Techis (pedido de 25/12/2026); sem ela, o CHECK-IN da planilha do pátio. A chegada do JMS costuma ser o próprio
+      check-in, então só entra quando é diferente dele */
+  function conferir(v, x, tol, t) {
+    const k = v.chk, r = { quem: 'sem', hora: 'sem', dif: null, apurado: '', fonte: '', feito: !!k }, tc = chegadaTechis(v, t); r.techisRuim = tc.ruim;
+    const p = x && x.chegada && x.chegada !== x.deslacre && x.chegada !== v.deslacre ? x.chegada : '';
+    if (tc.hora) Object.assign(r, { apurado: tc.hora, fonte: 'Techis' }); else if (p) Object.assign(r, { apurado: p, fonte: 'planilha' });
     if (!k) return Object.assign(r, { anomalia: true });
     const nomes = v.motoristas || [];
     if (k.nome && nomes.some((n) => mesmoNome(n, k.nome))) r.quem = 'igual';
     else if (nomes.length && palavras(k.nome).length > 1) r.quem = 'outro';   // um nome só ("JOSE") não basta para dizer que é outra pessoa
-    const p = x && x.chegada && x.chegada !== x.deslacre && x.chegada !== v.deslacre ? x.chegada : '';
     const jms = v.chegada && !v.chegPlanilha ? v.chegada : '';
-    if (p) Object.assign(r, { apurado: p, fonte: 'planilha' }); else if (jms && Math.abs(minutos(jms, k.quando)) > tol) Object.assign(r, { apurado: jms, fonte: 'JMS' });
+    if (!r.apurado && jms && Math.abs(minutos(jms, k.quando)) > tol) Object.assign(r, { apurado: jms, fonte: 'JMS' });
     if (r.apurado) { r.dif = minutos(r.apurado, k.quando); r.hora = Math.abs(r.dif) <= tol ? 'igual' : 'dif'; }
     return Object.assign(r, { anomalia: r.quem === 'outro' || r.hora === 'dif' });
   }
@@ -226,7 +232,7 @@
     return montar(r, (d.shipmentDetail || {}).tmsShipmentStopVOList, d);
   }
 
-  const API = { VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, checkin, mesmoNome, conferir, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, completa, resumo, porDia, listar, ler };
+  const API = { VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, checkin, mesmoNome, conferir, chegadaTechis, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, completa, resumo, porDia, listar, ler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ANREC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

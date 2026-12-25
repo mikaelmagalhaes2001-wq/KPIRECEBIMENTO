@@ -1,12 +1,13 @@
 'use strict';
-/* Servidor da página KPI Recebimento. Faz três coisas:
+/* Servidor da página KPI Recebimento. Faz quatro coisas:
    1) entrega os arquivos de public/
    2) /api/jms/...    repassa ao JMS só as consultas das telas (somente leitura), com o token de quem está usando
    3) /api/planilha   lê a planilha do Feishu com o App Secret guardado no servidor, só para quem tem um token do JMS válido
-   O navegador não consegue fazer 2 e 3 sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret não pode ir para a página.
+   4) /api/techis     lê a chegada no CGE pelo rastreamento da Techis, com o usuário guardado no servidor, também só para quem tem token válido
+   O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página.
    O token do JMS passa por aqui a cada consulta e não é gravado nem registrado em log. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');
-const { criarLeitor, limpaValor } = require('./feishu.js');
+const { criarLeitor, limpaValor } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js');
 const { BASE, agoraBR } = require('../public/analiserecebcore.js');
 
 const PUBLICO = path.join(__dirname, '..', 'public');
@@ -31,7 +32,7 @@ const CONSULTAS = new Map(Object.entries({
   'tmsBranchTrackingDetail/loading/scan/page': { url: '/transportation/tmsBranchTrackingDetail/loading/scan/page', rota: 'brancTaskTrackSearchLoading', prazo: 90, campos: REMESSAS }
 }));
 const LISTA = CONSULTAS.get('tmsShipment/page'), MAX_CORPO = 64 * 1024;
-const VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 60e3;
+const MAX_IDS = 40, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 60e3;
 const TOKEN_RUIM = /token|login|expir|登录/i;
 
 class Falha extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -56,12 +57,13 @@ async function lerCorpo(req) {
   return j;
 }
 
-/** op = { appId, secret, planilha, aquecer?, jms?, feishu? } (aquecer lê a planilha já ao iniciar; jms e feishu trocam os endereços nos testes) */
+/** op = { appId, secret, planilha, usuarioTechis?, senhaTechis?, aquecer?, jms?, feishu?, techis? } (aquecer lê a planilha já ao iniciar; jms, feishu e techis trocam os endereços nos testes) */
 function criarServidor(op = {}) {
   const JMS = op.jms || 'https://gw.jtjms-br.com';
   const arquivos = carregarArquivos();
   const [appId, secret, link] = [op.appId, op.secret, op.planilha].map(limpaValor);
   const lerREC = appId && secret && link ? criarLeitor({ appId, secret, planilha: link, base: op.feishu }) : null;
+  const [usuario, senha] = [op.usuarioTechis, op.senhaTechis].map(limpaValor), lerTechis = usuario && senha ? criarTechis({ usuario, senha, base: op.techis }) : null;
   const tokensBons = new Map(); // resumo do token -> até quando vale sem perguntar de novo ao JMS
   let rec = { em: 0, pedido: null };
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
@@ -127,10 +129,15 @@ function criarServidor(op = {}) {
       const post = !!(consulta && consulta.corpo);
       if (post ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') throw new Falha(405, 'só consulta');
       const token = String(req.headers.authtoken || '').trim() || (/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '') || [])[1] || '', agente = req.headers['user-agent'];
-      if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado }));
+      if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado, techis: lerTechis ? 'ligado' : 'desligado' }));
       if (u.pathname === '/api/planilha') {
         await exigirToken(token, agente);
         return responder(req, res, 200, JSON.stringify(lerREC ? await planilha() : { configurada: false, linhas: [] }));
+      }
+      if (u.pathname === '/api/techis') {
+        await exigirToken(token, agente); if (!lerTechis) return responder(req, res, 200, '{"configurada":false,"viagens":{}}');
+        const ids = [...new Set((u.searchParams.get('ids') || '').toUpperCase().split(',').filter(Boolean))]; if (!ids.length || ids.length > MAX_IDS || !ids.every((x) => ID.test(x))) throw new Falha(400, 'pedido inválido');
+        const viagens = await lerTechis(ids).catch((e) => { throw new Falha(502, e.message); }); return responder(req, res, 200, JSON.stringify({ configurada: true, viagens }));
       }
       if (u.pathname.startsWith('/api/jms/')) {
         if (!consulta) throw new Falha(404, 'consulta não permitida');

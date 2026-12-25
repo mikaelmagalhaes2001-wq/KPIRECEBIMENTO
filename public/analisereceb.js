@@ -46,7 +46,7 @@
 
   const S = { de: A.somaDia(hoje(), -6), ate: hoje(), origem: '', busca: '', f: null, ord: 'chegada', desc: true, mostra: PAGINA,
     vista: 'periodo', viagens: [], viagensFora: [], todas: [], fora: [], cache: new Map(), meses: {}, pedidos: new Set(), naFila: new Set(), mesFech: '', mesCarta: '', ind: 's', fChk: '', tol: 10, inicio: Date.now(),
-    fs: { mapa: null, em: 0, erro: '', sem: false }, vez: 0, lendo: false, prog: 0, msg: '', erro: '', falhas: 0, lidoEm: 0, acao: '' };
+    fs: { mapa: null, em: 0, erro: '', sem: false }, tc: { mapa: new Map(), lendo: false, falta: 0, erro: '', sem: false, em: 0 }, vez: 0, lendo: false, prog: 0, msg: '', erro: '', falhas: 0, lidoEm: 0, acao: '' };
 
   // ---------- JMS (somente consulta) ----------
   class SemSessao extends Error {} // falta o token ou o JMS recusou: quem resolve é o botão do token
@@ -94,6 +94,29 @@
     const noPeriodo = (v) => v.dia >= S.de && v.dia <= S.ate; S.viagens = S.todas.filter(noPeriodo); S.viagensFora = S.fora.filter(noPeriodo);
   }
 
+  // ---------- rastreamento da Techis (somente leitura): chegada apurada do check-in ----------
+  /** viagem terminada na Techis não muda mais; as outras são relidas de tempos em tempos enquanto são recentes */
+  function techisVencida(v) {
+    const x = S.tc.mapa.get(v.id); if (!x) return true; const idade = Date.now() - x.em;
+    return v.dia >= A.somaDia(hoje(), -3) ? idade >= (x.fim && x.chegadas.length ? 6 * 60 : CICLO_MIN) * MIN : !x.fim && idade >= 24 * 60 * MIN;
+  }
+  /** só para as viagens da tela do check-in, das mais novas para as mais antigas, em lotes */
+  async function lerTechis() {
+    const T = S.tc, tk = (tkSalvo() || {}).valor; if (T.lendo || !tk || S.vista !== 'checkin' || (T.erro || T.sem) && Date.now() - T.em < CICLO_MIN * MIN) return;
+    let fila = S.viagens.filter(techisVencida).map((v) => v.id); if (!fila.length) return; T.lendo = true; T.erro = ''; T.falta = fila.length; desenhar();
+    try {
+      while (fila.length && S.vista === 'checkin') {
+        const lote = fila.slice(0, 20), { status, json: j } = await buscar('/api/techis?ids=' + lote.map(encodeURIComponent).join(','), tk, 120);
+        if (j.erro || !j.viagens) throw new Error(j.erro || 'o servidor da página respondeu ' + status);
+        T.sem = !j.configurada; T.em = Date.now(); if (T.sem) break;
+        const pares = Object.entries(j.viagens).map(([id, x]) => [id, { chegadas: x.chegadas, fim: x.fim, achou: x.achou, em: Date.now() }]); for (const [id, x] of pares) T.mapa.set(id, x); guardar(pares.map(([id, x]) => ['t:' + id, x]));
+        const feitas = new Set(lote); fila = S.viagens.filter((v) => !feitas.has(v.id) && fila.includes(v.id)).map((v) => v.id); T.falta = fila.length; desenhar();
+        if (!pares.length) throw new Error('a Techis não devolveu nenhuma viagem');
+      }
+    } catch (e) { T.erro = String((e && e.message) || e); T.em = Date.now(); }
+    T.lendo = false; T.falta = 0; desenhar();
+  }
+
   // ---------- leitura: o que a visão mostra e, em segundo plano, os três últimos meses ----------
   const MIN = 60e3, DO_PERIODO = ['periodo', 'checkin'], Mem = window.Memoria;
   /** viagens guardadas neste navegador. Sem token elas não aparecem */
@@ -101,6 +124,7 @@
     try {
       const m = new Map(await Mem.tudo()), corte = A.somaMes(hoje().slice(0, 7), -12) + '-01', velhas = [];
       if (m.get('versao') !== A.VERSAO) { await Mem.limpar(); await Mem.gravar([['versao', A.VERSAO]]); return; }   // guardadas com regra antiga: lê de novo
+      for (const [k, x] of m) if (k.startsWith('t:') && x && x.chegadas) { if (x.em < Date.now() - 400 * 864e5) velhas.push(k); else S.tc.mapa.set(k.slice(2), x); }
       for (const [k, v] of m) if (k.startsWith('v:')) { if (v && v.dia && v.dia < corte) velhas.push(k); else if (!S.cache.has(k.slice(2))) S.cache.set(k.slice(2), v); }
       S.meses = Object.fromEntries(Object.entries(m.get('meses') || {}).filter(([x]) => x + '-01' >= corte)); if (velhas.length) await Mem.apagar(velhas);
     } catch (_) { S.semMemoria = true; }
@@ -158,7 +182,7 @@
     if (token && !S.carregou) { S.carregou = S.lendo = true; andamento(); await carregar(); if (!vale()) return; juntar(); }
     const fila = tarefas(forcar); S.naFila = new Set(fila.map((t) => t.mes).filter(Boolean)); S.lendoPeriodo = doPeriodo() ? S.de + S.ate : '';
     S.lendo = fila.some((t) => !t.fundo); S.fundo = !S.lendo && !!fila.length; S.erro = S.acao = S.erroFundo = ''; S.falhas = 0; S.prog = 0.03; S.msg = ''; desenhar();
-    const planilha = atualizarPlanilha().catch(() => {}); if (!fila.length) { S.msg = ''; await planilha; return; }   // tudo guardado e em dia: a planilha confirma o token
+    const planilha = atualizarPlanilha().catch(() => {}); if (!fila.length) { S.msg = ''; await planilha; lerTechis(); return; }   // tudo guardado e em dia: a planilha confirma o token
     const frenteFeita = async () => { S.msg = 'lendo a planilha do Feishu…'; andamento(); await planilha; if (!vale()) return; S.lendo = false; S.lendoPeriodo = ''; S.fundo = true; S.msg = ''; juntar(); desenhar(); };
     try {
       for (const t of fila) {
@@ -168,10 +192,11 @@
       }
       if (S.lendo) await frenteFeita(); if (!vale()) return;
     } catch (e) { if (!vale()) return; S.vez++; S.erro = String((e && e.message) || e); S.acao = e instanceof SemSessao ? 'token' : ''; juntar(); }
-    S.lendo = S.fundo = false; S.naFila = new Set(); S.lendoPeriodo = ''; S.msg = ''; S.prog = 0; desenhar();
+    S.lendo = S.fundo = false; S.naFila = new Set(); S.lendoPeriodo = ''; S.msg = ''; S.prog = 0; desenhar(); if (!S.erro) lerTechis();
   }
   /** lê só se a visão aberta precisa de algo que não está sendo lido */
   function lerSePreciso() {
+    if (!S.lendo && !S.erro) lerTechis();
     const lendoIsso = doPeriodo() ? S.lendo && S.lendoPeriodo === S.de + S.ate : (S.lendo || S.fundo) && G.meses().every((m) => S.naFila.has(m) || !vencido(m));
     if (!lendoIsso && (doPeriodo() ? periodoVencido() : G.meses().some(vencido))) ler(false);
   }
