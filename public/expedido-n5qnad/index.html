@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#222529">
-<title>Expedido e Não Chegou · CGE</title><link rel="icon" type="image/png" sizes="32x32" href="/icons/icon32.png"><link rel="stylesheet" href="app.css"></head>
+<title>Expedido e Não Chegou · CGE</title><link rel="icon" type="image/png" sizes="32x32" href="/icons/icon32.png"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="/menu.css"></head>
 <body>
 <header>
   <img src="/icons/caminhao-jt.png" alt="">
@@ -46,10 +46,10 @@
   <p>1. Abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter.<br>3. Cole aqui embaixo.</p>
   <p class="cel">No celular não há F12: copie o token no computador, passe para este aparelho só por um meio seu e cole abaixo.</p>
   <input id="tk" type="password" autocomplete="off" spellcheck="false">
-  <p class="pq">Fica guardado só neste navegador e vale também para as outras páginas deste endereço. Quem tem o token entra com o seu acesso: não mande para ninguém.</p>
+  <p class="pq">Fica guardado neste navegador e vale para todas as páginas deste endereço; se este aparelho usa a TV de Recebimento, fica também na memória do servidor, para as TVs. Quem tem o token entra com o seu acesso: não mande para ninguém.</p>
   <p id="info" role="status"></p>
   <div class="f"><button type="button" id="apagar">Apagar token</button><button type="button" id="fechar">Fechar</button><button type="submit" class="p" id="salvar">Testar e salvar</button></div>
 </form></dialog>
 <dialog id="ver"><div class="vh"><h3 id="verT"></h3><button type="button" id="verX">Excel deste veículo</button><button type="button" id="verF">Fechar</button></div><div class="tbl"><table class="rems"><thead><tr><th>Remessa</th><th>Saca / lote</th><th>Bipe de carregamento</th><th>Próxima parada</th><th>Destino final</th></tr></thead><tbody id="verC"></tbody></table></div><p id="verN"></p></dialog>
-<script src="/ignorar.js"></script><script src="/excel.js"></script><script src="/tokenjms.js"></script><script src="/expurgo.js"></script><script src="navegador.js"></script><script src="/analiserecebcore.js"></script><script src="core.js"></script><script src="app.js"></script>
+<script src="/ignorar.js"></script><script src="/excel.js"></script><script src="/tokenjms.js"></script><script src="/expurgo.js"></script><script src="navegador.js"></script><script src="/analiserecebcore.js"></script><script src="core.js"></script><script src="/memoria.js"></script><script src="/menu.js"></script><script src="app.js"></script>
 </body></html>

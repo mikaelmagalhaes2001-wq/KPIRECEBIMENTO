@@ -92,7 +92,7 @@
     const k = JSON.stringify([x.fila.length, x.doca.length, x.vem.map((v) => [v.id, v.pos, x.kmDe(v), v.atrasado, v.fora])]); if (k !== chave) { chave = k; pinos(); desenharRastros(); if (sel) foco(achar(sel), false); }
     lerRastros(); if (sel) { const v = achar(sel); if (v.pos) buscarCaminho(v, false); }
   }
-  const endereco = (m) => history.replaceState(null, '', location.pathname + (m ? '?mapa' : ''));
+  const endereco = (m) => { history.replaceState(null, '', location.pathname + (m ? '?mapa' : '')); dispatchEvent(new Event('menu:onde')); };
   function abrir() { if (aberto() || !d) return; $('mapao').hidden = false; mexeu = false; vistos = '-'; chave = linhas = ''; endereco(true); desenhar(d); $('mapaoFecha').focus(); }
   function fechar() { if (camadas) soltar(); $('mapao').hidden = true; endereco(false); }
   $('mapaoFecha').onclick = fechar; $('mapaoTodos').onclick = () => { soltar(); mexeu = false; enquadrar(); };
@@ -100,5 +100,5 @@
   $('mapaoLista').onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) escolher(b.dataset.id, true); };
   document.querySelector('.mbotoes').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.fundo) liga.fundo = b.dataset.fundo; else liga[b.dataset.liga] = !liga[b.dataset.liga]; gravar('mapa', liga); vestir(); rastrosEm = 0; desenharRastros(); lerRastros(); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && aberto() && $('chamada').hidden && !$('cfg').open) { if (sel) { soltar(); enquadrar(); } else fechar(); } }); addEventListener('resize', () => { if (mapa && aberto()) mapa.invalidateSize(); });
-  root.TVMAPA = { abrir, fechar, aberto, emUso: () => aberto() && Date.now() - toque < EM_USO, desenhar, pedido: () => /[?&]mapa\b/.test(location.search) };
+  root.TVMAPA = { abrir, fechar, aberto, emUso: () => aberto() && Date.now() - toque < EM_USO, desenhar, pronto: () => !!d, pedido: () => /[?&]mapa\b/.test(location.search), viagemPedida: () => new URLSearchParams(location.search).get('mapa') || '', escolher: (id) => escolher(id, false) };
 })(window);

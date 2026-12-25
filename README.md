@@ -1,6 +1,18 @@
-# KPI Recebimento · CGE
+# Recebimento · CGE
 
-Página web com os tempos de cada viagem que chega ao MG CGE (as que terminam aqui e as que param e seguem). Era uma extensão do Chrome; agora abre em qualquer navegador, inclusive no celular.
+Páginas web do recebimento do MG CGE. Eram extensões do Chrome; agora abrem em qualquer navegador, inclusive no celular.
+
+## Página principal e menu
+
+O endereço do site abre a página principal: um quadro por módulo com os números do momento e a lista do que precisa de atenção. O mesmo menu lateral aparece em todos os módulos (no celular, pelo botão ☰): KPI Recebimento (`/kpi/`), Expedido e Não Chegou, TV de Recebimento, Mapa de veículos e Fila do pátio. Na TV em tela cheia e no Painel de TV do Expedido o menu some.
+
+- **Token do JMS:** colado uma vez, em qualquer página ou no menu, vale para todas; as abas já abertas recebem na hora. O menu mostra se ele está ativo, faltando ou vencido. Se o aparelho usa a TV, o token vai também para ela.
+- **Mesmos números:** a página principal usa os mesmos arquivos de regra e as mesmas leituras guardadas de cada módulo. O que uma aba lê do JMS as outras aproveitam, e a principal só lê quando nenhuma leu há pouco. Desconsiderados, ENC lançado e prioridades da fila também valem em todas.
+- **Dias diferentes:** cada módulo conta o dia do seu jeito, e o quadro diz qual: KPI pelo dia da chegada, Expedido das 06h às 06h e TV das 22h às 22h. Por isso o recebido de um não é igual ao do outro.
+
+## KPI Recebimento
+
+Os tempos de cada viagem que chega ao MG CGE (as que terminam aqui e as que param e seguem).
 
 | Indicador | Mede | Limite |
 |---|---|---|
@@ -40,7 +52,7 @@ O JMS só aceita pedidos vindos do site dele, e o App Secret do Feishu não pode
 
 ## Página Produtividade
 
-Há uma segunda página, com recebimento, produção, expedição e piso por dia operacional. De propósito, nenhuma página aponta para ela: só abre quem tem o endereço. Ela usa o mesmo token do JMS e não lê nada sem ele.
+Uma página à parte, com recebimento, produção, expedição e piso por dia operacional. De propósito, nenhuma página aponta para ela: só abre quem tem o endereço. Ela usa o mesmo token do JMS e não lê nada sem ele.
 
 - **JMS:** lê a Consulta das bipagens enquanto a página estiver aberta e guarda um resumo por dia no navegador. O turno escolhido na tela é lido primeiro, e o que ainda não foi lido aparece marcado. O recebido é toda remessa ou saca com bipe de descarga (sorter, coletor ou balança), uma vez, na hora do 1º bipe, sem o que já tinha chegado no dia anterior; um dia só fecha 1 h depois de acabar, já com os bipes que o coletor mandou atrasados. O JMS embaralha as páginas das listas longas (repete uns bipes e perde outros), então cada consulta pega só o intervalo que cabe em uma página.
 - **Sorter:** só responde na rede da empresa, então os números vêm da planilha Sort Trace Data que ele exporta (botão "Planilha do sorter"), lida no próprio navegador. Conta a peça que saiu do sorter, na hora em que entrou; com mensagem de exceção é rejeito. Sem a planilha, a produção mostra só o manual e a tela avisa.
@@ -48,7 +60,7 @@ Há uma segunda página, com recebimento, produção, expedição e piso por dia
 
 ## Página Expedido e Não Chegou
 
-Terceira página, também sem nenhum link apontando para ela. Mostra, por veículo, o que foi carregado e não foi descarregado, chegando no CGE e saindo do CGE. No recebimento, o prazo é de 5 h a partir do deslacre (aviso às 4h30).
+Mostra, por veículo, o que foi carregado e não foi descarregado, chegando no CGE e saindo do CGE. No recebimento, o prazo é de 5 h a partir do deslacre (aviso às 4h30).
 
 - **Número:** é a lista "carregado mas não descarregado" do próprio JMS. Só entram veículos já deslacrados. Planejado = recebido + em descarga + expedido e não chegou. "Não descarregado" é falta do bipe de descarga daquela viagem; a remessa pode ter outro bipe no destino.
 - **Quando vira "não chegou":** com a descarga concluída, com 5 h do deslacre ou, no recebimento, com o ENC lançado, o que vier primeiro. Antes disso a falta aparece como "em descarga". Descarga concluída é a hora de término do descarregamento da operação no JMS, na base onde o veículo descarrega. No recebimento, o DESLACRE e o TÉRMINO DESCARGA da planilha do Feishu valem quando o JMS não tem o horário, com a marca "Feishu". O veículo concluído aparece como "Concluído com falta" também depois das 5 h; "Tempo esgotado" é o que passou das 5 h sem conclusão. Na expedição, a viagem secundária não traz o término no JMS, então valem as 5 h.
@@ -58,7 +70,7 @@ Terceira página, também sem nenhum link apontando para ela. Mostra, por veícu
 
 ## TV de Recebimento
 
-Página avulsa para a TV da operação, que também funciona no celular. Tem endereço e **chave** próprios: nenhuma outra página aponta para ela, e sem a chave (`TV_CHAVE`) o servidor não entrega nada, porque ela mostra motorista, placa, telefone e a posição dos caminhões. A chave vai uma vez no fim do endereço (`…/#chave`), vira cookie naquele aparelho e some da barra.
+Tela para a TV da operação, que também funciona no celular. Tem **chave** própria: sem ela (`TV_CHAVE`) o servidor não entrega nada, porque ela mostra motorista, placa, telefone e a posição dos caminhões. A chave é digitada uma vez, na TV ou na página principal, ou vai no fim do endereço (`…/#chave`); vira cookie naquele aparelho e some da barra.
 
 - **Recebido:** cada pacote conta uma vez, na hora do primeiro bipe de descarga da viagem no JMS ("Monitoramento de descarga do veículo"). Não contam a etiqueta de saca nem o bipe da balança. O total de bipes de quem está na doca é conferido a cada 30 s. Sem o JMS vale a QTD RECEBIDA da planilha, na hora do término. A QTD PREVISTA nunca passa por recebido. A tela diz de onde veio a conta e avisa quando o JMS e a planilha não batem (mais de 50 pacotes e 2%).
 - **Previsto, pátio e fila:** planilha CGE Controle de Pátio. Previsto = recebido + pendente + o que não veio nas viagens já descarregadas. O dia vai das 22:00 da véspera às 22:00 (T3 22h às 06h, T1 06h às 14h, T2 14h às 22h).
@@ -106,6 +118,6 @@ Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS via
 ## Estrutura
 
 - Celular e tablet (até 900 px de largura): todas as páginas trocam as tabelas largas por cartões, sem rolar para o lado; no computador e na TV nada muda.
-- `public/`: as páginas. Na pasta da TV, `regras.js` tem as contas (as mesmas no servidor e na tela), `app.js` a tela, `mapa.js` o mapa, `voz.js` os avisos falados e `etiquetas.js` a fila do pátio. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `gestao.js` as visões de gestão, `memoria.js` guarda as viagens lidas, `expurgo.js` a lista e a janela de desconsiderados, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens fixas no código que nenhuma página lê. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
+- `public/`: as páginas. `inicio.js` é a principal, `menu.js` e `menu.css` o menu de todas e `kpi/` a página do KPI, que usa os arquivos da raiz. Na pasta da TV, `regras.js` tem as contas (as mesmas no servidor e na tela), `app.js` a tela, `mapa.js` o mapa, `voz.js` os avisos falados e `etiquetas.js` a fila do pátio. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `gestao.js` as visões de gestão, `memoria.js` guarda as viagens lidas, `expurgo.js` a lista e a janela de desconsiderados, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens fixas no código que nenhuma página lê. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
 - `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha; `techis.js` lê a chegada no CGE e a posição dos caminhões pelo rastreamento; `tv.js` junta tudo para a TV, com `viagens.js` (viagens a caminho no JMS), `descargas.js` (bipes de descarga) e `mapbox.js` (mapa, caminho e cidade).
 - `test/`: testes (`npm test`) e os dados inventados.

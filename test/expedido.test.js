@@ -67,9 +67,7 @@ test('o servidor só deixa passar os campos usados, exige token e recusa o que n
   const n = falso.pedidos.length; assert.match((await pede('trackingDeatil/loading/scan/list', { q: { shipmentNo: 'x' } }, '')).erro, /falta o token/); assert.match((await pede('tmsBranchTrackingDetail/page', { q: {} })).erro, /só consulta/); assert.match((await pede('trackingDeatil/loading/scan/save', { q: {} })).erro, /não permitida/); assert.equal(falso.pedidos.length, n);
 });
 
-test('a página abre só pelo endereço dela e nenhuma outra aponta para ela', async () => {
+test('a página abre pelo endereço dela e tudo o que ela carrega existe', async () => {
   const r = await fetch(base + '/' + PASTA); assert.equal(r.url, base + '/' + PASTA + '/'); assert.match(r.headers.get('x-robots-tag'), /noindex/); const html = await r.text(); assert.match(html, /Expedido e Não Chegou · CGE/);
   for (const [, a] of html.matchAll(/(?:src|href)="([^"]+)"/g)) assert.equal((await fetch(new URL(a, r.url))).status, 200, a);
-  const lista = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === PASTA ? [] : lista(path.join(d, e.name))) : /\.(html|js|css)$/.test(e.name) ? [path.join(d, e.name)] : []));
-  for (const f of lista(PUB).concat(path.join(__dirname, '..', 'README.md'))) assert.ok(!fs.readFileSync(f, 'utf8').includes('expedido-'), f);
 });

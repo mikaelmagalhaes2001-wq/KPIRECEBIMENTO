@@ -15,7 +15,7 @@
     if (!r.ok || !j) throw Object.assign(new Error((j && j.erro) || 'o servidor da página respondeu ' + r.status), { status: r.status });
     return j;
   }
-  const entrar = (chave) => pedir('entrar', { chave: String(chave).trim() });
+  const entrar = async (chave) => { const r = await pedir('entrar', { chave: String(chave).trim() }); try { localStorage.setItem('tv.entrou', '1'); } catch (_) { /* sem espaço */ } return r; };   // o menu passa a mandar o token do JMS também para a TV
   /** chave no endereço: usa e tira da barra, para não ficar no histórico nem em foto da tela */
   async function chaveDoEndereco() {
     const c = decodeURIComponent(location.hash.slice(1)); if (!c) return; history.replaceState(null, '', location.pathname + location.search);

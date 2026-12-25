@@ -72,7 +72,7 @@ function criarServidor(op = {}) {
   const lerREC = appId && secret && link ? criarLeitor({ appId, secret, planilha: link, base: op.feishu }) : null;
   const [usuario, senha] = [op.usuarioTechis, op.senhaTechis].map(limpaValor), lerTechis = usuario && senha ? criarTechis({ usuario, senha, base: op.techis }) : null;
   const lerTV = lerREC ? criarLeitor({ appId, secret, planilha: link, base: op.feishu, colunas: COLUNAS_TV, obriga: OBRIGA_TV }) : null;
-  const tv = criarTv({ chave: limpaValor(op.chaveTv), mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => c.startsWith('/tv-')).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
+  const tv = criarTv({ chave: limpaValor(op.chaveTv), mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => /^\/(tv-|menu|tokenjms)/.test(c)).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
     lerPlanilha: lerTV && (async () => (await lerTV()).linhas), conferirToken: (t) => exigirToken(t),
     api: async (c, d, t) => { const k = CONSULTAS.get(c) || SO_TV.get(c), { status, json } = await jms(k, k.corpo ? d : new URLSearchParams(d), t), msg = String((json && json.msg) || ''); if (json && json.code === 1) return json.data; const ruim = recusou(status, json, msg); if (ruim) tokensBons.delete(resumoDe(t));   // venceu: o mesmo token não volta sem o JMS aceitar
       throw ruim ? new Falha(401, 'o JMS recusou o token') : new Falha(502, 'o JMS recusou a consulta: ' + (msg.slice(0, 120) || status)); } }, Falha);

@@ -1,0 +1,164 @@
+'use strict';
+/* PÁGINA PRINCIPAL. Um quadro por módulo, com as mesmas contas de cada um (os mesmos arquivos de regra), então o número daqui é o número de lá:
+     TV, mapa e fila: servidor (/api/tv/estado), só para o aparelho que tem a chave da TV
+     KPI: viagens que chegaram hoje, guardadas em memoria.js junto com a página KPI
+     Expedido e Não Chegou: veículos deslacrados no dia operacional, guardados em navegador.js junto com a página dele
+   O que uma página lê do JMS a outra aproveita. Esta só lê quando nenhuma leu há pouco, e uma aba por vez. Somente leitura. */
+(function () {
+  if (/^#(evolucao|carta|fechamento|checkin)$/.test(location.hash)) return location.replace('/kpi/' + location.hash);   // endereço antigo das visões do KPI
+  const A = window.ANREC, E = window.ENC, R = window.TV, C = window.TVC, T = window.TokenJms, X = window.Expurgo, Mem = window.Memoria, G = window.Guarda, { $, esc, fmtN, span } = C;
+  const MIN = 60e3, HOJE_EM = 'kpi-recebimento.hojeEm', DEPOIS = { kpi: 5 * MIN, exp: 4 * MIN, plan: 2 * MIN, tv: 15e3 };
+  const S = { tv: { est: null, erro: '', status: -1, em: 0 }, plan: { mapa: null, sem: false, em: 0, erro: '' }, kpi: { v: new Map(), em: 0, erro: '' }, exp: { v: new Map(), ids: [], enc: {}, prazo: {}, em: 0, lendoEm: 0, erro: '' } };
+  const hojeKpi = () => A.agoraBR().slice(0, 10), hojeExp = () => E.diaOp(E.agoraBR()), dm = (d) => d.slice(8, 10) + '/' + d.slice(5, 7), hm = (ms) => A.agoraBR(ms).slice(11, 16), dur = (m) => (m == null ? '—' : span(m)), pc = (p) => (p == null ? '—' : Math.round(p * 100) + '%');
+  const plural = (n, um, varios) => `${fmtN(n)} ${n === 1 ? um : varios}`, por = (el, h) => { if (el.__h !== h) { el.innerHTML = h; el.__h = h; } };
+
+  // ---------- servidor ----------
+  class SemSessao extends Error {}
+  const temToken = () => T.estado() === 'ok';
+  async function pedir(url, corpo) {
+    const tk = (T.ler() || {}).valor; if (!tk) throw new SemSessao('falta o token do JMS'); let ultimo = '';
+    for (let t = 0; t < 3; t++) {
+      if (t) await new Promise((ok) => setTimeout(ok, 2000 * t)); let r, j;
+      try { r = await fetch(url, { method: corpo ? 'POST' : 'GET', body: corpo ? JSON.stringify(corpo) : undefined, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(120e3), headers: { authToken: tk, 'Content-Type': 'application/json' } }); j = (await r.json()) || {}; } catch (_) { ultimo = 'o servidor da página não respondeu'; continue; }
+      if (r.status === 401 || r.status === 403 || j.code === 401 || (j.code !== undefined && j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) { T.recusado(tk); throw new SemSessao('o token do JMS venceu'); }
+      if (j.erro) { ultimo = j.erro; continue; } T.valeu(tk); return j;
+    }
+    throw new Error(ultimo);
+  }
+  async function jms(caminho, q, corpo) { const j = await pedir('/api/jms/' + caminho + (q ? '?' + new URLSearchParams(q) : ''), corpo); if (j.code !== 1) throw new Error('o JMS respondeu: ' + String(j.msg || 'sem mensagem').slice(0, 120)); return j.data || {}; }
+  const jmsKpi = (c, q) => jms(c, q), jmsExp = (c, rota, { q, corpo } = {}) => jms(c, q, corpo);
+  /** uma aba por vez */
+  const sozinho = (nome, f) => (navigator.locks ? navigator.locks.request('inicio-' + nome, { ifAvailable: true }, (l) => (l ? f() : null)) : f());
+  /** lê a fila com n pedidos ao mesmo tempo; devolve quantos falharam */
+  async function emFila(fila, n, um) { let falhas = 0; await Promise.all(Array.from({ length: n }, async () => { while (fila.length) { const x = fila.shift(); try { await um(x); } catch (e) { if (e instanceof SemSessao) { fila.length = 0; throw e; } falhas++; } } })); return falhas; }
+
+  // ---------- planilha (deslacre, check-in, término e lista de desconsiderados) ----------
+  async function lerPlanilha() {
+    try { const j = await pedir('/api/planilha'); if (j.expurgo !== undefined) X.daPlanilha(j.expurgo); S.plan = { mapa: j.configurada ? A.horarios(j.linhas) : null, sem: !j.configurada, em: Date.now(), erro: '' }; } catch (e) { S.plan.erro = e.message; S.plan.em = S.plan.em || 1; if (e instanceof SemSessao) throw e; }
+  }
+
+  // ---------- KPI: mesmas viagens guardadas e mesma regra da página KPI ----------
+  async function guardadasKpi() {
+    const m = new Map(await Mem.tudo()), de = A.somaDia(hojeKpi(), -1); if (m.get('versao') !== A.VERSAO) { await Mem.limpar(); await Mem.gravar([['versao', A.VERSAO]]); return; }   // guardadas com regra antiga: lê de novo
+    S.kpi.v = new Map([...m].filter(([k, v]) => k.startsWith('v:') && (!v || !v.dia || v.dia >= de)).map(([k, v]) => [k.slice(2), v])); S.kpi.em = Number(localStorage.getItem(HOJE_EM)) || 0;
+  }
+  async function lerKpi() {
+    const K = S.kpi, h = hojeKpi(); K.lendo = 'lendo a lista de viagens…'; desenhar();
+    try {
+      const lista = await A.listar(jmsKpi, h, h), tem = new Set(lista.map((r) => r.shipmentNo)), a = A.somaDia(h, 1 - A.ANTES), b = A.somaDia(h, A.DEPOIS - 1);
+      const sumiram = [...K.v].filter(([id, v]) => v && v.partida && v.partida.slice(0, 10) >= a && v.partida.slice(0, 10) <= b && !tem.has(id)).map(([id]) => id); if (sumiram.length) { sumiram.forEach((id) => K.v.delete(id)); await Mem.apagar(sumiram.map((id) => 'v:' + id)); }   // cancelada no JMS
+      const fila = lista.filter((r) => { const v = K.v.get(r.shipmentNo); return v === undefined || (v && !(v.dia && (v.dia < h || (A.completa(v) && v.em > Date.now() - 6 * 60 * MIN)))); }), total = fila.length; let n = 0;
+      const falhas = await emFila(fila, 5, async (r) => { const v = await A.ler(jmsKpi, r); if (v) v.em = Date.now(); K.v.set(r.shipmentNo, v); await Mem.gravar([['v:' + r.shipmentNo, v]]); K.lendo = `lendo as viagens: ${++n} de ${total}`; if (n % 10 === 0) desenhar(); });
+      K.erro = falhas ? plural(falhas, 'viagem não lida', 'viagens não lidas') + '; tento de novo' : ''; K.em = Date.now(); localStorage.setItem(HOJE_EM, String(K.em));
+    } catch (e) { K.erro = e.message; K.tentou = Date.now(); } finally { K.lendo = ''; desenhar(); }
+  }
+  function resumoKpi() {
+    const h = hojeKpi(), l = []; for (const v0 of S.kpi.v.values()) { if (!v0 || !v0.dia) continue; const v = A.comPlanilha(v0, S.plan.mapa); if (v.dia === h && !X.tem(v.id)) l.push(v); }
+    return { n: l.length, s: A.resumo(l, 's'), c: A.resumo(l, 'c'), p: A.resumo(l, 'p'), d: A.resumo(l, 'd') };
+  }
+
+  // ---------- Expedido e Não Chegou: mesmos veículos guardados e mesma regra da página dele ----------
+  function comPlanilha(t) { const x = (S.plan.mapa && S.plan.mapa.get(t.id.toUpperCase())) || {}; t.deslPlan = x.deslacre || ''; t.fimPlan = x.fim || ''; t.enc = S.exp.enc[t.id] || 0; return E.comPlanilha(t); }
+  async function guardadosExp() {
+    const g = await G.tudo(), D = S.exp; D.v = new Map(Object.entries(g).filter(([k, t]) => k.startsWith('v:') && t.v === E.VERSAO).map(([k, t]) => [k.slice(2), t]));
+    Object.assign(D, { ids: g.ids || [], enc: g.enc || {}, prazo: g.regra === E.VERSAO ? g.prazo || {} : {}, em: g.lidoEm || 0, lendoEm: g.lendoEm || 0 });
+  }
+  async function lerExp() {
+    const D = S.exp, cal = E.agoraBR().slice(0, 10), h = hojeExp(); D.lendo = 'lendo a lista de veículos…'; desenhar();
+    try {
+      await G.gravar({ lendoEm: Date.now() }); const lista = await E.listar(jmsExp, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = ((S.plan.mapa && S.plan.mapa.get(v.id.toUpperCase())) || {}).deslacre || '';
+      const peso = new Map(lista.map((v) => [v.id, E.prioridade(v, h, h, h)])), fila = lista.filter((v) => { const p = peso.get(v.id), t = D.v.get(v.id); return p !== null && p < 3 && E.precisaReler(t && comPlanilha(t), v); }).sort((a, b) => peso.get(a.id) - peso.get(b.id)), total = fila.length; let n = 0; D.ids = lista.map((v) => v.id);
+      const falhas = await emFila(fila, 3, async (v) => {
+        const t = await E.ler(jmsExp, v, D.v.get(v.id)); D.v.set(v.id, t); for (const x of E.linhas([comPlanilha(t)])) if (x.sit.fase === 'vencido' && !D.prazo[x.chave]) D.prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens };   // o que faltava quando o prazo venceu
+        await G.gravar({ ['v:' + v.id]: t }); D.lendo = `lendo os veículos: ${++n} de ${total}`; if (n % 5 === 0) desenhar();
+      });
+      D.erro = falhas ? plural(falhas, 'veículo não lido', 'veículos não lidos') + '; tento de novo' : ''; D.em = Date.now(); await G.gravar({ regra: E.VERSAO, ids: D.ids, prazo: D.prazo, lidoEm: D.em });
+    } catch (e) { D.erro = e.message; D.tentou = Date.now(); G.gravar({ lendoEm: 0 }).catch(() => {}); } finally { D.lendo = ''; desenhar(); }
+  }
+  const veiculosExp = () => S.exp.ids.map((id) => S.exp.v.get(id)).filter(Boolean).map((t) => E.semExpurgo(comPlanilha(t), X.tem)).filter(Boolean);
+  function resumoExp() {
+    const h = hojeExp(), todos = veiculosExp(), l = todos.map((t) => E.recorte(t, h, h, h)).filter(Boolean), linhas = E.linhas(todos).filter((x) => x.dir === 'chega' && x.pend);
+    return { chega: E.somar(l, 'chega'), sai: E.somar(l, 'sai'), alerta: linhas.filter((x) => x.sit.fase === 'alerta'), vencido: linhas.filter((x) => x.sit.fase === 'vencido' && x.sit.min <= 360) };
+  }
+
+  // ---------- TV ----------
+  let mandado = 0;
+  async function lerTv() {
+    const V = S.tv; V.em = Date.now();
+    try { V.est = await C.atualizar(); V.erro = ''; V.status = 200; localStorage.setItem('tv.entrou', '1'); if (V.est.fontes.jms.token !== 'ok' && temToken() && Date.now() - mandado > MIN) { mandado = Date.now(); window.Menu.mandarTv(); } }   // o servidor reiniciou e esqueceu o token: manda o deste navegador
+    catch (e) { V.status = e.status; V.erro = e.message; if (e.status === 401 || e.status === 403 || e.status === 503) V.est = null; }
+  }
+
+  // ---------- desenho ----------
+  const num = (v, t, mais, c) => `<div class="${c || ''}"><b>${v}</b><span>${t}</span>${mais ? `<small>${mais}</small>` : ''}</div>`, nada = (t) => `<p class="nada">${t}</p>`, corpo = (m) => document.querySelector(`[data-m=${m}] .c`);
+  const pe = (o, dia) => `<p class="pe">${dia}${o.lendo ? ' · ' + o.lendo : o.em > 1 ? ` · lido às <b>${hm(o.em)}</b>` : ''}${o.erro ? ` · <span class="ruim">${esc(o.erro)}</span>` : ''}</p>`;
+  const semToken = () => nada(T.estado() === 'vencido' ? 'O token do JMS venceu. Cole o novo para ver os números.' : 'Cole o token do JMS para ver os números.') + '<button type="button" class="bt" data-tk>Colar o token do JMS</button>';
+  function quadroKpi() {
+    const el = corpo('kpi'), K = S.kpi; if (!temToken()) return por(el, semToken()); if (!K.em && !resumoKpi().n) return por(el, nada(K.lendo || (K.erro ? 'Não leu: ' + esc(K.erro) : 'lendo…')));
+    const r = resumoKpi(), p = (x, t) => num(pc(x.pct), t, x.base ? `${fmtN(x.ok)} de ${fmtN(x.base)}` : 'sem medida');
+    por(el, `<div class="ns q">${p(r.s, 'Saída da origem')}${p(r.c, 'Chegada no CGE')}${num(dur(r.p.media), 'Espera no pátio', r.p.medidos ? 'média de ' + fmtN(r.p.medidos) : 'sem medida')}${p(r.d, 'Descarga até 3 h')}</div>` + pe(K, `${plural(r.n, 'viagem chegou', 'viagens chegaram')} em ${dm(hojeKpi())}`));
+  }
+  function quadroExp(r) {
+    const el = corpo('exp'), D = S.exp; if (!temToken()) return por(el, semToken()); if (!D.em && !D.v.size) return por(el, nada(D.lendo || (D.erro ? 'Não leu: ' + esc(D.erro) : 'lendo…')));
+    const c = r.chega; por(el, `<div class="ns">${num(fmtN(c.falta), 'não chegaram', plural(c.comFalta, 'veículo', 'veículos'), c.falta ? 'ruim' : '')}${num(fmtN(c.recebido), 'recebidas', 'de ' + fmtN(c.carregado))}${num(fmtN(c.aberto), 'em descarga', plural(c.emDescarga, 'veículo', 'veículos'))}</div><p class="lin">${r.alerta.length || r.vencido.length ? `<b>${plural(r.alerta.length, 'veículo em pré-alerta', 'veículos em pré-alerta')}</b> <span>· ${fmtN(r.vencido.length)} com as 5 h vencidas na última hora</span>` : '<span>Nenhum veículo perto das 5 h.</span>'}</p>` + pe(D, `remessas de ${dm(hojeExp())}, das 06h às 06h`));
+  }
+  function quadrosTv(l, agora, hoje) {
+    const V = S.tv, tv = corpo('tv'), mapa = corpo('mapa'), fila = corpo('fila');
+    if (!l) {
+      const falta = V.status === 401 || V.status === 403, diz = V.erro ? esc(V.erro[0].toUpperCase() + V.erro.slice(1)) + '.' : 'lendo…'; for (const x of [mapa, fila]) por(x, nada(falta ? 'Aparece depois da chave da TV.' : diz));
+      if (!falta) return por(tv, nada(diz)); if (!tv.querySelector('form')) por(tv, nada('Digite a chave da TV uma vez neste aparelho. Ela também libera o mapa e a fila do pátio.') + '<form id="fChave"><input type="password" autocomplete="current-password" aria-label="Chave da TV" placeholder="chave da TV" required><button class="bt">Entrar</button><p role="status"></p></form>'); return;
+    }
+    const F = V.est.fontes, lida = F.planilha.em > 0, n = (x) => (lida ? fmtN(x) : '—'), c = R.cartoes(l, hoje, 'DIA', hoje), vem = R.aCaminho(l, hoje, 'DIA', hoje), px = vem.find((v) => v.eta.h && !v.eta.vencida), f = R.fila(l, C.prioridades()), doca = l.filter((v) => v.sit === 'descg'), antigo = f.map((v) => v.chegou).filter(Boolean).sort()[0];
+    const fonte = c.peloJms && c.pelaPlanilha ? `recebido: bipes do JMS em ${c.peloJms}, planilha em ${c.pelaPlanilha}` : c.peloJms ? 'recebido contado pelos bipes do JMS' : c.pelaPlanilha ? 'recebido pela QTD RECEBIDA da planilha' : '';
+    por(tv, `<div class="ns g">${num(n(c.previsto), 'previstos')}${num(n(c.recebido), 'recebidos', lida && c.previsto ? Math.floor(c.pct) + '% do previsto' : '', 'ok')}${num(n(c.pendente), 'pendentes', `${plural(doca.length, 'caminhão', 'caminhões')} na doca`)}</div><div class="pr"><i style="width:${Math.min(100, c.pct)}%"></i></div>` + pe({ em: F.planilha.em, erro: F.planilha.erro }, `pacotes de ${dm(hoje)}, das 22h às 22h${fonte ? ' · ' + fonte : ''}`));
+    const nome = (v) => R.up(v.rota).split('-').map((p) => p.trim()).filter((p) => /[A-Z]/.test(p)).join('-') || v.origem || v.id, atras = vem.filter((v) => v.atrasado).length, semPos = vem.filter((v) => v.sinal === null || v.sinal > R.SINAL_VELHO_MIN).length;
+    por(mapa, `<div class="ns">${num(n(vem.length), 'a caminho')}${num(n(atras), atras === 1 ? 'atrasado' : 'atrasados', '', atras ? 'ruim' : '')}${num(n(semPos), 'sem sinal recente')}</div><p class="lin">${px ? `<b>${px.eta.h.slice(0, 10) === agora.slice(0, 10) ? '' : dm(px.eta.h) + ' '}${px.eta.h.slice(11, 16)}</b> <span>próximo: ${esc(nome(px))} · ${esc(px.eta.f)}</span>` : '<span>Sem previsão pela frente.</span>'}</p>` + pe({ em: F.techis.em, erro: F.techis.erro }, 'posição da Techis'));
+    por(fila, `<div class="ns">${num(n(f.length), f.length === 1 ? 'caminhão esperando' : 'caminhões esperando')}${num(n(f.reduce((s, v) => s + v.prev, 0)), 'pacotes')}${num(antigo ? span(R.entre(antigo, agora)) : '—', 'maior espera', '', antigo && R.entre(antigo, agora) > R.SLA_MIN ? 'ruim' : '')}</div><p class="lin">${f.length ? `<b>${esc(f[0].origem || nome(f[0]))}</b> <span>é o próximo da fila${f[0].placas.length ? ' · ' + esc(f[0].placas.join(' · ')) : ''}</span>` : '<span>Ninguém esperando.</span>'}</p>` + pe({ em: F.planilha.em, erro: '' }, 'planilha e Techis'));
+  }
+  let todosAl = false; const estreita = matchMedia('(max-width:899px)');
+  function quadroAtencao(l, agora, hoje, r) {
+    const out = [], duracoes = (d) => d.replace(/\{(\d+)\}/g, (_, m) => span(Number(m)));
+    if (r) for (const x of [...r.alerta, ...r.vencido]) out.push({ sev: 1, ic: x.sit.fase === 'alerta' ? '⏰' : '📦', id: x.t.id, ti: `${x.origem} · ${x.t.id}`, d: `${plural(x.pend, 'remessa', 'remessas')} sem descarga: ${x.sit.fase === 'alerta' ? `faltam ${span(Math.max(1, E.PRAZO_MIN - x.sit.min))} para as 5 h` : 'passou das 5 h'}`, h: '/expedido-n5qnad/?busca=' + encodeURIComponent(x.t.id) });
+    if (l) for (const a of R.porVeiculo(R.alertas(l, hoje, hoje, agora))) { const v = l.find((x) => x.id === a.id), j = out.find((x) => x.id === a.id), h = v && v.pos ? '/tv-q7m4xk/?mapa=' + encodeURIComponent(a.id) : '/tv-q7m4xk/'; if (j) j.d += ' · ' + duracoes(a.d); else out.push({ sev: a.sev, ic: a.ic, id: a.id, ti: a.ti, d: duracoes(a.d), h }); }
+    out.sort((a, b) => a.sev - b.sev); const u = out.filter((x) => x.sev === 1).length; $('atN').hidden = !out.length; $('atN').textContent = out.length; $('atN').title = u ? plural(u, 'urgente', 'urgentes') : '';
+    const pode = l || r, max = todosAl ? out.length : estreita.matches ? 3 : 12; por(document.querySelector('#atencao .c'), out.length ? `<ul class="al">${out.slice(0, max).map((a) => `<li class="s${a.sev}"><a href="${a.h}"><i>${a.ic}</i><span><b>${esc(a.ti)}</b><small>${esc(a.d)}</small></span></a></li>`).join('')}</ul>${out.length > max ? `<button type="button" class="bt" data-al>Mostrar os ${out.length}</button>` : ''}` : nada(pode ? 'Nada pedindo atenção agora.' : 'Aparece quando o JMS ou a TV estiverem ligados.'));
+  }
+  function desenhar() {
+    const V = S.tv, agora = C.agora(), hoje = R.diaOp(agora), l = V.est && C.dados() ? R.juntar(C.dados(), agora) : null, r = temToken() && S.exp.v.size ? resumoExp() : null, F = V.est && V.est.fontes;
+    quadrosTv(l, agora, hoje); quadroKpi(); quadroExp(r); quadroAtencao(l, agora, hoje, r); const e = T.estado(), li = (n, t, c) => `<li class="${c || ''}"><span><b>${n}</b> ${t}</span></li>`;
+    const pl = F ? F.planilha : { em: S.plan.em > 1 ? S.plan.em : 0, erro: S.plan.erro }, fonte = (n, f, max) => (f.em && Date.now() - f.em < max ? li(n, hm(f.em)) : f.erro ? li(n, f.em ? 'parada desde ' + hm(f.em) : 'não lida', 'ruim') : f.em ? li(n, 'parada desde ' + hm(f.em), 'ruim') : li(n, e !== 'ok' && !F ? 'espera o token' : 'lendo…', 'ler'));
+    const lidoJms = Math.max(S.kpi.em, S.exp.em, F ? F.jms.em : 0); por($('fontes'), (e === 'ok' ? li('JMS', lidoJms ? hm(lidoJms) : 'lendo…', lidoJms ? '' : 'ler') : li('JMS', e === 'falta' ? 'sem token' : 'token venceu', 'ruim')) + (S.plan.sem && !F ? li('Planilha', 'desligada', 'ruim') : fonte('Planilha', pl, 5 * MIN)) + (F ? fonte('Techis', F.techis, 5 * MIN) : ''));
+    $('quando').textContent = new Date(Date.now() - 3 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) + ', ' + agora.slice(11, 16);
+    const av = $('aviso'); av.hidden = e === 'ok'; if (e !== 'ok') por(av, `<span>${e === 'falta' ? 'Cole o token do JMS uma vez: ele vale para todos os módulos.' : 'O token do JMS venceu. Cole o novo: ele vale para todos os módulos.'}</span><button type="button" class="bt" data-tk>Colar o token do JMS</button>`);
+  }
+
+  // ---------- ciclo ----------
+  let rodando = false, forcar = false;
+  const descansou = (o) => !o.tentou || Date.now() - o.tentou > MIN;
+  async function ler() {
+    if (!temToken()) return; if (!S.guardado) { S.guardado = true; await Promise.all([guardadasKpi().catch(() => {}), guardadosExp().catch(() => {})]); }
+    if (forcar || Date.now() - S.plan.em > DEPOIS.plan) await lerPlanilha(); desenhar();
+    await Promise.all([
+      (forcar || (Date.now() - S.kpi.em > DEPOIS.kpi && descansou(S.kpi))) && sozinho('kpi', lerKpi),
+      (forcar || (Date.now() - S.exp.em > DEPOIS.exp && Date.now() - S.exp.lendoEm > 2 * MIN && descansou(S.exp))) && sozinho('exp', lerExp)
+    ]);
+  }
+  async function ciclo() {
+    if (document.hidden && !forcar) return;
+    if (forcar || Date.now() - S.tv.em > (S.tv.status === 200 ? DEPOIS.tv : S.tv.status === -1 ? 0 : MIN)) lerTv().then(desenhar);
+    if (rodando) return; rodando = true; $('atualizar').disabled = true; try { await ler(); } catch (_) { /* o quadro e o menu já dizem que falta o token */ } finally { rodando = forcar = false; $('atualizar').disabled = false; desenhar(); }
+  }
+  $('atualizar').onclick = () => { forcar = true; ciclo(); };
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-tk]')) window.Menu.abrirToken(); if (e.target.closest('[data-al]')) { todosAl = true; desenhar(); } });
+  document.addEventListener('submit', async (e) => { if (e.target.id !== 'fChave') return; e.preventDefault(); const f = e.target; try { await C.entrar(f.querySelector('input').value); await lerTv(); window.Menu.mandarTv(); desenhar(); } catch (x) { f.querySelector('p').textContent = x.message[0].toUpperCase() + x.message.slice(1) + '.'; } });
+  T.aoMudar(async () => { S.plan.em = S.kpi.tentou = S.exp.tentou = 0; S.kpi.erro = S.exp.erro = ''; if (!T.ler()) { S.kpi.v.clear(); S.kpi.em = 0; S.guardado = false; } desenhar(); ciclo(); }); T.aoEstado(desenhar);
+  X.aoMudar(desenhar);
+  // outra aba terminou de ler: aproveita na hora
+  addEventListener('storage', (e) => { if (e.key === HOJE_EM && !S.kpi.lendo) guardadasKpi().then(desenhar, () => {}); if (/^tv\.prior$/.test(e.key || '')) desenhar(); });
+  G.ouvir((c) => { if ('lendoEm' in c) S.exp.lendoEm = c.lendoEm; if (c.enc) { S.exp.enc = c.enc; desenhar(); } if (c.lidoEm && !S.exp.lendo) guardadosExp().then(desenhar, () => {}); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ciclo(); });
+  (async () => {
+    try { await C.chaveDoEndereco(); } catch (e) { S.tv.erro = e.message; }
+    desenhar(); ciclo(); setInterval(ciclo, 5e3); setInterval(() => { if (!document.hidden) desenhar(); }, 15e3);
+  })();
+})();

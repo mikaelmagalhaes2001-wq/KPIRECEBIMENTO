@@ -189,7 +189,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:man
   header img{width:74px}header h1{font-size:18px}header p{display:none}.vivo{justify-self:start}.st{justify-content:flex-start}
   .bt .p,.bt #token{grid-column:1/-1}.bt #token{order:-1}
   /* abas sempre à mão, no topo */
-  nav{position:sticky;z-index:6;top:6px;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:4px}
+  nav{position:sticky;z-index:6;top:calc(6px + var(--menu-topo,0px));grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:4px}
   nav button{position:relative;flex-direction:column;gap:3px;height:54px;padding:0 1px;font-size:12px}nav svg{width:19px;height:19px}nav b{position:absolute;top:2px;right:8px;padding:1px 6px}nav b span{display:none}
   #periodo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}#atalhos,#campoDe[hidden]+label{grid-column:1/-1}#atalhos button{flex:1;padding:0 4px}
   #periodo label{flex-direction:column;align-items:stretch;gap:3px;min-width:0}#periodo input{width:100%;min-width:0}

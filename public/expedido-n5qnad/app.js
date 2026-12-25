@@ -30,10 +30,10 @@
         if (corpo) init.body = JSON.stringify(corpo);
         const r = await fetch('/api/jms/' + caminho + (q ? '?' + new URLSearchParams(q) : ''), init);
         const j = await r.json();
-        if (r.status === 401 || r.status === 403 || j.code === 401 || (j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) throw new SemSessao('o JMS recusou o token: está vencido ou foi copiado incompleto');
+        if (r.status === 401 || r.status === 403 || j.code === 401 || (j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) { if (!teste) TokenJms.recusado(tk); throw new SemSessao('o JMS recusou o token: está vencido ou foi copiado incompleto'); }
         if (j.erro) { ultimo = j.erro; continue; }
         if (j.code !== 1) { ultimo = 'o JMS respondeu: ' + String(j.msg || '').slice(0, 120) + ' (código ' + j.code + ')'; continue; }
-        return j.data || {};
+        if (!teste) TokenJms.valeu(tk); return j.data || {};
       } catch (e) {
         if (e instanceof SemSessao) throw e;
         ultimo = /failed to fetch|JSON/i.test(String(e)) ? 'o servidor da página não respondeu: confira a internet' : String((e && e.message) || e);
@@ -89,6 +89,7 @@
     if (faixas[1][0] <= E.somaDia(faixas[0][1], 1)) faixas = [[faixas[0][0], faixas[0][1] > faixas[1][1] ? faixas[0][1] : faixas[1][1]]];
     S.lendo = true; S.erro = ''; S.prog = 0.03; S.msg = 'lendo a lista de viagens…'; desenhar();
     if (tudo) S.forcar = Date.now();
+    if (await salvo()) Guarda.gravar({ lendoEm: Date.now() }).catch(() => {});   // a página principal não lê junto
     let falhas = 0, resta = 0;
     try {
       const achadas = new Map();
@@ -119,9 +120,9 @@
       if (!vale()) return;
       resta = feitas > falhas ? fila.length : 0;
       S.lidoEm = Date.now(); S.msg = resta ? 'faltam ' + nf(resta) + ' veículos do período' : falhas ? falhas + (falhas === 1 ? ' veículo não lido; tento de novo' : ' veículos não lidos; tento de novo') : '';
-      await Guarda.gravar({ ids: S.ids, prazo: S.prazo });
+      await Guarda.gravar({ ids: S.ids, prazo: S.prazo, lidoEm: Date.now() });
       avisar();
-    } catch (e) { if (!vale()) return; S.vez++; S.erro = String((e && e.message) || e); S.msg = ''; S.lidoEm = Date.now(); if (e instanceof SemSessao) $('token').classList.add('falta'); botaoToken(); }
+    } catch (e) { if (!vale()) return; S.vez++; S.erro = String((e && e.message) || e); S.msg = ''; S.lidoEm = Date.now(); Guarda.gravar({ lendoEm: 0 }).catch(() => {}); if (e instanceof SemSessao) $('token').classList.add('falta'); botaoToken(); }
     S.lendo = false; S.prog = 0; desenhar();
     if (resta) setTimeout(() => ler(), 500);
   }
@@ -505,6 +506,7 @@
   async function abrirTk() { const t = await salvo(); $('tk').value = ''; $('apagar').hidden = !t; info(t ? 'Já há um token guardado. Cole outro para trocar.' : ''); if (!$('dlg').open) $('dlg').showModal(); $('tk').focus(); }
   $('token').onclick = abrirTk;
   $('voz').onclick = () => { S.voz = !S.voz; Guarda.gravar({ voz: S.voz }); botaoVoz(); };
+  TokenJms.aoMudar(() => { if ($('dlg').open) $('dlg').close(); $('token').classList.toggle('falta', !TokenJms.ler()); botaoToken(); S.vez++; S.lendo = false; ler(); });   // colado, trocado ou apagado pelo menu ou em outra aba
   $('fechar').onclick = () => $('dlg').close();
   $('apagar').onclick = async () => { TokenJms.apagar(); botaoToken(); $('dlg').close(); S.vez++; S.lendo = false; ler(); };
   $('form').onsubmit = async (e) => {   // só guarda o token depois de o JMS aceitar
@@ -561,7 +563,7 @@
   $('verX').onclick = () => excelUm(S.vendo);
 
   (async () => {
-    diaAtual(); await carregar(); botaoVoz(); await botaoToken(); desenhar();
+    $('busca').value = new URLSearchParams(location.search).get('busca') || ''; diaAtual(); await carregar(); botaoVoz(); await botaoToken(); desenhar();
     if (!(await salvo())) { $('token').classList.add('falta'); abrirTk(); }
     ler();
     setInterval(() => { if (!S.lendo && Date.now() - S.lidoEm >= CICLO) ler(); else if (!S.lendo) desenhar(); }, 30e3);

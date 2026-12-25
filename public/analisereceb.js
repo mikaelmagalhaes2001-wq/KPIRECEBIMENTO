@@ -65,8 +65,8 @@
       if (t) await new Promise((r) => setTimeout(r, 2000 * t));
       try {
         const { status, json: j } = await buscar('/api/jms/' + caminho + '?' + new URLSearchParams(q), tk, 60);
-        if (status === 401 || status === 403 || j.code === 401 || (!j.erro && j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) throw new SemSessao('o JMS recusou o token: está vencido ou foi copiado incompleto');
-        if (j.code === 1) return j.data || {};
+        if (status === 401 || status === 403 || j.code === 401 || (!j.erro && j.code !== 1 && /token|login|expir|登录/i.test(String(j.msg || '')))) { if (!teste) window.TokenJms.recusado(tk); throw new SemSessao('o JMS recusou o token: está vencido ou foi copiado incompleto'); }
+        if (j.code === 1) { if (!teste) window.TokenJms.valeu(tk); return j.data || {}; }
         ultimo = j.erro || 'o JMS respondeu: ' + String(j.msg || 'sem mensagem').slice(0, 120) + ' (código ' + j.code + ')';
       } catch (e) { if (e instanceof SemSessao) throw e; ultimo = String((e && e.message) || e); }
     }
@@ -79,7 +79,7 @@
     const tk = (tkSalvo() || {}).valor; if (!tk) return;
     try {
       const { status, json: j } = await buscar('/api/planilha', tk, 120);
-      if (status === 401) { if (!S.lendo && !S.fundo && !S.erro) { S.erro = 'o JMS recusou o token: está vencido ou foi copiado incompleto'; S.acao = 'token'; desenhar(); } return; }   // lendo o JMS, é a leitura que avisa
+      if (status === 401) { window.TokenJms.recusado(tk); if (!S.lendo && !S.fundo && !S.erro) { S.erro = 'o JMS recusou o token: está vencido ou foi copiado incompleto'; S.acao = 'token'; desenhar(); } return; }   // lendo o JMS, é a leitura que avisa
       if (j.erro || !j.linhas) throw new Error(j.erro || 'o servidor da página respondeu ' + status);
       if (j.expurgo !== undefined) window.Expurgo.daPlanilha(j.expurgo);   // null = a planilha não tem a aba; sem o campo = não deu para ler, fica a última lista
       S.fs.sem = !j.configurada; S.fs.mapa = j.configurada ? A.horarios(j.linhas) : null; S.fs.em = Date.now(); S.fs.erro = '';
@@ -172,7 +172,7 @@
     })).finally(() => { if (lidas.length) guardar(lidas.splice(0)); });
     if (!vale()) return;
     const m = A.mesDe(de); if (de === m + '-01' && ate === ateDe(m)) { S.meses[m] = { em: Date.now(), falhas }; guardar([['meses', S.meses]]); }
-    if (mes) S.naFila.delete(mes); else { S.lidoEm = Date.now(); S.lidoPeriodo = de + ate; } if (!fundo) S.falhas += falhas;
+    if (mes) S.naFila.delete(mes); else { S.lidoEm = Date.now(); S.lidoPeriodo = de + ate; } if (!falhas && de <= hoje() && ate >= hoje()) try { localStorage.setItem('kpi-recebimento.hojeEm', String(Date.now())); } catch (_) { /* só a página principal usa */ } if (!fundo) S.falhas += falhas;
     juntar();
   }
 
@@ -340,7 +340,7 @@
   $('ate').addEventListener('change', (e) => periodo(S.de > e.target.value ? e.target.value : S.de, e.target.value));
   // ---------- visões de gestão ----------
   const VISTAS = ['periodo', 'evolucao', 'carta', 'fechamento', 'checkin'];
-  function ver(v, mais) { Object.assign(S, { vista: v, f: null, mostra: PAGINA }, mais); history.replaceState(null, '', v === 'periodo' ? location.pathname : '#' + v); desenhar(); lerSePreciso(); }
+  function ver(v, mais) { Object.assign(S, { vista: v, f: null, mostra: PAGINA }, mais); history.replaceState(null, '', location.pathname + (v === 'periodo' ? '' : '#' + v)); desenhar(); lerSePreciso(); }
   $('abas').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; ver(b.dataset.v); if (cartoes.matches) b.scrollIntoView({ inline: 'center', block: 'nearest' }); });
   $('mes').addEventListener('change', (e) => { const m = e.target.value; if (S.vista === 'fechamento') ver('fechamento', { mesFech: m }); else if (S.vista === 'carta') ver('carta', { mesCarta: m }); else if (m) periodo(m + '-01', ateDe(m)); });
   $('visao').addEventListener('click', (e) => {
@@ -369,7 +369,8 @@
   }
   $('token').addEventListener('click', abrirTk); $('trocar').addEventListener('click', abrirTk);
   $('tkFechar').addEventListener('click', () => $('dlgTk').close());
-  $('tkApagar').addEventListener('click', () => { window.TokenJms.apagar(); $('dlgTk').close(); S.cache.clear(); S.meses = {}; S.carregou = false; S.lidoEm = 0; Mem.limpar().catch(() => {}); juntar(); ler(false); });   // sem o token, as viagens guardadas também saem deste navegador
+  const esquecer = () => { S.cache.clear(); S.meses = {}; S.carregou = false; S.lidoEm = 0; Mem.limpar().catch(() => {}); juntar(); };
+  $('tkApagar').addEventListener('click', () => { window.TokenJms.apagar(); $('dlgTk').close(); esquecer(); ler(false); });   // sem o token, as viagens guardadas também saem deste navegador
   $('tkForm').addEventListener('submit', async (e) => { // só guarda o token depois de o JMS aceitar
     e.preventDefault(); const valor = limpaTk($('tkValor').value); if (!valor) return infoTk('Cole o token.', 'ruim');
     $('tkOk').disabled = true; infoTk('Testando no JMS…');
@@ -378,6 +379,7 @@
       window.TokenJms.guardar(valor); $('tkValor').value = ''; $('dlgTk').close(); ler(true);
     } catch (x) { infoTk('Não salvou: ' + ((x && x.message) || x) + '.', 'ruim'); } finally { $('tkOk').disabled = false; }
   });
+  window.TokenJms.aoMudar(() => { if ($('dlgTk').open) $('dlgTk').close(); if (!tkSalvo()) esquecer(); S.lidoEm = 0; ler(false); });   // colado, trocado ou apagado pelo menu ou em outra aba
   $('atualizar').addEventListener('click', () => ler(true));
   $('excel').addEventListener('click', () => exportar().catch((e) => alert('Não exportou\n' + ((e && e.message) || e))));
   const dica = (b) => { const d = $('dica'); if (!b) { d.hidden = true; return; } d.innerHTML = b.dataset.d; d.hidden = false; const r = b.getBoundingClientRect(); d.style.left = Math.max(8, Math.min(innerWidth - d.offsetWidth - 8, r.left + r.width / 2 - d.offsetWidth / 2)) + 'px'; d.style.top = Math.max(8, r.top - d.offsetHeight - 6) + 'px'; };
@@ -387,6 +389,7 @@
   }
   document.addEventListener('click', (e) => dica(e.target.closest('#cards .b,#visao .b'))); document.addEventListener('touchmove', () => dica(null), { passive: true });   // no celular: o toque na barra mostra o número; rolar a tela ou tocar fora esconde
   setInterval(() => { if (!document.hidden && !S.lendo && !S.erro) lerSePreciso(); }, 15e3);
+  S.busca = $('busca').value = new URLSearchParams(location.search).get('busca') || '';
   const pedida = location.hash.slice(1); if (VISTAS.includes(pedida)) S.vista = pedida;
   desenhar(); ler(false).then(() => { if (S.acao === 'token' && !S.lidoEm) abrirTk(); }); // sem token, a janela para colar já abre
 })();

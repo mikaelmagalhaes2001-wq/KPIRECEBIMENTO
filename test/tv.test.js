@@ -2,7 +2,7 @@
 const { test, before, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { criarServidor } = require('../servidor/app.js'), { contar, criarDescargas } = require('../servidor/descargas.js'), { telefone } = require('../servidor/viagens.js'), { veiculo } = require('../servidor/techis.js');
 const { subirTv, TOKEN, SEGREDO, MAPA } = require('./falsotv.js'), R = require('../public/tv-q7m4xk/regras.js');
-const CHAVE = 'chave-de-teste-da-tv-1234', RAIZ = path.join(__dirname, '..'), PASTA = 'tv-q7m4xk';
+const CHAVE = 'chave-de-teste-da-tv-1234', RAIZ = path.join(__dirname, '..');
 
 const abertos = [];
 async function abrir(mais) {
@@ -25,10 +25,8 @@ test('TV: nada sai sem a chave, a chave errada é recusada e sem TV_CHAVE a TV f
   const s = await abrir({ chaveTv: '' }); assert.equal((await s.tv('estado')).status, 503);
 });
 
-test('TV: nenhum segredo nem documento de motorista chega à tela, e nenhuma página aponta para ela', async () => {
+test('TV: nenhum segredo nem documento de motorista chega à tela, e a chave não está em arquivo nenhum', async () => {
   const t = JSON.stringify(cheio) + JSON.stringify(cheio.fontes); for (const x of [SEGREDO, MAPA, TOKEN, CHAVE, '000.111.222-33', 'renavam', 'documento', 'driverIdCard', 'OUTRO CAMINHÃO', 'ERR0E00', 'comentário interno', '1130000000']) assert.ok(!t.includes(x), x);
-  for (const n of fs.readdirSync(path.join(RAIZ, 'public'), { recursive: true }).filter((n) => /\.(html|js|css)$/.test(n) && !n.startsWith(PASTA))) assert.ok(!fs.readFileSync(path.join(RAIZ, 'public', n), 'utf8').includes(PASTA), n);
-  assert.ok(!fs.readFileSync(path.join(RAIZ, 'README.md'), 'utf8').includes(PASTA));
   for (const p of ['public', 'servidor', 'test']) for (const n of fs.readdirSync(path.join(RAIZ, p), { recursive: true }).filter((n) => /\.(html|js|css)$/.test(n) && !n.startsWith('lib'))) assert.doesNotMatch(fs.readFileSync(path.join(RAIZ, p, n), 'utf8'), /pk\.eyJ|cli_[a-z0-9]{12,}/, n);
 });
 

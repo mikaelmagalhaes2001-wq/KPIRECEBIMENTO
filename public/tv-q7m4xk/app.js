@@ -47,8 +47,8 @@
   // ---------- encaixe ----------
   function encaixar() {
     const p = $('palco'); if (celular()) { p.style.height = p.style.transform = ''; } else {
-      const W = 1920, H = Math.round(Math.max(1040, Math.min(1320, W * innerHeight / innerWidth))), k = Math.min(innerWidth / W, innerHeight / H);
-      p.style.height = H + 'px'; p.style.transform = `translate(${Math.max(0, (innerWidth - W * k) / 2)}px,${Math.max(0, (innerHeight - H * k) / 2)}px) scale(${k})`;
+      const W = 1920, larg = innerWidth - (parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0), H = Math.round(Math.max(1040, Math.min(1320, W * innerHeight / larg))), k = Math.min(larg / W, innerHeight / H);   // sem o menu lateral
+      p.style.height = H + 'px'; p.style.transform = `translate(${Math.max(0, (larg - W * k) / 2)}px,${Math.max(0, (innerHeight - H * k) / 2)}px) scale(${k})`;
     }
     if (mapa) { mapa.invalidateSize(); enquadrado = ''; }
   }
@@ -90,14 +90,14 @@
     por(el, q.length ? `<div class="cabe ${q.length > 4 ? 'col2' : ''}">` + q.map((v, i) => `<div class="fila ${i ? '' : 'prox1'} ${v.chegou && R.entre(v.chegou, agora) > R.SLA_MIN ? 'atr' : ''}"><i>${i ? i + 1 + 'º' : 'PRÓXIMO'}</i><b>${v.prio || pr.has(v.id) ? '★ ' : ''}${esc(v.origem || v.id)}</b><em>${v.chegou ? (v.ate ? '≥ ' : '') + ha(v.chegou) : ''}</em><small>${placas(v)}<b>${v.prev ? fmtN(v.prev) + ' pacotes' : 'sem quantidade'}</b></small><small><span>${esc(v.id)}</span><span>${esc(chegou(v))}</span></small></div>`).join('') + '</div>' : '<p class="vazio">Ninguém na fila.</p>');
     caber(el, 0.6);
   }
-  let abrirNoMapa = M.pedido();
+  let abrirNoMapa = M.pedido(); const viagemNoMapa = M.viagemPedida();
   function aCaminho() {
     const v = vindo().sort((a, b) => (kmDe(a) === null ? 1e9 : kmDe(a)) - (kmDe(b) === null ? 1e9 : kmDe(b))), el = $('veicCorpo'); $('veicPag').textContent = v.length ? `${v.length} a caminho` : '';
     const dist = (x) => { const k = kmDe(x); return k !== null ? `<em>${x.kmAprox ? '≈ ' : ''}${fmtN(k)} km</em>` : `<em class="sem">${x.sinal === null ? 'sem posição' : 'sem sinal há ' + span(x.sinal)}</em>`; };
     const quando = (x) => (!x.eta.h ? '' : x.eta.vencida ? `era para ${dmhm(x.eta.h)}` : `chega ${dmhm(x.eta.h)}${/^plano/.test(x.eta.f) ? ' (plano)' : ''}`);
     por(el, v.length ? `<div class="cabe ${v.length > 5 ? 'col2' : ''}">` + v.map((x) => `<div class="lv ${x.atrasado ? 'atr' : ''}"><b>${esc(nome(x))}</b>${dist(x)}<small><span>${esc(x.id)}</span><span>${quando(x)}</span>${placas(x)}</small></div>`).join('') + '</div>' : '<p class="vazio">Nenhum caminhão a caminho.</p>');
     caber(el, 0.6); pinos(v); M.desenhar({ vem: v, fila: R.fila(l, C.prioridades()), doca: l.filter((x) => x.sit === 'descg'), agora, nome, kmDe, fundo: est.mapa, aviso: $('msg').hidden ? '' : ($('msg').firstChild || {}).textContent || '', pedeToken: pedeToken(), semToken: est.fontes.jms.token !== 'ok' && !est.fontes.jms.em });
-    if (abrirNoMapa) { abrirNoMapa = false; M.abrir(); }
+    if (abrirNoMapa) { abrirNoMapa = false; M.abrir(); if (viagemNoMapa) M.escolher(viagemNoMapa); }
   }
   function alertas() {
     const todos = R.alertas(l, hoje, hoje, agora); let v = R.porVeiculo(todos); const el = $('alCorpo'), crit = v.filter((a) => a.sev === 1).length;
@@ -218,8 +218,9 @@
   /** o servidor perdeu o token (reiniciou) ou ele venceu: manda o que este aparelho tem. Token recusado ou que venceu lá não é mandado de novo */
   async function renovarToken() {
     const t = (window.TokenJms.ler() || {}).valor, f = est.fontes.jms; if (!t || f.token === 'ok' || t === recusado || (f.token === 'vencido' && t === enviado) || C.agoraMs() - enviadoEm < 60e3) return;
-    enviadoEm = C.agoraMs(); try { await C.pedir('token', { token: t }); enviado = t; } catch (e) { if (e.status === 401 || e.status === 400) recusado = t; }
+    enviadoEm = C.agoraMs(); try { await C.pedir('token', { token: t }); enviado = t; } catch (e) { if (e.status === 401 || e.status === 400) { recusado = t; if (e.status === 401 && /JMS/.test(e.message)) window.TokenJms.recusado(t); } }
   }
+  window.TokenJms.aoMudar(() => { enviadoEm = 0; recusado = ''; if (est) renovarToken().then(perguntar); });   // colado pelo menu ou em outra aba
   let rodando = false;
   async function perguntar() {
     if (rodando) return; rodando = true;

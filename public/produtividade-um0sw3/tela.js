@@ -340,7 +340,7 @@ $('#tkForm').onsubmit = async (e) => {                      // só guarda o toke
 $('#tkAbrir').onclick = $('#tkTrocar').onclick = abrirTk;
 $('#tkFechar').onclick = () => $('#dlgTk').close();
 $('#tkApagar').onclick = () => { TokenJms.apagar(); $('#dlgTk').close(); usarToken(); };
-window.addEventListener('storage', usarToken);              // colado ou apagado em outra aba
+window.addEventListener('storage', (e) => { if (!e.key || e.key === TokenJms.CHAVE) usarToken(); });   // colado ou apagado em outra aba
 
 // ---------- planilha do sorter (ele só responde na rede da empresa) ----------
 function abrirSor() {

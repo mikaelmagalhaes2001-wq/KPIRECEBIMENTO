@@ -1,0 +1,8 @@
+/* Lugar do menu lateral (menu.js): à esquerda no computador, barra no topo no celular. O resto do visual fica dentro do próprio menu. */
+:root{--menu:96px;--menu-topo:0px}
+html{padding-left:var(--menu);padding-top:var(--menu-topo)}
+menu-lateral{position:fixed;z-index:2100;left:0;top:0;bottom:0;width:var(--menu);display:block;background:#212529}
+@media (max-width:899px){:root{--menu:0px;--menu-topo:52px}menu-lateral{right:0;bottom:auto;width:auto;height:var(--menu-topo)}}
+/* tela cheia, Painel de TV do Expedido e impressão: sem menu */
+html:fullscreen,html:has(body.tv){--menu:0px;--menu-topo:0px}html:fullscreen menu-lateral,html:has(body.tv) menu-lateral{display:none}
+@media print{:root{--menu:0px;--menu-topo:0px}menu-lateral{display:none}}

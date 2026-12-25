@@ -32,12 +32,13 @@ test('bipes: sem token, por GET, com corpo inválido ou grande demais não chega
   assert.equal(falso.pedidos.length, antes);
 });
 
-test('a página abre só pelo endereço dela, fica fora dos buscadores e nada na principal nem no README aponta para ela', async () => {
+test('a página abre só pelo endereço dela, fica fora dos buscadores e nenhuma outra página, menu ou README aponta para ela', async () => {
   const r = await fetch(base + '/' + PASTA); assert.equal(r.url, base + '/' + PASTA + '/'); assert.match(await r.text(), /Produtividade · CGE/); assert.match(r.headers.get('x-robots-tag'), /noindex/);
   assert.match((await fetch(base + '/' + PASTA + '/logo.svg')).headers.get('content-type'), /svg/);
   assert.equal((await fetch(base + '/produtividade')).status, 404);
-  const outros = fs.readdirSync(PUB).filter((n) => /\.(html|js|css)$/.test(n)).map((n) => path.join(PUB, n)).concat(path.join(__dirname, '..', 'README.md'));
+  const outros = fs.readdirSync(PUB, { recursive: true }).filter((n) => /\.(html|js|css)$/.test(n) && !n.startsWith(PASTA) && !n.startsWith('lib')).map((n) => path.join(PUB, n)).concat(path.join(__dirname, '..', 'README.md'));
   for (const f of outros) assert.ok(!fs.readFileSync(f, 'utf8').includes('produtividade-'), f);
+  const menu = ['index.html', 'menu.js', 'inicio.js'].map((n) => fs.readFileSync(path.join(PUB, n), 'utf8')).join(); assert.doesNotMatch(menu, /produtividade/i); assert.doesNotMatch(fs.readFileSync(path.join(PUB, PASTA, 'index.html'), 'utf8'), /menu\.js/);
 });
 
 /** planilha do sorter inventada: linhas = [entrada, saída, exceção] */
