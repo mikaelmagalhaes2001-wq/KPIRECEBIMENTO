@@ -31,6 +31,7 @@
     <div class="filtros">
       <input id="busca" type="search" placeholder="Buscar placa, viagem, origem, destino ou remessa">
       <select id="fsit"><option value="">Todos os veículos</option><option value="falta">Com remessas que não chegaram</option><option value="vencido">Tempo esgotado (5 h sem concluir)</option><option value="alerta">Pré-alerta (4h30 a 5 h)</option><option value="enc">ENC lançado</option><option value="concluido">Descarga concluída com falta</option><option value="prazo">Em descarga</option><option value="ok">Recebido completo</option><option value="transito">Sem deslacre</option></select>
+      <button id="exp" type="button" title="Tirar da conta viagens, remessas ou sacas, com o motivo">Desconsiderar</button>
     </div>
     <div class="tbl"><table id="tabV" class="veics"></table></div>
   </section>
@@ -50,5 +51,5 @@
   <div class="f"><button type="button" id="apagar">Apagar token</button><button type="button" id="fechar">Fechar</button><button type="submit" class="p" id="salvar">Testar e salvar</button></div>
 </form></dialog>
 <dialog id="ver"><div class="vh"><h3 id="verT"></h3><button type="button" id="verX">Excel deste veículo</button><button type="button" id="verF">Fechar</button></div><div class="tbl"><table class="rems"><thead><tr><th>Remessa</th><th>Saca / lote</th><th>Bipe de carregamento</th><th>Próxima parada</th><th>Destino final</th></tr></thead><tbody id="verC"></tbody></table></div><p id="verN"></p></dialog>
-<script src="/ignorar.js"></script><script src="/excel.js"></script><script src="/tokenjms.js"></script><script src="navegador.js"></script><script src="/analiserecebcore.js"></script><script src="core.js"></script><script src="app.js"></script>
+<script src="/ignorar.js"></script><script src="/excel.js"></script><script src="/tokenjms.js"></script><script src="/expurgo.js"></script><script src="navegador.js"></script><script src="/analiserecebcore.js"></script><script src="core.js"></script><script src="app.js"></script>
 </body></html>

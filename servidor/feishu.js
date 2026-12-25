@@ -1,7 +1,8 @@
 'use strict';
 /* Lê a aba REC da planilha CGE Controle de Pátio pela API aberta do Feishu (somente leitura).
    Roda só no servidor: o App Secret nunca chega ao navegador. Da planilha saem apenas o ID da viagem e os três horários
-   que a tela usa, com as letras de sempre (C = ID VIAGEM, N = CHECK-IN, O = DESLACRE, T = TÉRMINO DESCARGA). */
+   que a tela usa, com as letras de sempre (C = ID VIAGEM, N = CHECK-IN, O = DESLACRE, T = TÉRMINO DESCARGA).
+   Se existir a aba EXPURGO (ou DESCONSIDERAR), sai também a lista de viagens e pacotes que a equipe tirou da conta: item, motivo e quem decidiu. */
 const LETRA = (i) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 const tokenPlanilha = (s) => { const m = String(s || '').match(/\/sheets\/([A-Za-z0-9]+)/); return m ? m[1] : String(s || '').trim(); };
 
@@ -49,7 +50,7 @@ function mapear(cab, canon) {
   return { pos, achadas, faltando: canon.filter((_, i) => pos[i] < 0).map((n) => n[0]) };
 }
 
-/** cfg = { appId, secret, planilha, base? }. Devolve uma função que lê a aba REC: [{ C, N, O, T }] */
+/** cfg = { appId, secret, planilha, base? }. Devolve uma função que lê { linhas: [{ C, N, O, T }] da aba REC, expurgo: [{ item, motivo, quem }] ou null sem a aba } */
 function criarLeitor(cfg) {
   const API = (cfg.base || 'https://open.feishu.cn') + '/open-apis', sp = tokenPlanilha(cfg.planilha);
   let tk = null; // { valor, ate }
@@ -73,11 +74,22 @@ function criarLeitor(cfg) {
     return tk.valor;
   }
 
+  /** aba EXPURGO: as colunas são achadas pelo nome; sem cabeçalho valem A = ID ou pacote, B = motivo, C = quem decidiu */
+  async function lerExpurgo(aba, headers) {
+    const g = aba.grid_properties || {}, faixa = `${aba.sheet_id}!A1:${LETRA(Math.min(g.column_count || 6, 12) - 1)}${Math.min(g.row_count || 2000, 5000)}`;
+    const j = await pedir(`${API}/sheets/v2/spreadsheets/${sp}/values/${encodeURIComponent(faixa)}?valueRenderOption=UnformattedValue`, { headers });
+    const vals = ((j.data && j.data.valueRange && j.data.valueRange.values) || []).map((l) => (l || []).map(celula)); let col = [0, 1, 2], ini = 0;
+    for (let k = 0; k < Math.min(vals.length, 8); k++) { const h = vals[k].map(norm), a = h.findIndex((x) => /^(ID|IDS|IDVIAGEM|VIAGEM|PACOTE|PACOTES|REMESSA|ITEM|ID(OU)?PACOTE)$/.test(x)); if (a >= 0) { col = [a, h.findIndex((x) => /^MOTIVO/.test(x)), h.findIndex((x) => /^(RESPONSAVEL|QUEM|APROVADO)/.test(x))]; ini = k + 1; break; } }
+    const c = (l, i) => (i < 0 || l[i] == null ? '' : String(l[i]).replace(/\s+/g, ' ').trim());
+    return vals.slice(ini).map((l) => ({ item: c(l, col[0]), motivo: c(l, col[1]).slice(0, 200), quem: c(l, col[2]).slice(0, 80) })).filter((x) => x.item);
+  }
+
   return async function lerREC() {
     const headers = { Authorization: 'Bearer ' + await token() };
     const meta = await pedir(`${API}/sheets/v3/spreadsheets/${sp}/sheets/query`, { headers });
     const aba = ((meta.data && meta.data.sheets) || []).find((a) => String(a.title).trim().toUpperCase() === 'REC');
     if (!aba) throw new Error('a planilha não tem a aba REC');
+    const abaExp = meta.data.sheets.find((a) => /^(EXPURGO|DESCONSIDERAR|DESCONSIDERADOS)$/.test(norm(a.title)));
     const grade = aba.grid_properties || {}, larg = Math.max(1, Math.min(grade.column_count || REC.length, REC.length + 26, 90)), passo = larg > 60 ? 1200 : 2000;
     const total = Math.min(grade.row_count || 3000, 25000), linhas = [];
     let cols = null, linhaCab = 1;
@@ -101,7 +113,8 @@ function criarLeitor(cfg) {
       const colId = cols[0][1];
       if (vals.length < fim - ini + 1 || vals.slice(-200).every((r) => !r || !r[colId])) break; // acabou o preenchido
     }
-    return linhas;
+    let expurgo = null; if (abaExp) try { expurgo = await lerExpurgo(abaExp, headers); } catch (_) { expurgo = undefined; /* a página fica com a última lista lida */ }
+    return { linhas, expurgo };
   };
 }
 

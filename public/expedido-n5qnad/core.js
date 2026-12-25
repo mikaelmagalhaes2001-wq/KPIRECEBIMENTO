@@ -145,6 +145,15 @@
     if (d === null || d > msBR(agora || agoraBR()) || d < msBR(t.saida) || !t.pernas.some(falta)) return t;
     return Object.assign({}, t, { pernas: t.pernas.map((p) => (!falta(p) ? p : Object.assign({}, p, { grupos: p.grupos.map((g) => (g.deslacre ? g : Object.assign({}, g, { deslacre: t.deslPlan, deslPlanilha: true }))) }))) });
   }
+  /** viagem sem o que foi desconsiderado: null se a própria viagem está na lista; remessa ou saca da lista sai da falta e do planejado. tem(x) diz se x está na lista */
+  function semExpurgo(t, tem) {
+    if (tem(t.id)) return null; let mudou = false;
+    const pernas = t.pernas.map((p) => {
+      let n = 0; const grupos = p.grupos.map((g) => { const itens = g.itens.filter((i) => !tem(i[0]) && !(i[1] && tem(i[1]))); n += g.itens.length - itens.length; return itens.length === g.itens.length ? g : Object.assign({}, g, { itens }); });
+      if (!n) return p; mudou = true; return Object.assign({}, p, { grupos, carregado: Math.max(0, p.carregado - n), expurgadas: n });
+    });
+    return mudou ? Object.assign({}, t, { pernas }) : t;
+  }
   /** término da descarga que vale: o do JMS, sempre (há deslacre registrado horas depois da descarga: DKGX26122200055 em 23/12/2026) ou, sem ele,
       o da planilha (t.fimPlan, posto pela tela). Ela é digitada: no futuro ou antes do deslacre é erro. O deslacre da comparação é o mais cedo entre o do JMS e o da
       própria planilha, porque o do JMS às vezes é registrado depois da descarga (DKGX26122200186 em 22/12/2026) */
@@ -239,7 +248,7 @@
     return horasSaida < 96 ? idade >= 15 : idade >= 240;
   }
 
-  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, comPlanilha, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
+  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, comPlanilha, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ENC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

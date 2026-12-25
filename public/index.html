@@ -76,6 +76,22 @@
 @container (max-width:1160px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}@container (max-width:680px){.cards{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .app{grid-template-columns:minmax(0,1fr)}
+/* ---------- visões de gestão ---------- */
+.ar [hidden]{display:none!important}.abas{align-self:flex-start}.abas button{height:36px;padding:0 16px}
+#abreExp{height:32px;margin-left:auto}#abreExp b{display:inline-block;margin-left:4px;padding:0 7px;border-radius:999px;background:var(--ink);color:#fff;font-size:11.5px;line-height:18px}
+.tira{display:inline-grid;place-items:center;width:20px;height:20px;margin:-3px 0 -3px 5px;padding:0;border:0;background:none;color:var(--ink-3);vertical-align:middle}.tira svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6}.tira:hover{color:var(--danger)}.tira span{display:none}
+.visao{display:flex;flex-direction:column;gap:14px;min-width:0}.evs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.cx{min-width:0;background:#fff;border:1px solid var(--rule);border-radius:16px;padding:16px 18px}.cx h2{margin:0 0 10px;font-size:15px;font-weight:700}.cx h2 small{display:block;margin-top:1px;font-size:12px;font-weight:400;color:var(--ink-3)}.cx .inds{margin-bottom:14px}.cx .fx{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}.cx p{margin:10px 0 0}
+.nt{margin:0;color:var(--ink);font-size:12.5px;line-height:1.5}.nt.av{padding:8px 12px;border:1px solid var(--rule);border-left:3px solid var(--warning);border-radius:9px;background:#fff}.nt .mid{display:inline}
+.tms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}.tm{display:flex;flex-direction:column;gap:3px;min-width:0;padding:9px 12px;border:1px solid var(--rule);border-radius:10px;background:var(--bg)}.tm small{font-size:12px;color:var(--ink-3)}.tm b{font-size:22px;line-height:1.15;font-weight:700}.tm.at{background:#fff;border-color:var(--ink-3)}
+.dl{display:block;font-style:normal;font-size:12px;line-height:1.35;color:var(--ink-3)}.dl.bom{color:#0F7A35}.dl.mau{color:#B42318}.dl span{color:var(--ink-3)}
+.lg{display:block;color:var(--ink-3);font-size:11.5px}.gr1{display:block;max-width:100%;height:auto;overflow:visible}.gr1 text{fill:var(--ink-3);font-size:11px;font-variant-numeric:tabular-nums}.gr1 .vl{fill:var(--ink);font-size:12.5px;font-weight:700}
+.gr1 .gl{stroke:var(--rule);stroke-width:1}.gr1 .ln{fill:none;stroke:var(--info);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}.gr1 .lim{fill:none;stroke:var(--ink-3);stroke-width:1.5;stroke-dasharray:6 4}.gr1 .pt{fill:var(--info);stroke:#fff;stroke-width:2}.gr1 .pt.fora{fill:var(--danger)}.gr1 .pt.seq{fill:var(--warning)}.gr1 .mini{stroke:none}
+.gr1 .hit{fill:transparent;outline:none}.gr1 .hit:hover,.gr1 .hit:focus-visible{fill:rgba(33,37,41,.08)}
+.lgs{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:6px;font-size:12px;color:var(--ink-3)}.lgs span{display:inline-flex;align-items:center;gap:7px}.lgs .k{width:11px;height:11px}.lgs .f{border-radius:50%;background:var(--danger)}.lgs .s{width:9px;height:9px;background:var(--warning);transform:rotate(45deg)}.lgs .t{width:18px;height:0;border-top:2px dashed var(--ink-3)}
+.nt+.gd{margin-top:12px}.gd{overflow-x:auto}.gd table{width:100%;border-collapse:collapse;font-size:12.5px}.gd th{padding:8px;text-align:left;font-weight:600;white-space:nowrap;background:var(--head);border-block:1px solid var(--rule)}.gd td{padding:8px;border-bottom:1px solid var(--rule-2);vertical-align:top;font-variant-numeric:tabular-nums}.gd td small{display:block;color:var(--ink-3);font-size:11px}.gd tbody tr:hover td{background:var(--hover)}.gd .nb{font-size:17px}.gd button.ghost{height:28px}
+.tl{display:inline-flex;align-items:center;gap:8px;margin-left:auto;font-size:12.5px}.tl select{width:auto;padding:4px 8px;border-radius:9px;border-color:var(--rule)}.cx details{margin-top:12px}.cx summary{padding:6px 0;font-weight:600;cursor:pointer}
+@container (max-width:1000px){.evs{grid-template-columns:minmax(0,1fr)}}
 /* ---------- celular e tablet: sem rolagem para o lado; cada viagem da tabela vira um cartão ---------- */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:manipulation}.cel{display:none}
 @media (max-width:900px){
@@ -97,12 +113,16 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:man
   .tbl td,.tbl td.i,.tbl tbody tr:hover td{min-width:0;padding:0;border:0;background:none;white-space:normal;overflow-wrap:anywhere}
   .tbl td::before{content:attr(data-l);display:block;margin-bottom:2px;color:var(--ink-3);font-size:11px;line-height:1.3}
   .tbl td:nth-child(1),.tbl td:nth-child(10),.tbl td:nth-child(12){grid-column:span 2}.tbl td:first-child::before{display:none}.tbl td:first-child b{font-size:15px}
+  .abas{align-self:stretch;height:auto;overflow-x:auto;scrollbar-width:none}.abas button{flex:none;height:42px;padding:0 14px}#abreExp,.gd button.ghost,.cx button.ghost{height:auto;min-height:40px}.inds{height:auto}.cx summary{padding:10px 0}
+  .nt .mid{white-space:normal;text-align:left;padding:0}.tira{display:flex;align-items:center;gap:5px;width:auto;height:auto;min-height:36px;margin:-4px 0 -4px;font-size:12.5px;font-weight:500}.tira span{display:inline}
+  .gd{overflow:visible}.gd table,.gd tbody{display:block}.gd thead{display:none}.gd tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:10px}.gd tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px;align-content:start;padding:12px;border:1px solid var(--rule);border-radius:12px}
+  .gd td,.gd tbody tr:hover td{white-space:normal;min-width:0;padding:0;border:0;background:none;overflow-wrap:anywhere;font-size:13px}.gd td::before{content:attr(data-l);display:block;margin-bottom:2px;color:var(--ink-3);font-size:11px;line-height:1.3}.gd td:first-child{grid-column:1/-1;font-size:14.5px}.gd td:first-child::before,.gd td[data-l=""]::before,.gd td.vazio::before,.gd td:empty{display:none}.gd td[data-l="Limites do dia"]{grid-column:span 2}.gd td[data-l="Motivo"],.gd td[data-l="Sinal"],.gd td[data-l="Resultado"],.gd td[data-l="Motorista"],.gd td[data-l="Check-in feito por"]{grid-column:1/-1}.gd td small{font-size:12px}
   .tbl td small{font-size:12px}.tg.inv{max-width:none}.tbl td.vazio{grid-column:1/-1;padding:24px 8px!important}
 }
 @media (max-width:700px){
   .hero{padding:12px 14px 16px;gap:8px 12px;border-radius:14px}.hero .cam{width:76px;height:auto}.hero h1{flex:1;font-size:18px}.hero .res{width:100%}
   .hero-r{width:100%;margin:0;gap:8px}.hero-r>button{flex:1}.hero #token{flex:1 1 100%;justify-content:center;order:-1}.live{padding:5px 10px;font-size:11.5px}
-  .filtros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.filtros .ate{display:none}.seg,.filtros #origem,.filtros #busca{grid-column:1/-1}.seg button{flex:1;padding:0 4px}
+  .filtros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.filtros .ate{display:none}.seg,.filtros #origem,.filtros #busca,.filtros #abreExp{grid-column:1/-1}.filtros #origem{grid-column:auto}.filtros #mes[hidden]+#origem{grid-column:1/-1}.filtros #abreExp{margin:0}.cx{padding:14px}.tms{gap:6px}.tm{padding:8px 9px}.tm b{font-size:18px}.inds{display:grid;grid-template-columns:1fr 1fr}.inds button+button{border-left:0}.inds button{min-height:40px}.tl{margin-left:0}.seg button{flex:1;padding:0 4px}
   .filtros input,.filtros select,.filtros #busca{width:100%!important;min-width:0}
   .cards{gap:10px}.cd{padding:14px 14px 12px;row-gap:10px}.kv.me,.kv.me~.kv.mx{grid-column:auto}   /* média e maior tempo lado a lado: o cartão fica mais curto */
   .fs{width:calc(100vw - 20px);max-width:none;max-height:calc(100dvh - 20px);overflow:auto;padding:16px}.fs .f{flex-wrap:wrap}.fs .f button{flex:1 1 40%}
@@ -124,19 +144,23 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:man
         <div class="fresh"><span id="frescor"></span><span id="erro" class="erro"></span></div>
         <div class="prog off" id="progBox"><i id="prog"></i></div>
       </section>
+      <nav class="seg abas" id="abas" aria-label="Visões"><button type="button" data-v="periodo" class="on">Período</button><button type="button" data-v="evolucao">Evolução</button><button type="button" data-v="carta">Carta de controle</button><button type="button" data-v="fechamento">Fechamento do mês</button><button type="button" data-v="checkin">Check-in</button></nav>
       <div class="filtros">
         <div class="seg" id="periodos"><button type="button" data-p="hoje">Hoje</button><button type="button" data-p="ontem">Ontem</button><button type="button" data-p="7">7 dias</button><button type="button" data-p="30">30 dias</button></div>
-        <input type="date" id="de" aria-label="Chegada ao CGE de"><span class="ate">até</span><input type="date" id="ate" aria-label="Chegada ao CGE até">
+        <input type="date" id="de" aria-label="Chegada ao CGE de"><span class="ate" id="ateTxt">até</span><input type="date" id="ate" aria-label="Chegada ao CGE até">
+        <select id="mes" aria-label="Mês"></select>
         <select id="origem" aria-label="Origem"><option value="">Todas as origens</option></select>
         <input id="busca" type="search" placeholder="Viagem, linha, placa ou transportadora">
+        <button type="button" class="ghost" id="abreExp">Desconsiderar</button>
       </div>
       <section class="cards" id="cards"></section>
-      <section class="tbl">
+      <section class="visao" id="visao" hidden></section>
+      <section class="tbl" id="tbl">
         <div class="th"><b id="tTit">Viagens</b><span id="tSub"></span><span class="leg" id="legFs" hidden><span class="fsh">Feishu</span>horário não achado no JMS; veio da planilha do Feishu</span><button type="button" id="limpar" class="ghost" hidden>Mostrar todas</button></div>
         <div class="rol" id="rol" tabindex="0" role="region" aria-label="Viagens"><table><thead><tr id="cab"></tr></thead><tbody id="corpo"></tbody></table></div>
         <button type="button" id="mais" class="ghost" hidden></button>
       </section>
-      <p class="hint">Horários do interno da viagem no JMS. O dia é o da chegada ao CGE (sem chegada registrada, o do deslacre). <b>Sem registro</b>: falta um dos dois horários; a viagem fica fora do percentual e da média. <b>Horários invertidos</b> (como “fim antes do deslacre”): o segundo horário está registrado antes do primeiro; a viagem também fica fora do percentual e da média. A chegada planejada é a da parada do CGE no JMS; chegar no minuto planejado ou antes conta como “até o horário”. Só entram viagens que já chegaram. O fim da descarga é a “Hora de término do descarregamento da operação” do JMS; quando ela, o deslacre ou a chegada não são achados no JMS, valem o TÉRMINO DESCARGA, o DESLACRE e o CHECK-IN da planilha CGE Controle de Pátio do Feishu, com a marca “Feishu”; se o horário da planilha se cruzar com os outros (fim antes do deslacre, chegada antes da saída da origem), ele não é usado e o campo fica vazio. Quando o check-in da planilha é igual ao deslacre, ele vale como chegada, mas não conta na espera no pátio. Entram as viagens que terminam no CGE e as que param aqui e seguem; nestas valem os horários da parada do CGE. Só viagens principais: as secundárias não trazem esses horários.</p>
+      <p class="hint" id="nota">Horários do interno da viagem no JMS. O dia é o da chegada ao CGE (sem chegada registrada, o do deslacre). <b>Sem registro</b>: falta um dos dois horários; a viagem fica fora do percentual e da média. <b>Horários invertidos</b> (como “fim antes do deslacre”): o segundo horário está registrado antes do primeiro; a viagem também fica fora do percentual e da média. A chegada planejada é a da parada do CGE no JMS; chegar no minuto planejado ou antes conta como “até o horário”. Só entram viagens que já chegaram. O fim da descarga é a “Hora de término do descarregamento da operação” do JMS; quando ela, o deslacre ou a chegada não são achados no JMS, valem o TÉRMINO DESCARGA, o DESLACRE e o CHECK-IN da planilha CGE Controle de Pátio do Feishu, com a marca “Feishu”; se o horário da planilha se cruzar com os outros (fim antes do deslacre, chegada antes da saída da origem), ele não é usado e o campo fica vazio. Quando o check-in da planilha é igual ao deslacre, ele vale como chegada, mas não conta na espera no pátio. Entram as viagens que terminam no CGE e as que param aqui e seguem; nestas valem os horários da parada do CGE. Só viagens principais: as secundárias não trazem esses horários.</p>
       <button type="button" class="mid" id="trocar" hidden>Trocar ou apagar o token do JMS</button>
     </div>
   </div>
@@ -152,5 +176,5 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:man
 </form></dialog>
 <div id="dica" class="dica" hidden></div>
 <script src="ignorar.js"></script>
-<script src="excel.js"></script><script src="tokenjms.js"></script><script src="analiserecebcore.js"></script><script src="analisereceb.js"></script>
+<script src="excel.js"></script><script src="tokenjms.js"></script><script src="expurgo.js"></script><script src="memoria.js"></script><script src="analiserecebcore.js"></script><script src="gestao.js"></script><script src="analisereceb.js"></script>
 </body></html>

@@ -45,7 +45,7 @@
   // ---------- leitura ----------
   /** a viagem com o que a planilha do Feishu completa: deslacre e término da descarga, cada um só quando o JMS não tem */
   const completar = (t) => { const x = S.plan[t.id] || {}; t.deslPlan = x.deslacre || ''; t.fimPlan = x.fim || ''; return E.comPlanilha(t); };
-  const todas = () => S.ids.map((id) => S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); });   // tudo o que foi lido: é o que alimenta o alerta
+  const todas = () => S.ids.map((id) => S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); }).map((t) => E.semExpurgo(t, Expurgo.tem)).filter(Boolean);   // tudo o que foi lido, menos o desconsiderado: é o que alimenta o alerta
   // mesma regra em todas as telas (E.recorte); muda só o período: abas = De/Até, Painel = o dia de "Até", TV = hoje
   const corta = (de, ate) => todas().map((t) => E.recorte(t, de, ate, hoje())).filter(Boolean);
   const diaTela = () => (S.aba === 'tv' ? hoje() : $('ate').value);
@@ -72,6 +72,7 @@
       const r = await fetch('/api/planilha', { credentials: 'omit', signal: AbortSignal.timeout(120000), headers: { authToken: tk } }), j = await r.json();
       if (r.status === 401) return;   // token recusado: a leitura do JMS já avisa
       if (j.erro || !j.linhas) throw new Error(j.erro || 'o servidor da página respondeu ' + r.status);
+      if (j.expurgo !== undefined) Expurgo.daPlanilha(j.expurgo);
       const m = j.configurada ? ANREC.horarios(j.linhas) : new Map(), plan = {};
       for (const id of S.ids) { const x = m.get(id.toUpperCase()); if (x && (x.deslacre || x.fim)) plan[id] = { deslacre: x.deslacre, fim: x.fim }; }
       S.plan = plan; S.planErro = ''; Guarda.gravar({ plan });
@@ -260,7 +261,8 @@
     $('vivo').textContent = S.lendo ? 'LENDO O JMS…' : S.erro ? 'SEM LEITURA' : 'AO VIVO';
     $('prog').style.width = Math.round(S.prog * 100) + '%';
     $('erro').textContent = S.erro;
-    $('status').textContent = [S.msg, S.planErro, !S.lendo && S.lidoEm && !S.erro && 'Lido às ' + E.agoraBR(S.lidoEm).slice(11, 16) + ' · relê sozinho a cada 3 min · deixe esta aba aberta'].filter(Boolean).join(' · ');
+    const fora = Expurgo.todos().size; $('exp').textContent = 'Desconsiderar' + (fora ? ' (' + nf(fora) + ')' : '');
+    $('status').textContent = [S.msg, S.planErro, fora && nf(fora) + (fora === 1 ? ' item desconsiderado' : ' itens desconsiderados'), !S.lendo && S.lidoEm && !S.erro && 'Lido às ' + E.agoraBR(S.lidoEm).slice(11, 16) + ' · relê sozinho a cada 3 min · deixe esta aba aberta'].filter(Boolean).join(' · ');
   }
   function cards(dir) {
     const l = veiculos(dir), f = $('fsit').value, n = (k) => l.filter((v) => v.sit.chave === k).length;
@@ -429,6 +431,7 @@
   }
 
   // ---------- planilhas ----------
+  $('exp').addEventListener('click', () => Expurgo.abrir()); Expurgo.aoMudar(() => desenhar());
   const achar = (k) => ['chega', 'sai'].flatMap(veiculos).find((v) => v.k === k);
   const COLS = [['Remessa', 20], ['Saca / lote', 18], ['Situação', 34], ['Bipe de carregamento', 20], ['Próxima parada', 22], ['Destino final', 22], ['Placa', 11], ['Viagem', 24], ['Linha', 30], ['Tipo', 12], ['Origem', 22], ['Destino da descarga', 22], ['Saída', 18], ['Deslacre', 18], ['Dia (06h às 06h)', 16], ['Turno', 8], ['Prazo (deslacre + 5 h)', 20]];
   const limite = (d) => (E.msBR(d) === null ? '' : E.agoraBR(E.msBR(d) + E.PRAZO_MIN * 60e3));
@@ -437,7 +440,7 @@
     const linha = (i, s) => [i[0], i[1], s, i[2], i[3], i[4], x.t.placa, x.t.id, x.t.nome, x.t.sec ? 'secundária' : 'principal', x.origem, x.destino, x.t.saida, x.g.deslacre, E.diaOp(x.g.deslacre), E.turno(x.g.deslacre), x.dir === 'chega' ? limite(x.g.deslacre) : ''];
     const l = x.g.itens.map((i) => linha(i, sit));
     const antes = x.dir === 'chega' && S.prazo[x.chave];   // o que faltava quando o prazo venceu e já foi registrado
-    if (antes) { const agora = new Set(x.g.itens.map((i) => i[0])); for (const i of antes.itens) if (!agora.has(i[0])) l.push(linha(i, 'Registrado depois do prazo')); }
+    if (antes) { const agora = new Set(x.g.itens.map((i) => i[0])); for (const i of antes.itens) if (!agora.has(i[0]) && !Expurgo.tem(i[0]) && !(i[1] && Expurgo.tem(i[1]))) l.push(linha(i, 'Registrado depois do prazo')); }
     return l;
   }
   function folha(wb, nome, cols, dados) {

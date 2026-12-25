@@ -18,6 +18,7 @@
    SOMENTE LEITURA no JMS. Só viagens principais: as secundárias que terminam no CGE vêm sem lacre, chegada e deslacre. */
 (function (root) {
   const BASE = '53102', CANCELADA = 5, TOL_SAIDA = 10, MAX_DESCARGA = 180;
+  const VERSAO = 1;   // muda quando muda o que se guarda de cada viagem: o que foi guardado antes é relido
   const ANTES = 10, DEPOIS = 2; // o JMS filtra pela saída PLANEJADA: lê 10 dias antes (já houve viagem que chegou 8 dias depois da planejada) e 2 depois (saiu adiantada)
   const txt = (v) => (v === null || v === undefined ? '' : String(v).trim());
   const ms = (s) => { const m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):?(\d{2})?/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) : null; };
@@ -50,8 +51,59 @@
     return { min, sit: ms(v.fim) < ms(v.deslacre) ? 'inv' : min <= MAX_DESCARGA ? 'ok' : 'fora' };
   }
 
-  /** r = linha da lista; paradas = tmsShipmentStopVOList. Devolve null se a viagem sai do CGE ou não para nele */
-  function montar(r, paradas) {
+  // ---------- check-in do motorista ----------
+  /* O check-in de chegada é o evento 6 (到车打卡) da parada do CGE em traceDetail.eventList. O JMS nem sempre diz quem fez: no app o código vem -1.
+     Por isso se procura o nome em qualquer campo do evento que fale de pessoa; sem nome nem código igual, a resposta é "não dá para saber", nunca "outra pessoa". */
+  const CHECKIN = 6;
+  const pessoas = (o, campo) => Object.entries(o || {}).filter(([k, v]) => campo.test(k) && (typeof v === 'string' || typeof v === 'number') && !/^(|-1|0|null)$/.test(txt(v))).map(([, v]) => txt(v));
+  const temLetra = (s) => /[A-Za-zÀ-ÿ]{2}/.test(s);
+  const unicos = (l) => [...new Set(l)];
+  const nomesMotorista = (...os) => unicos(os.flatMap((o) => pessoas(o, /driver.*name|name.*driver/i)).filter(temLetra));
+  const codsMotorista = (...os) => unicos(os.flatMap((o) => pessoas(o, /driver.*(code|phone|mobile|tel|account|no$|id$)/i)).filter((s) => !temLetra(s)));
+  const SISTEMA = /^(system|sistema|admin|app|api|gps|job|driver|motorista|auto)\b/i;   // quem "fez" foi o programa, não uma pessoa
+  /** { quando, nome, igual } do check-in no CGE, ou null sem check-in. Com mais de um vale o primeiro: é o da chegada.
+      igual = o código ou o texto do evento é o do motorista; telefone e documento só servem para comparar aqui, não são guardados */
+  function checkin(eventos, parada, nomes, cods) {
+    const l = (eventos || []).filter((e) => e && Number(e.eventType) === CHECKIN && String(e.networkCode) === BASE && txt(e.eventDate)).sort((a, b) => txt(a.eventDate).localeCompare(txt(b.eventDate))), e = l[0];
+    if (!e) { const t = txt(parada && parada.appArrivalTime); return t ? { quando: t, nome: '', igual: false } : null; }
+    const gente = (l) => l.filter((s) => temLetra(s) && !/\d/.test(s) && !SISTEMA.test(s))[0];
+    const nome = gente(nomesMotorista(e)) || gente(pessoas(e, /^(operat|scan|staff|sign|check).*name$/i)) || gente(pessoas(e, /^(creat|user).*name$/i)) || gente(pessoas(e, /^operatorCode$/)) || '';
+    const deles = pessoas(e, /^operatorCode$|driver.*(code|phone|mobile|tel|account|no$|id$)|phone/i), texto = palavras(e.eventContent).join(' ');
+    return { quando: txt(e.eventDate), nome, igual: deles.some((c) => (cods || []).includes(c)) || (nomes || []).some((n) => palavras(n).length > 1 && texto.includes(palavras(n).join(' '))) };
+  }
+  const palavras = (s) => txt(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/[^A-Z*]+/).filter((p) => p && !/^(DE|DA|DO|DAS|DOS|E)$/.test(p));
+  /** mesmo nome, sem ligar para acento, "de/da" e sobrenome faltando ("João Silva" = "JOAO PEREIRA DA SILVA"). Nome mascarado (JO***) compara o que está à vista */
+  function mesmoNome(a, b) {
+    if (/\*/.test(a + b)) { const x = palavras(a).join(' ').split('*')[0], y = palavras(b).join(' ').split('*')[0], n = Math.min(x.length, y.length); return n >= 2 && x.slice(0, n) === y.slice(0, n); }
+    let x = palavras(a), y = palavras(b); if (!x.length || !y.length) return false;
+    if (x.length > y.length) [x, y] = [y, x];
+    return x[0] === y[0] && x.every((p) => y.includes(p));
+  }
+  /** confere o check-in de uma viagem que chegou. x = linha da planilha; tol = minutos aceitos de diferença.
+      quem: igual | outro | sem (o JMS não diz quem fez). hora: igual | dif | sem (o pátio não anotou a chegada).
+      A chegada apurada é o CHECK-IN da planilha do pátio: a chegada do JMS costuma ser o próprio check-in, então só entra quando é diferente dele */
+  function conferir(v, x, tol) {
+    const k = v.chk, r = { quem: 'sem', hora: 'sem', dif: null, apurado: '', fonte: '', feito: !!k };
+    if (!k) return Object.assign(r, { anomalia: true });
+    const nomes = v.motoristas || [];
+    if (k.igual || (k.nome && nomes.some((n) => mesmoNome(n, k.nome)))) r.quem = 'igual';
+    else if (nomes.length && palavras(k.nome).length > 1) r.quem = 'outro';   // um nome só ("JOSE") não basta para dizer que é outra pessoa
+    const p = x && x.chegada && x.chegada !== x.deslacre && x.chegada !== v.deslacre ? x.chegada : '';
+    const jms = v.chegada && !v.chegPlanilha ? v.chegada : '';
+    if (p) Object.assign(r, { apurado: p, fonte: 'planilha' }); else if (jms && Math.abs(minutos(jms, k.quando)) > tol) Object.assign(r, { apurado: jms, fonte: 'JMS' });
+    if (r.apurado) { r.dif = minutos(r.apurado, k.quando); r.hora = Math.abs(r.dif) <= tol ? 'igual' : 'dif'; }
+    return Object.assign(r, { anomalia: r.quem === 'outro' || r.hora === 'dif' });
+  }
+
+  /** como o JMS escreve o check-in e o motorista, sem nenhum dado: letra vira A e número vira 9. Serve para acertar a conferência quando o nome não é achado */
+  function formato(r, det) {
+    const d = det || {}, sd = d.shipmentDetail || {}, forma = (x) => (x == null ? 'vazio' : typeof x === 'object' ? 'lista' : txt(x) === '-1' ? '-1' : txt(x).replace(/\d/g, '9').replace(/\p{L}/gu, 'A').slice(0, 40)), so = (o, c) => Object.entries(o || {}).filter(([k]) => c.test(k)).map(([k, x]) => k + '=' + forma(x)).join('; ');
+    const GENTE = /driver|operat|user|staff|sign|check|creat|phone/i;
+    return ['evento: ' + (so((d.eventList || []).find((e) => e && Number(e.eventType) === CHECKIN && String(e.networkCode) === BASE), /./) || 'não achado'), 'viagem: ' + so(r, GENTE), 'detalhe: ' + so(sd, GENTE), 'parada: ' + so((sd.tmsShipmentStopVOList || []).find((p) => String(p.networkCode) === BASE), /driver|operat|check|sign|arriv/i)].join('\n');
+  }
+
+  /** r = linha da lista; det = resposta do traceDetail (eventos e motorista); paradas = tmsShipmentStopVOList. Devolve null se a viagem sai do CGE ou não para nele */
+  function montar(r, paradas, det) {
     const ps = (paradas || []).slice().sort((a, b) => (a.sortNum || 0) - (b.sortNum || 0));
     const i = ps.findIndex((p) => String(p.networkCode) === BASE);
     if (i <= 0) return null;
@@ -64,6 +116,7 @@
       fimCarga: txt(o.optLoadEndTime), lacre: txt(o.lockTime), saida: txt(o.actualDepartureTime),
       plano: txt(c.plannedArrivalTime), chegada: txt(c.actualArrivalTime), deslacre: txt(c.unlockTime), fim: txt(c.optUnloadEndTime)
     };
+    const d = det || {}; v.partida = txt(r.plannedDepartureTime); v.motoristas = nomesMotorista(r, d.shipmentDetail); v.chk = checkin(d.eventList, c, v.motoristas, codsMotorista(r, d.shipmentDetail));
     v.dia = (v.chegada || v.deslacre).slice(0, 10); // dia em que chegou ao CGE; sem chegada no JMS, o dia do deslacre
     v.s = saida(v); v.c = chegada(v); v.p = patio(v); v.d = descarga(v);
     return v;
@@ -117,6 +170,40 @@
     return Object.assign(n, { total: l.length, medidos: k, base, pct: base ? n.ok / base : null, media: media(mins), atraso: media(mins.filter((x) => x > 0)), adianto: media(mins.filter((x) => x < 0).map((x) => -x)),
       maior, maiorId });
   }
+  // ---------- meses, semanas e carta de controle ----------
+  const mesDe = (d) => d.slice(0, 7);
+  const somaMes = (m, n) => { const t = new Date(m + '-01T00:00:00Z'); t.setUTCMonth(t.getUTCMonth() + n); return t.toISOString().slice(0, 7); };
+  const fimMes = (m) => somaDia(somaMes(m, 1) + '-01', -1);
+  /** semanas de segunda a domingo que tocam o período; a primeira e a última podem vir cortadas */
+  function porSemana(l, de, ate) {
+    const s = []; for (let a = de; a <= ate;) { const dow = (new Date(a + 'T00:00:00Z').getUTCDay() + 6) % 7, b0 = somaDia(a, 6 - dow), b = b0 < ate ? b0 : ate, x = l.filter((v) => v.dia >= a && v.dia <= b); s.push({ de: a, ate: b, n: x.length, s: resumo(x, 's'), c: resumo(x, 'c'), p: resumo(x, 'p'), d: resumo(x, 'd') }); a = somaDia(b, 1); }
+    return s;
+  }
+  /** carta de controle por dia. Percentual (s, c, d): carta p, limites = média ± 3 desvios da proporção, que mudam com o nº de viagens do dia.
+      Tempo no pátio (p): carta de valores individuais da média do dia, limites = média ± 2,66 × amplitude móvel média.
+      sinal: 'alto' | 'baixo' (fora do limite) | 'seq' (8 dias seguidos do mesmo lado da média) | ''. seqs = essas sequências: { de, ate, dias, n, lado: 1 acima | -1 abaixo } */
+  function carta(dias, campo) {
+    const pt = dias.map((d) => { const x = d[campo]; return campo === 'p' ? { dia: d.dia, v: x.media, n: x.medidos } : { dia: d.dia, v: x.pct, n: x.base, ok: x.ok }; }).filter((x) => x.v !== null && x.n > 0);
+    if (!pt.length) return { pontos: [], media: null, seqs: [] };
+    let media;
+    if (campo === 'p') {
+      media = pt.reduce((a, x) => a + x.v, 0) / pt.length;
+      const am = pt.length > 1 ? pt.slice(1).reduce((a, x, i) => a + Math.abs(x.v - pt[i].v), 0) / (pt.length - 1) : 0;
+      for (const x of pt) { x.lsc = media + 2.66 * am; x.lic = Math.max(0, media - 2.66 * am); }
+    } else {
+      media = pt.reduce((a, x) => a + x.ok, 0) / pt.reduce((a, x) => a + x.n, 0);
+      for (const x of pt) { const s = 3 * Math.sqrt((media * (1 - media)) / x.n); x.lsc = Math.min(1, media + s); x.lic = Math.max(0, media - s); }
+    }
+    let lado = 0, seq = 0; const e = 1e-9, igual = campo === 'p' ? 0.5 : 0.0005, seqs = [];   // diferença que nem aparece na tela não põe o dia de um lado da média
+    pt.forEach((x, i) => {
+      const l = x.v > media + igual ? 1 : x.v < media - igual ? -1 : 0; seq = l && l === lado ? seq + 1 : l ? 1 : 0; lado = l;
+      x.sinal = x.v > x.lsc + e ? 'alto' : x.v < x.lic - e ? 'baixo' : '';
+      if (seq === 8) seqs.push({ lado }); if (seq >= 8) Object.assign(seqs[seqs.length - 1], { de: pt[i - seq + 1].dia, ate: x.dia, dias: seq });
+    });
+    for (const s of seqs) { s.n = 0; for (const x of pt) if (x.dia >= s.de && x.dia <= s.ate) { s.n += x.n; x.sinal = x.sinal || 'seq'; } }
+    return { pontos: pt, media, seqs };
+  }
+
   /** resumo dia a dia, com todos os dias do período (dia sem viagem fica vazio) */
   function porDia(l, de, ate) {
     const saidaD = [];
@@ -141,12 +228,13 @@
     for (let a = somaDia(de, -ANTES); a <= fim; a = somaDia(a, 10)) { const b = somaDia(a, 9); l.push(...await bloco(api, a, b < fim ? b : fim)); }
     return [...new Map(l.map((x) => [x.shipmentNo, x])).values()].filter((r) => { const st = Number(r.shipmentState); return st >= 1 && st !== CANCELADA && String(r.startCode) !== BASE; });
   }
-  async function ler(api, r) {
-    const d = await api('tmsShipment/traceDetail', { shipmentNo: r.shipmentNo });
-    return montar(r, (d.shipmentDetail || {}).tmsShipmentStopVOList);
+  /** ver(d) = quem quiser olhar a resposta inteira do JMS */
+  async function ler(api, r, ver) {
+    const d = await api('tmsShipment/traceDetail', { shipmentNo: r.shipmentNo }); if (ver) ver(d);
+    return montar(r, (d.shipmentDetail || {}).tmsShipmentStopVOList, d);
   }
 
-  const API = { BASE, TOL_SAIDA, MAX_DESCARGA, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, completa, resumo, porDia, listar, ler };
+  const API = { VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, checkin, formato, mesmoNome, conferir, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, completa, resumo, porDia, listar, ler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ANREC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

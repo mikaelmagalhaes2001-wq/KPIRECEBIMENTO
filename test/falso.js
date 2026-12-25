@@ -8,13 +8,17 @@ const mais = (s, min) => new Date(Date.parse(s.replace(' ', 'T') + 'Z') + min * 
 const serie = (s) => Date.parse(s.replace(' ', 'T') + 'Z') / 864e5 + 25569;
 const ORIGENS = ['SP BRE', 'RJ DCX', 'SP RBP', 'PR CWB', 'GO GYN'];
 
+const MOTORISTAS = ['JOÃO PEREIRA DA SILVA', 'MARIA TESTE SOUZA', 'CARLOS INVENTADO LIMA', 'ANA FICTÍCIA ROCHA'];
 /** n viagens, umas 12 por dia, contadas de trás para a frente a partir de hoje */
 function viagens(n) {
   const hoje = A.agoraBR().slice(0, 10), l = [];
   for (let i = 0; i < n; i++) {
     const chegada = `${A.somaDia(hoje, -Math.floor(i / 12) - 1)} ${String((i * 5) % 22).padStart(2, '0')}:${String((i * 17) % 60).padStart(2, '0')}:00`;
     const lacre = mais(chegada, -600), deslacre = mais(chegada, 20 + (i * 13) % 140), fim = mais(deslacre, 60 + (i * 37) % 170);
-    l.push({ id: 'TESTE' + String(i + 1).padStart(5, '0'), origem: ORIGENS[i % 5], lacre, saida: mais(lacre, i % 4 ? 5 : 35), plano: mais(chegada, i % 3 ? 25 : -50), chegada, deslacre, fim, semFim: i % 6 === 0, semChegada: i % 11 === 0, invertida: i === 7 });
+    l.push({ id: 'TESTE' + String(i + 1).padStart(5, '0'), origem: ORIGENS[i % 5], lacre, // depois do 10º dia o resultado oscila: um dia ruim de vez em quando e, entre o 30º e o 42º, um período pior
+      saida: mais(lacre, i >= 120 && (Math.floor(i / 12) % 17 === 5 || (Math.floor(i / 12) >= 30 && Math.floor(i / 12) < 42 && i % 2) || (i * 7919) % 23 < 4) ? 45 : i % 4 ? 5 : 35), plano: mais(chegada, i % 3 ? 25 : -50), chegada, deslacre, fim, semFim: i % 6 === 0, semChegada: i % 11 === 0, invertida: i === 7,
+      // check-in: 1 em cada 9 feito por outra pessoa, 1 em cada 5 sem dizer quem (-1, como no app), 1 em cada 10 com a hora 40 min depois da que o pátio anotou
+      motorista: MOTORISTAS[i % 4], quemFez: i % 9 === 4 ? 'Porteiro Teste Um' : i % 5 === 2 ? '' : i % 2 ? MOTORISTAS[i % 4] : ['Joao Silva', '', 'Carlos Lima', ''][i % 4] || MOTORISTAS[i % 4], chegadaPatio: mais(chegada, i % 10 === 3 ? -40 : 2) });
   }
   return l;
 }
@@ -60,8 +64,8 @@ function expedicao() {
   });
 }
 
-/** devolve { url, pedidos, viagens, fechar }. comExpedicao: a lista traz também as viagens de expedicao() */
-async function subir(n = 60, passo = 5, comExpedicao = false) {
+/** devolve { url, pedidos, viagens, fechar }. comExpedicao: a lista traz também as viagens de expedicao(). expurgo: linhas da aba EXPURGO; sem ele a planilha não tem a aba */
+async function subir(n = 60, passo = 5, comExpedicao = false, expurgo = null) {
   const vs = viagens(n), exp = comExpedicao ? expedicao() : [], pedidos = [];
   const lerCorpo = async (req) => { let c = ''; for await (const p of req) c += p; return JSON.parse(c); };
   const srv = http.createServer(async (req, res) => {
@@ -85,22 +89,23 @@ async function subir(n = 60, passo = 5, comExpedicao = false) {
       if (e) return json({ code: 1, data: { shipmentDetail: { tmsShipmentStopVOList: e.paradas } } });
       if (u.pathname.endsWith('/page')) {
         const de = u.searchParams.get('startDateTime'), ate = u.searchParams.get('endDateTime');
-        const r = vs.filter((v) => v.lacre >= de && v.lacre <= ate).map((v) => ({ shipmentNo: v.id, shipmentName: v.origem + '-CGE', shipmentState: 4, startCode: '1', plateNumber: 'ABC1D23', carrierName: 'TRANSPORTADORA TESTE' })).concat(exp.filter((x) => !x.sec && x.r.actualDepartureTime >= de && x.r.actualDepartureTime <= ate).map((x) => x.r));
+        const r = vs.filter((v) => v.lacre >= de && v.lacre <= ate).map((v) => ({ shipmentNo: v.id, shipmentName: v.origem + '-CGE', shipmentState: 4, startCode: '1', plateNumber: 'ABC1D23', carrierName: 'TRANSPORTADORA TESTE', plannedDepartureTime: v.lacre, driverName: v.motorista })).concat(exp.filter((x) => !x.sec && x.r.actualDepartureTime >= de && x.r.actualDepartureTime <= ate).map((x) => x.r));
         return json({ code: 1, data: { records: r.slice(0, Number(u.searchParams.get('size'))), total: r.length } });
       }
       const v = vs.find((x) => x.id === u.searchParams.get('shipmentNo'));
-      return json({ code: 1, data: { shipmentDetail: { tmsShipmentStopVOList: [
+      return json({ code: 1, data: { eventList: v.semChegada ? [] : [{ eventType: 4, eventDate: v.deslacre, networkCode: A.BASE, operatorCode: '99999999' }, { eventType: 6, eventDate: v.chegada, networkCode: A.BASE, eventContent: '到车打卡', operatorCode: '-1', operatorName: v.quemFez || null }], shipmentDetail: { driverName: v.motorista, driverPhone: '000', tmsShipmentStopVOList: [
         { sortNum: 1, networkCode: '1', networkName: v.origem, optLoadEndTime: mais(v.lacre, -15), lockTime: v.lacre, actualDepartureTime: v.saida },
         { sortNum: 2, networkCode: A.BASE, networkName: 'MG CGE', plannedArrivalTime: v.plano, actualArrivalTime: v.semChegada ? null : v.chegada, unlockTime: v.deslacre, optUnloadEndTime: v.semFim ? null : v.invertida ? mais(v.deslacre, -30) : v.fim }] } } });
     }
     if (u.pathname.endsWith('/tenant_access_token/internal')) {
       return (await lerCorpo(req)).app_secret === SEGREDO ? json({ code: 0, tenant_access_token: 't', expire: 7200 }) : json({ code: 10014, msg: 'app secret invalid' });
     }
-    if (u.pathname.endsWith('/sheets/query')) return json({ code: 0, data: { sheets: [{ sheet_id: 'aba1', title: 'REC', grid_properties: { row_count: 3000, column_count: 46 } }] } });
+    if (u.pathname.endsWith('/sheets/query')) return json({ code: 0, data: { sheets: [{ sheet_id: 'aba1', title: 'REC', grid_properties: { row_count: 3000, column_count: 46 } }, ...(expurgo ? [{ sheet_id: 'aba2', title: 'Expurgo', grid_properties: { row_count: 200, column_count: 20 } }] : [])] } });
+    if (decodeURIComponent(u.pathname).includes('/values/aba2!')) return json({ code: 0, data: { valueRange: { values: expurgo } } });
     if (u.pathname.includes('/values/')) {
       // cabeçalho na 2ª linha e com uma coluna nova no meio: a leitura tem de achar pelo nome
       const cab = ['STATUS', 'OFENSOR', 'ID VIAGEM', 'COLUNA NOVA', 'VEÍCULOS', 'ORIGEM', 'TIPO', 'QTD PREVISTA', 'CHECK-IN', 'DESLACRE', 'INÍCIO DESCARGA', 'TÉRMINO DESCARGA', 'COMENTÁRIO'];
-      const lin = vs.map((v) => ['OK', '', [{ text: v.id }], 'x', '', v.origem, '', 1, serie(v.chegada), serie(v.deslacre), '', serie(v.fim), 'comentário interno']).concat(exp.filter((x) => x.fimPlanilha).map((x) => ['OK', '', x.id, 'x', '', x.de[1], '', 1, '', x.deslPlanilha ? serie(x.deslPlanilha) : '', '', serie(x.fimPlanilha), '']));
+      const lin = vs.map((v) => ['OK', '', [{ text: v.id }], 'x', '', v.origem, '', 1, serie(v.chegadaPatio), serie(v.deslacre), '', serie(v.fim), 'comentário interno']).concat(exp.filter((x) => x.fimPlanilha).map((x) => ['OK', '', x.id, 'x', '', x.de[1], '', 1, '', x.deslPlanilha ? serie(x.deslPlanilha) : '', '', serie(x.fimPlanilha), '']));
       return json({ code: 0, data: { valueRange: { values: [['CONTROLE DE PÁTIO'], cab, ...lin] } } });
     }
     json({ code: 404, msg: 'rota desconhecida' }, 404);

@@ -92,7 +92,7 @@ function criarServidor(op = {}) {
   function planilha() {
     if (rec.pedido && Date.now() - rec.em < VALE_PLANILHA) return rec.pedido;
     const novo = { em: Date.now(), pedido: null };
-    novo.pedido = lerREC().then((linhas) => { estado = { planilha: 'lida' }; return { configurada: true, linhas }; }).catch((e) => { estado = { planilha: 'erro', codigo: e.codigo }; if (rec === novo) rec = { em: 0, pedido: null }; throw new Falha(502, e.message); });
+    novo.pedido = lerREC().then(({ linhas, expurgo }) => { estado = { planilha: 'lida' }; return { configurada: true, linhas, expurgo }; }).catch((e) => { estado = { planilha: 'erro', codigo: e.codigo }; if (rec === novo) rec = { em: 0, pedido: null }; throw new Falha(502, e.message); });
     return (rec = novo).pedido;
   }
 

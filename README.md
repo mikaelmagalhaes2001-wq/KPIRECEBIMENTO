@@ -11,12 +11,31 @@ Página web com os tempos de cada viagem que chega ao MG CGE (as que terminam aq
 
 Quando o JMS não tem a chegada, o deslacre ou o fim da descarga, valem o CHECK-IN, o DESLACRE e o TÉRMINO DESCARGA da planilha CGE Controle de Pátio do Feishu (aba REC), com a marca "Feishu". Sem um dos horários a viagem aparece como "sem registro" e fica fora do percentual. Nada é estimado.
 
+## Visões
+
+- **Período:** os quatro indicadores e a lista de viagens, por dias ou por mês.
+- **Evolução:** os três últimos meses lado a lado, semana a semana, e a tabela mês a mês. Os meses mais antigos só são lidos quando alguém pede.
+- **Carta de controle:** o resultado de cada dia com a média e os limites calculados dos próprios dados. Nos percentuais é uma carta p (média ± 3 desvios, conforme o número de viagens do dia); na espera no pátio, uma carta de valores individuais (média ± 2,66 × amplitude móvel média). Marca o dia fora dos limites e as sequências de 8 dias ou mais do mesmo lado da média. Os limites não são meta.
+- **Fechamento do mês:** o resultado oficial ao lado do que seria sem desconsiderar nada, o mês anterior e a lista das viagens desconsideradas com o motivo. O botão Excel gera o arquivo do fechamento. O mês é o da chegada ao CGE; um mês não muda mais quando é lido depois de 10 dias do fim.
+- **Check-in:** lista só as anomalias. Compara o nome de quem fez o check-in no CGE com o do motorista da viagem, e a hora do check-in com o CHECK-IN anotado na planilha do pátio (tolerância de 10 min, que dá para mudar na tela). Quando o JMS não diz quem fez, a viagem não conta como anomalia de nome.
+
+Cada viagem é lida do JMS uma vez e fica guardada no navegador de quem lê, por até 12 meses. Apagar o token apaga também o que estava guardado.
+
+## Desconsiderar viagens e pacotes
+
+Viagens (ID) e pacotes (remessa ou saca) podem sair da conta, sempre com um motivo. Nada é apagado, e a tela mostra quantos saíram.
+
+- **Para todos:** crie na planilha CGE Controle de Pátio uma aba chamada `EXPURGO`, com as colunas `ID`, `MOTIVO` e `QUEM`. A página lê essa aba junto com a REC.
+- **Só no próprio aparelho:** pelo botão Desconsiderar. Ele copia a lista no formato da aba, para colar na planilha.
+
+A viagem sai dos indicadores daqui e da página Expedido e Não Chegou. O pacote só muda o número da página Expedido e Não Chegou: os indicadores daqui medem horários de viagem. A Produtividade não muda.
+
 ## Por que tem um servidor
 
 O JMS só aceita pedidos vindos do site dele, e o App Secret do Feishu não pode ficar numa página que qualquer um abre. Por isso o GitHub Pages não serve: a página precisa do `server.js` rodando.
 
 - Cada pessoa cola o próprio token do JMS. Ele fica no navegador dela; o servidor só o repassa ao JMS, sem gravar.
-- O App Secret fica só no servidor. A planilha só é entregue a quem tem um token que o JMS aceita, e só com o ID da viagem e os três horários.
+- O App Secret fica só no servidor. A planilha só é entregue a quem tem um token que o JMS aceita, e só com o ID da viagem, os três horários e a lista de desconsiderados.
 - O servidor só faz consultas. Não grava nada no JMS nem na planilha.
 
 ## Página Produtividade
@@ -70,6 +89,6 @@ Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS via
 ## Estrutura
 
 - Celular e tablet (até 900 px de largura): as três páginas trocam as tabelas largas por cartões, sem rolar para o lado; no computador e na TV nada muda.
-- `public/`: as páginas. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens desconsideradas. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
+- `public/`: as páginas. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `gestao.js` as visões de gestão, `memoria.js` guarda as viagens lidas, `expurgo.js` a lista e a janela de desconsiderados, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens fixas no código que nenhuma página lê. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
 - `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha.
 - `test/`: testes (`npm test`) e os dados inventados.

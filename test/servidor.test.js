@@ -50,6 +50,12 @@ test('planilha: só com token que o JMS aceita, e só com as quatro colunas usad
   assert.doesNotMatch(JSON.stringify(r.j), /comentário interno|segredo/);
 });
 
+test('planilha: aba EXPURGO sai com item, motivo e quem decidiu; sem a aba vem null', async () => {
+  assert.equal((await pega(base + '/api/planilha', TOKEN)).j.expurgo, null);
+  const f = await subir(3, 5, false, [['Lista de expurgo'], ['Quem decidiu', 'ID ou pacote', 'Motivo'], ['Ana', [{ text: 'TESTE00001' }], 'quebrou'], ['', '', ''], [null, 88812345678901, null]]);
+  try { assert.deepEqual((await pega(await abrir(cfg({ jms: f.url, feishu: f.url })) + '/api/planilha', TOKEN)).j.expurgo, [{ item: 'TESTE00001', motivo: 'quebrou', quem: 'Ana' }, { item: '88812345678901', motivo: '', quem: '' }]); } finally { f.fechar(); }
+});
+
 test('planilha: uma leitura do Feishu serve a vários pedidos seguidos', async () => {
   const b = await abrir(cfg()), leituras = () => falso.pedidos.filter((p) => p.caminho.includes('/values/')).length, antes = leituras();
   await Promise.all([1, 2, 3].map(() => pega(b + '/api/planilha', TOKEN))); await pega(b + '/api/planilha', TOKEN);

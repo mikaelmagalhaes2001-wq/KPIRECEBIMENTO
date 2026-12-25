@@ -10,6 +10,11 @@ after(() => { falso.fechar(); srv.closeAllConnections(); srv.close(); });
 const pede = async (caminho, { q, corpo } = {}, token = TOKEN) => (await fetch(base + '/api/jms/' + caminho + (q ? '?' + new URLSearchParams(q) : ''), { method: corpo ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(token && { authToken: token }) }, body: corpo && JSON.stringify(corpo) })).json();
 const api = async (caminho, rota, op) => { const j = await pede(caminho, op); assert.equal(j.code, 1, caminho + ': ' + (j.erro || j.msg)); assert.equal(falso.pedidos.at(-1).cab.routename, rota, 'a rota que a extensão mandava'); return j.data; };
 
+test('desconsiderados: a viagem some, e a remessa ou a saca da lista sai da falta e do planejado', () => {
+  const t = { id: 'V1', pernas: [{ dir: 'chega', carregado: 10, grupos: [{ destino: 'MG CGE', deslacre: '2026-12-23 08:00:00', fim: '', itens: [['a', ''], ['b', 'BR1'], ['c', 'BR1'], ['d', 'BR2']] }] }] }, sem = (...l) => E.semExpurgo(t, (x) => l.includes(x));
+  assert.equal(sem('V1'), null); assert.equal(sem('z'), t); const r = sem('a', 'BR1').pernas[0]; assert.deepEqual([r.carregado, r.expurgadas, r.grupos[0].itens], [7, 3, [['d', 'BR2']]]); assert.equal(t.pernas[0].grupos[0].itens.length, 4, 'o que foi lido não muda');
+});
+
 test('lê principais e secundárias e fecha a conta de cada veículo: planejado = recebido + em descarga + não chegou', async () => {
   const hoje = E.agoraBR().slice(0, 10), l = await E.listar(api, E.somaDia(hoje, -3), hoje), casos = expedicao(); assert.deepEqual(l.map((v) => v.id).sort(), casos.map((c) => c.id).sort());
   const t = {}; for (const v of l) t[v.id] = await E.ler(api, v);

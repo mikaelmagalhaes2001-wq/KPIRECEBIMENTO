@@ -2,7 +2,8 @@
 /* KPI Recebimento (tela). Regras e leitura das viagens em analiserecebcore.js. Somente leitura no JMS.
    A página fala só com o próprio servidor (servidor/app.js), que repassa as consultas ao JMS e lê a planilha do Feishu.
    Período = dia da chegada ao CGE. Os cartões e a tabela seguem período, origem e busca; clicar em "fora", "sem registro"…
-   de um cartão filtra só a tabela. Período com o dia de hoje é relido sozinho a cada 5 min. */
+   de um cartão filtra só a tabela. Período com o dia de hoje é relido sozinho a cada 5 min.
+   As visões de gestão (evolução, carta de controle, fechamento e check-in) estão em gestao.js; as viagens lidas ficam em memoria.js. */
 (function () {
   const A = window.ANREC, PARALELO = 5, CICLO_MIN = 5, MAX_DIAS = 31;
   const cartoes = matchMedia('(max-width:900px)'), PAGINA = cartoes.matches ? 20 : 100;   // celular e tablet: cada viagem é um cartão, então vêm menos por vez
@@ -44,7 +45,8 @@
   ];
 
   const S = { de: A.somaDia(hoje(), -6), ate: hoje(), origem: '', busca: '', f: null, ord: 'chegada', desc: true, mostra: PAGINA,
-    viagens: [], cache: new Map(), lista: [], fs: { mapa: null, em: 0, erro: '', sem: false }, vez: 0, lendo: false, prog: 0, msg: '', erro: '', falhas: 0, lidoEm: 0, acao: '' };
+    vista: 'periodo', viagens: [], viagensFora: [], todas: [], fora: [], cache: new Map(), meses: {}, pedidos: new Set(), naFila: new Set(), mesFech: '', mesCarta: '', ind: 's', fChk: '', tol: 10, formato: '', inicio: Date.now(),
+    fs: { mapa: null, em: 0, erro: '', sem: false }, vez: 0, lendo: false, prog: 0, msg: '', erro: '', falhas: 0, lidoEm: 0, acao: '' };
 
   // ---------- JMS (somente consulta) ----------
   class SemSessao extends Error {} // falta o token ou o JMS recusou: quem resolve é o botão do token
@@ -77,42 +79,100 @@
     const tk = (tkSalvo() || {}).valor; if (!tk) return;
     try {
       const { status, json: j } = await buscar('/api/planilha', tk, 120);
-      if (status === 401) return; // token recusado: a leitura do JMS já avisa
+      if (status === 401) { if (!S.lendo && !S.fundo && !S.erro) { S.erro = 'o JMS recusou o token: está vencido ou foi copiado incompleto'; S.acao = 'token'; desenhar(); } return; }   // lendo o JMS, é a leitura que avisa
       if (j.erro || !j.linhas) throw new Error(j.erro || 'o servidor da página respondeu ' + status);
+      if (j.expurgo !== undefined) window.Expurgo.daPlanilha(j.expurgo);   // null = a planilha não tem a aba; sem o campo = não deu para ler, fica a última lista
       S.fs.sem = !j.configurada; S.fs.mapa = j.configurada ? A.horarios(j.linhas) : null; S.fs.em = Date.now(); S.fs.erro = '';
     } catch (e) { S.fs.erro = String((e && e.message) || e); }
     juntar(); desenhar();
   }
-  /** viagens do período, com a chegada, o deslacre e o fim da descarga da planilha onde o JMS não tem */
-  function juntar() { S.viagens = S.lista.map((id) => S.cache.get(id)).filter((v) => v && v.dia >= S.de && v.dia <= S.ate).map((v) => A.comPlanilha(v, S.fs.mapa)); }
+  /** tudo o que já foi lido, com a planilha completando o que o JMS não tem; as desconsideradas ficam à parte */
+  function juntar() {
+    S.todas = []; S.fora = []; const X = window.Expurgo;
+    for (const v0 of S.cache.values()) { if (!v0 || !v0.dia) continue; const v = A.comPlanilha(v0, S.fs.mapa); (X.tem(v.id) ? S.fora : S.todas).push(v); }   // sem chegada nem deslacre no JMS a viagem ainda não chegou, mesmo que a planilha tenha horário
+    const quando = (v) => (v.chegada || v.deslacre) + v.id; for (const l of [S.todas, S.fora]) l.sort((a, b) => (quando(a) < quando(b) ? 1 : -1));   // mais novas primeiro: no empate do maior tempo aparece a mais recente, seja qual for a ordem da leitura
+    const noPeriodo = (v) => v.dia >= S.de && v.dia <= S.ate; S.viagens = S.todas.filter(noPeriodo); S.viagensFora = S.fora.filter(noPeriodo);
+  }
+
+  // ---------- leitura: o que a visão mostra e, em segundo plano, os três últimos meses ----------
+  const MIN = 60e3, DO_PERIODO = ['periodo', 'checkin'], Mem = window.Memoria;
+  /** viagens guardadas neste navegador. Sem token elas não aparecem */
+  async function carregar() {
+    try {
+      const m = new Map(await Mem.tudo()), corte = A.somaMes(hoje().slice(0, 7), -12) + '-01', velhas = [];
+      if (m.get('versao') !== A.VERSAO) { await Mem.limpar(); await Mem.gravar([['versao', A.VERSAO]]); return; }   // guardadas com regra antiga: lê de novo
+      for (const [k, v] of m) if (k.startsWith('v:')) { if (v && v.dia && v.dia < corte) velhas.push(k); else if (!S.cache.has(k.slice(2))) S.cache.set(k.slice(2), v); }
+      S.meses = Object.fromEntries(Object.entries(m.get('meses') || {}).filter(([x]) => x + '-01' >= corte)); S.formato = m.get('formato') || ''; if (velhas.length) await Mem.apagar(velhas);
+    } catch (_) { S.semMemoria = true; }
+  }
+  const guardar = (pares) => Mem.gravar(pares).catch(() => { S.semMemoria = true; });
+  const ateDe = (m) => (A.fimMes(m) < hoje() ? A.fimMes(m) : hoje());
+  /** o mês precisa ser lido? Lido depois de 10 dias do fim, não muda mais; antes disso relê de tempos em tempos */
+  function vencido(m) {
+    const x = S.meses[m]; if (!x) return true; const idade = Date.now() - x.em; if (x.falhas) return idade >= CICLO_MIN * MIN;
+    return A.agoraBR(x.em).slice(0, 10) > A.somaDia(A.fimMes(m), 10) ? false : idade >= (A.fimMes(m) >= hoje() ? CICLO_MIN * MIN : 6 * 60 * MIN);
+  }
+  const doPeriodo = () => DO_PERIODO.includes(S.vista);
+  const periodoVencido = () => S.lidoPeriodo !== S.de + S.ate || (S.ate >= hoje() && Date.now() - S.lidoEm >= CICLO_MIN * MIN);
+  function tarefas(forcar) {
+    const t = [], mes = (m, fundo) => ({ de: m + '-01', ate: ateDe(m), mes: m, fundo });
+    if (doPeriodo()) t.push({ de: S.de, ate: S.ate }); else for (const m of G.meses()) if (forcar || vencido(m)) t.push(mes(m));
+    for (const m of [...S.pedidos, ...G.ultimos(3)]) if (vencido(m) && !t.some((x) => x.mes === m) && (!S.meses[m] || m !== hoje().slice(0, 7))) t.push(mes(m, true));   // o mês atual já lido só é relido quando está na tela
+    return t;
+  }
+  /** a tela mostra algo que ainda está sendo lido? */
+  const ocupado = () => S.lendo || (S.fundo && G.meses().some((m) => S.naFila.has(m)));
+  /** viagem que não precisa ser lida de novo: a que já tem tudo e a antiga; lida logo que chegou, é conferida mais uma vez depois de 3 dias */
+  function guardada(r, forcar) {
+    const v = S.cache.get(r.shipmentNo); if (v === undefined) return false; if (v === null) return true; if (!v.dia) return false;
+    const firme = v.em >= S.inicio || A.agoraBR(v.em).slice(0, 10) >= A.somaDia(v.dia, 3); return firme && (A.completa(v) || (!forcar && v.dia < A.somaDia(hoje(), -2)));
+  }
+  /** lê uma faixa de dias de chegada (o período da tela ou um mês inteiro) */
+  async function lerFaixa({ de, ate, mes, fundo }, forcar, vale) {
+    const de_ = mes ? ' de ' + G.nomeMes(mes).toLowerCase() : ''; S.prog = 0.03; S.msg = 'lendo a lista de viagens' + de_ + '…'; andamento();
+    const lista = await A.listar(api, de, ate); if (!vale()) return;
+    // o que o JMS tirou da lista (viagem cancelada) sai também do que está guardado
+    const tem = new Set(lista.map((r) => r.shipmentNo)), a = A.somaDia(de, 1 - A.ANTES), b = A.somaDia(ate, A.DEPOIS - 1), sumiram = [...S.cache].filter(([id, v]) => v && v.partida && v.partida.slice(0, 10) >= a && v.partida.slice(0, 10) <= b && !tem.has(id)).map(([id]) => id);
+    if (sumiram.length) { sumiram.forEach((id) => S.cache.delete(id)); Mem.apagar(sumiram.map((id) => 'v:' + id)).catch(() => {}); }
+    const fila = lista.filter((r) => !guardada(r, forcar)), total = fila.length, lidas = []; let feitas = 0, falhas = 0;
+    const naTela = () => (mes ? !doPeriodo() && G.meses().includes(mes) : true); juntar();
+    await Promise.all(Array.from({ length: fundo ? 3 : PARALELO }, async () => {
+      while (fila.length && vale()) {
+        const r = fila.shift(); let d = null;
+        try { const v = await A.ler(api, r, (x) => { d = x; }); if (v) { v.em = Date.now(); if (!S.formato && v.chk && !v.chk.nome && !v.chk.igual) { S.formato = A.formato(r, d); guardar([['formato', S.formato]]); } } S.cache.set(r.shipmentNo, v); lidas.push(['v:' + r.shipmentNo, v]); } catch (e) { if (e instanceof SemSessao) throw e; falhas++; }
+        feitas++; if (!vale()) return;
+        S.prog = 0.1 + 0.9 * (feitas / total); S.msg = 'lendo as viagens' + de_ + ': ' + nf(feitas) + ' de ' + nf(total);
+        if (feitas % 25 === 0) { guardar(lidas.splice(0)); if (naTela()) { juntar(); desenhar(); } else andamento(); } else andamento();
+      }
+    })).finally(() => { if (lidas.length) guardar(lidas.splice(0)); });
+    if (!vale()) return;
+    const m = A.mesDe(de); if (de === m + '-01' && ate === ateDe(m)) { S.meses[m] = { em: Date.now(), falhas }; guardar([['meses', S.meses]]); }
+    if (mes) S.naFila.delete(mes); else { S.lidoEm = Date.now(); S.lidoPeriodo = de + ate; } if (!fundo) S.falhas += falhas;
+    juntar();
+  }
 
   /** forcar = relê também as viagens antigas que ainda não têm todos os horários */
   async function ler(forcar) {
-    const vez = ++S.vez, vale = () => vez === S.vez, { de, ate } = S;
-    S.lendo = true; S.erro = S.acao = ''; S.falhas = 0; S.prog = 0.03; S.msg = 'lendo a lista de viagens…'; desenhar();
-    const planilha = atualizarPlanilha().catch(() => {});
+    const vez = ++S.vez, vale = () => vez === S.vez, token = !!tkSalvo();
+    if (token && !S.carregou) { S.carregou = S.lendo = true; andamento(); await carregar(); if (!vale()) return; juntar(); }
+    const fila = tarefas(forcar); S.naFila = new Set(fila.map((t) => t.mes).filter(Boolean)); S.lendoPeriodo = doPeriodo() ? S.de + S.ate : '';
+    S.lendo = fila.some((t) => !t.fundo); S.fundo = !S.lendo && !!fila.length; S.erro = S.acao = S.erroFundo = ''; S.falhas = 0; S.prog = 0.03; S.msg = ''; desenhar();
+    const planilha = atualizarPlanilha().catch(() => {}); if (!fila.length) { S.msg = ''; await planilha; return; }   // tudo guardado e em dia: a planilha confirma o token
+    const frenteFeita = async () => { S.msg = 'lendo a planilha do Feishu…'; andamento(); await planilha; if (!vale()) return; S.lendo = false; S.lendoPeriodo = ''; S.fundo = true; S.msg = ''; juntar(); desenhar(); };
     try {
-      const lista = await A.listar(api, de, ate); if (!vale()) return;
-      S.lista = lista.map((r) => r.shipmentNo);
-      const recente = A.somaDia(hoje(), -2), fila = [];
-      const guardada = (r) => { const v = S.cache.get(r.shipmentNo); return v !== undefined && (v === null || A.completa(v) || (!forcar && v.dia && v.dia < recente)); };
-      for (const r of lista) if (!guardada(r)) fila.push(r);
-      const total = fila.length; let feitas = 0;
-      juntar();
-      await Promise.all(Array.from({ length: PARALELO }, async () => {
-        while (fila.length && vale()) {
-          const r = fila.shift();
-          try { S.cache.set(r.shipmentNo, await A.ler(api, r)); } catch (e) { if (e instanceof SemSessao) throw e; S.falhas++; }
-          feitas++; if (!vale()) return;
-          S.prog = 0.1 + 0.9 * (feitas / total); S.msg = 'lendo as viagens: ' + nf(feitas) + ' de ' + nf(total);
-          if (feitas % 25 === 0) { juntar(); desenhar(); } else andamento();
-        }
-      }));
-      S.msg = 'lendo a planilha do Feishu…'; andamento(); await planilha;
-      if (!vale()) return;
-      juntar(); S.lidoEm = Date.now(); S.lidoPeriodo = de + ate;
-    } catch (e) { if (!vale()) return; S.vez++; S.erro = String((e && e.message) || e); S.acao = e instanceof SemSessao ? 'token' : ''; }
-    S.lendo = false; S.msg = ''; S.prog = 0; desenhar();
+      for (const t of fila) {
+        if (t.fundo && S.lendo) { await frenteFeita(); if (!vale()) return; }
+        try { await lerFaixa(t, forcar && !t.fundo, vale); } catch (e) { if (!t.fundo || e instanceof SemSessao) throw e; S.erroFundo = String((e && e.message) || e); break; }
+        if (!vale()) return; if (t.fundo) desenhar();
+      }
+      if (S.lendo) await frenteFeita(); if (!vale()) return;
+    } catch (e) { if (!vale()) return; S.vez++; S.erro = String((e && e.message) || e); S.acao = e instanceof SemSessao ? 'token' : ''; juntar(); }
+    S.lendo = S.fundo = false; S.naFila = new Set(); S.lendoPeriodo = ''; S.msg = ''; S.prog = 0; desenhar();
+  }
+  /** lê só se a visão aberta precisa de algo que não está sendo lido */
+  function lerSePreciso() {
+    const lendoIsso = doPeriodo() ? S.lendo && S.lendoPeriodo === S.de + S.ate : (S.lendo || S.fundo) && G.meses().every((m) => S.naFila.has(m) || !vencido(m));
+    if (!lendoIsso && (doPeriodo() ? periodoVencido() : G.meses().some(vencido))) ler(false);
   }
 
   // ---------- dados da tela ----------
@@ -157,7 +217,7 @@
   const doFs = (s, col) => `<td title="Não achado no JMS: ${col} da planilha CGE Controle de Pátio">${hora(s)} <span class="fsh">Feishu</span><small>não achado no JMS</small></td>`;
   const quando = (s) => (s ? `<td>${hora(s)}</td>` : '<td class="q">—</td>');
   const etiquetaPlano = (x) => (x.sit === 'sem' ? etiqueta(x) : `<span class="tg ${x.sit}"><span class="ic ${x.sit}">${SIT[x.sit][0]}</span>${difPlano(x.min)}</span>`);
-  const linha = (v) => `<tr><td><b>${esc(v.id)}</b><small>${esc(v.linha)}</small><small>${esc([v.placa, v.carreta].filter(Boolean).join(' + ') || 'sem placa')}</small></td>
+  const linha = (v) => `<tr><td><b>${esc(v.id)}</b><button type="button" class="tira" data-exp="${esc(v.id)}" title="Desconsiderar esta viagem" aria-label="Desconsiderar a viagem ${esc(v.id)}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M3.800 3.800l8.400 8.400"/></svg><span>Desconsiderar</span></button><small>${esc(v.linha)}</small><small>${esc([v.placa, v.carreta].filter(Boolean).join(' + ') || 'sem placa')}</small></td>
     <td title="${esc(v.rota)}">${esc(v.origem)}${v.segue ? `<small>para no CGE, segue p/ ${esc(v.segue)}</small>` : ''}<small>${v.fimCarga ? 'fim da carga ' + hora(v.fimCarga) : 'fim da carga sem registro'}</small></td>
     ${quando(v.lacre)}${quando(v.saida)}<td class="i">${etiquetaDe(v, 's')}</td>${quando(v.plano)}${v.chegPlanilha ? doFs(v.chegada, 'CHECK-IN') : quando(v.chegada)}<td class="i">${etiquetaPlano(v.c)}</td>${v.deslPlanilha ? doFs(v.deslacre, 'DESLACRE') : quando(v.deslacre)}<td class="i">${etiquetaDe(v, 'p')}</td>${v.fimPlanilha ? doFs(v.fim, 'TÉRMINO DESCARGA') : quando(v.fim)}<td class="i">${etiquetaDe(v, 'd')}</td></tr>`;
 
@@ -171,48 +231,64 @@
     $('token').hidden = tem && !falta; $('token').classList.toggle('falta', falta); $('trocar').hidden = !tem;
   }
   function andamento() {
-    const par = !!S.erro;
-    $('vivo').className = 'live' + (S.lendo ? ' ler' : par ? ' par' : ''); $('liveTxt').textContent = S.lendo ? 'LENDO O JMS…' : par ? 'SEM LEITURA' : 'ATUALIZADO';
-    $('progBox').classList.toggle('off', !S.lendo); $('prog').style.width = Math.round(S.prog * 100) + '%';
+    const par = !!S.erro, lendo = ocupado();
+    $('vivo').className = 'live' + (lendo ? ' ler' : par ? ' par' : ''); $('liveTxt').textContent = lendo ? 'LENDO O JMS…' : par ? 'SEM LEITURA' : 'ATUALIZADO';
+    $('progBox').classList.toggle('off', !S.lendo && !S.fundo); $('prog').style.width = Math.round(S.prog * 100) + '%';
     $('erro').textContent = S.erro; botoesTk();
-    $('frescor').innerHTML = [S.msg && esc(S.msg), !S.lendo && S.lidoEm && `Lido às <b>${A.agoraBR(S.lidoEm).slice(11, 16)}</b>` + (S.ate >= hoje() ? ` · relê sozinho a cada ${CICLO_MIN} min` : ''), S.falhas && `<span class="erro">${nf(S.falhas)} ${S.falhas === 1 ? 'viagem não lida' : 'viagens não lidas'}: clique em Atualizar</span>`, planilhaTxt()].filter(Boolean).join(' · ');
+    $('frescor').innerHTML = [S.msg && esc(S.msg), !S.lendo && doPeriodo() && S.lidoEm && `Lido às <b>${A.agoraBR(S.lidoEm).slice(11, 16)}</b>` + (S.ate >= hoje() ? ` · relê sozinho a cada ${CICLO_MIN} min` : ''), S.erro && S.cache.size && 'mostrando o que já estava guardado neste navegador', S.erroFundo && `<span class="erro">Meses anteriores não lidos: ${esc(S.erroFundo)}</span>`, S.falhas && `<span class="erro">${nf(S.falhas)} ${S.falhas === 1 ? 'viagem não lida' : 'viagens não lidas'}: clique em Atualizar</span>`, planilhaTxt()].filter(Boolean).join(' · ');
   }
   function desenhar() {
     andamento();
-    const l = filtradas(), t = daTabela(l), h = hoje();
-    $('resumo').innerHTML = `<b>${nf(l.length)}</b> ${l.length === 1 ? 'viagem chegou' : 'viagens chegaram'} ao CGE ${S.de === S.ate ? 'em ' + ddmm(S.de) : 'de ' + ddmm(S.de) + ' a ' + ddmm(S.ate)}`;
+    const l = filtradas(), h = hoje(), v = S.vista, per = v === 'periodo', fora = S.viagensFora.length, X = window.Expurgo.todos().size;
+    document.querySelectorAll('#abas button').forEach((b) => { const on = b.dataset.v === v; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    for (const x of ['periodos', 'de', 'ateTxt', 'ate', 'busca']) $(x).hidden = !doPeriodo();
+    $('mes').hidden = v === 'evolucao'; const ms = G.ultimos(12), op1 = doPeriodo() ? '<option value="">Escolher o mês</option>' : v === 'carta' ? '<option value="">Últimos 3 meses</option>' : '', opM = op1 + ms.map((m) => `<option value="${m}">${G.nomeMes(m)}</option>`).join('');
+    if ($('mes').dataset.h !== opM) { $('mes').innerHTML = opM; $('mes').dataset.h = opM; } $('mes').value = v === 'fechamento' ? G.mesFech() : v === 'carta' ? S.mesCarta : ms.find((m) => S.de === m + '-01' && S.ate === ateDe(m)) || '';
+    $('abreExp').innerHTML = 'Desconsiderar' + (X ? ` <b>${nf(X)}</b>` : '');
+    for (const x of ['cards', 'tbl', 'nota']) $(x).hidden = !per; $('visao').hidden = per; $('dica').hidden = true;
+    $('resumo').innerHTML = !doPeriodo() ? '' : `<b>${nf(l.length)}</b> ${l.length === 1 ? 'viagem chegou' : 'viagens chegaram'} ao CGE ${S.de === S.ate ? 'em ' + ddmm(S.de) : 'de ' + ddmm(S.de) + ' a ' + ddmm(S.ate)}${fora ? ` · ${nf(fora)} ${fora === 1 ? 'desconsiderada' : 'desconsideradas'}` : ''}`;
     $('de').value = S.de; $('ate').value = S.ate; $('de').max = $('ate').max = h;
-    const per = S.ate === h ? (S.de === h ? 'hoje' : S.de === A.somaDia(h, -6) ? '7' : S.de === A.somaDia(h, -29) ? '30' : '') : S.de === S.ate && S.de === A.somaDia(h, -1) ? 'ontem' : '';
-    document.querySelectorAll('#periodos button').forEach((b) => b.classList.toggle('on', b.dataset.p === per));
-    const ors = [...new Set(S.viagens.map((v) => v.origem).concat(S.origem || []))].sort((a, b) => a.localeCompare(b)), op = '<option value="">Todas as origens</option>' + ors.map((o) => `<option>${esc(o)}</option>`).join('');
+    const atalho = S.ate === h ? (S.de === h ? 'hoje' : S.de === A.somaDia(h, -6) ? '7' : S.de === A.somaDia(h, -29) ? '30' : '') : S.de === S.ate && S.de === A.somaDia(h, -1) ? 'ontem' : '';
+    document.querySelectorAll('#periodos button').forEach((b) => b.classList.toggle('on', b.dataset.p === atalho));
+    const ors = [...new Set((doPeriodo() ? S.viagens : S.todas).map((v) => v.origem).concat(S.origem || []))].sort((a, b) => a.localeCompare(b)), op = '<option value="">Todas as origens</option>' + ors.map((o) => `<option>${esc(o)}</option>`).join('');
     if ($('origem').dataset.h !== op) { $('origem').innerHTML = op; $('origem').dataset.h = op; } $('origem').value = S.origem;
-    const dias = A.porDia(l, S.de, S.ate);
+    $('excel').disabled = ocupado();
+    if (!per) { const foco = document.activeElement; if (S.lendo && foco && foco.id === 'tol') return; const aberto = !!document.querySelector('#visao details[open]'); G.desenhar(); const d = document.querySelector('#visao details'); if (d) d.open = aberto; return; }
+    const t = daTabela(l), dias = A.porDia(l, S.de, S.ate);
     $('cards').innerHTML = CAMPOS.map((k) => cartao(k, l, dias)).join('');
-    $('dica').hidden = true;
     $('cab').innerHTML = COLS.map((c) => `<th data-o="${c.k}"${c.i ? ' class="i"' : ''} aria-sort="${S.ord === c.k ? (S.desc ? 'descending' : 'ascending') : 'none'}">${c.t}${S.ord === c.k ? (S.desc ? ' ↓' : ' ↑') : ''}</th>`).join('');
     $('tTit').textContent = S.f ? tituloF(S.f) : 'Viagens';
     $('tSub').textContent = nf(t.length) + (t.length === 1 ? ' viagem' : ' viagens'); $('limpar').hidden = !S.f; $('legFs').hidden = !t.some((v) => doFeishu(v));
     $('corpo').innerHTML = t.slice(0, S.mostra).map(linha).join('') || `<tr><td colspan="${COLS.length}" class="vazio">${S.lendo ? 'lendo o JMS…' : S.erro ? esc(S.erro) : 'Nenhuma viagem com esses filtros.'}</td></tr>`;
     for (const tr of $('corpo').rows) if (tr.cells.length > 1) COLS.forEach((c, i) => { tr.cells[i].dataset.l = c.t; });   // no celular, cada horário mostra o nome da coluna
     $('mais').hidden = t.length <= S.mostra; $('mais').textContent = 'Mostrar mais ' + nf(Math.min(PAGINA, t.length - S.mostra));
-    $('excel').disabled = !t.length || S.lendo;
+    $('excel').disabled = !t.length || ocupado();
   }
 
-  // ---------- Excel: resumo geral + as viagens que estão na tabela ----------
+  // ---------- Excel: resumo geral + as viagens que estão na tabela, ou a visão de gestão aberta ----------
+  const dt = (s) => { const m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):?(\d{2})?/.exec(s || ''); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0))) : null; };
+  const topo = (ws) => { const h = ws.getRow(1); h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF212529' } }; h.alignment = { vertical: 'middle', wrapText: true }; h.height = 32; };
   async function exportar() {
-    await window.comExcel();
-    const l = filtradas(), t = daTabela(l), wb = new ExcelJS.Workbook(); wb.creator = 'Painel CGE';
-    const dt = (s) => { const m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):?(\d{2})?/.exec(s || ''); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0))) : null; };
-    const topo = (ws) => { const h = ws.getRow(1); h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF212529' } }; h.alignment = { vertical: 'middle', wrapText: true }; h.height = 32; };
+    await window.comExcel(); const wb = new ExcelJS.Workbook(); wb.creator = 'Painel CGE';
+    const nome = S.vista === 'periodo' ? doPeriodoExcel(wb) : G.excel(wb);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = nome + '.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  function doPeriodoExcel(wb) {
+    const l = filtradas(), t = daTabela(l);
     const r = wb.addWorksheet('Resumo', { views: [{ state: 'frozen', ySplit: 1 }] });
     r.columns = [['Indicador', 22], ['Regra', 52], ['% dentro', 11], ['Dentro', 10], ['Fora', 10], ['Sem registro', 13], ['Horários invertidos', 19], ['Média (min)', 13], ['Maior tempo (min)', 13], ['Viagem do maior tempo', 22], ['Atraso médio (min)', 13], [ADIANTADOS, 20]].map(([header, width]) => ({ header, width }));
     const int = (x) => (x == null ? null : Math.round(x));
     for (const k of CAMPOS) { const x = A.resumo(l, k), m = k !== 'p', c = k === 'c', sem = c && !(x.maior > 0); r.addRow([IND[k].nome, IND[k].regra, m ? x.pct : null, m ? x.ok : null, m ? x.fora : null, x.sem, x.inv, c ? null : int(x.media), sem ? null : x.maior, sem ? '' : x.maiorId, c ? int(x.atraso) : null, c && x.adianto != null ? Math.round(x.adianto) / 1440 : null]); if (c) r.lastRow.getCell(12).numFmt = '[h]:mm'; }
     r.getColumn(3).numFmt = '0.0%'; [8, 9, 11].forEach((c) => (r.getColumn(c).numFmt = '#,##0')); topo(r);
-    r.addRow([]); r.addRow(['Período', ddmm(S.de) + ' a ' + ddmm(S.ate) + ' (chegada ao CGE)']); r.addRow(['Origem', S.origem || 'Todas']); if (S.busca.trim()) r.addRow(['Busca', S.busca.trim()]); r.addRow(['Viagens', l.length]);
+    r.addRow([]); r.addRow(['Período', ddmm(S.de) + ' a ' + ddmm(S.ate) + ' (chegada ao CGE)']); r.addRow(['Origem', S.origem || 'Todas']); if (S.busca.trim()) r.addRow(['Busca', S.busca.trim()]); r.addRow(['Viagens', l.length]); if (S.viagensFora.length) r.addRow(['Desconsideradas', S.viagensFora.length, 'fora da conta por decisão da equipe; ver a aba Desconsideradas']);
     r.addRow(['Chegada: JMS', l.filter((v) => v.chegada && !v.chegPlanilha).length]); r.addRow(['Chegada: Feishu', l.filter((v) => v.chegPlanilha).length, 'não achada no JMS; horário da planilha CGE Controle de Pátio (CHECK-IN)']); r.addRow(['Chegada: nenhuma', l.filter((v) => !v.chegada).length]);
     r.addRow(['Deslacre: JMS', l.filter((v) => v.deslacre && !v.deslPlanilha).length]); r.addRow(['Deslacre: Feishu', l.filter((v) => v.deslPlanilha).length, 'não achado no JMS; horário da planilha CGE Controle de Pátio (DESLACRE)']); r.addRow(['Deslacre: nenhum', l.filter((v) => !v.deslacre).length]);
     r.addRow(['Fim da descarga: JMS', l.filter((v) => v.fim && !v.fimPlanilha).length]); r.addRow(['Fim da descarga: Feishu', l.filter((v) => v.fimPlanilha).length, 'não achado no JMS; horário da planilha CGE Controle de Pátio (TÉRMINO DESCARGA)']); r.addRow(['Fim da descarga: nenhum', l.filter((v) => !v.fim).length]);
+    folhaViagens(wb, t); if (S.viagensFora.length) G.folhaExp(wb, S.viagensFora);
+    return 'KPI_Recebimento_' + S.de + '_a_' + S.ate;
+  }
+  function folhaViagens(wb, t) {
     const ws = wb.addWorksheet('Viagens', { views: [{ state: 'frozen', ySplit: 1, xSplit: 1 }] }), H = 17;
     ws.columns = [['Viagem', 20], ['Linha', 24], ['Placa', 11], ['Carreta', 11], ['Transportadora', 28], ['Origem', 14], ['Destino final', 14], ['Rota', 30], ['Fim da carga na origem', H], ['Lacre na origem', H], ['Saída real', H], ['Lacre → saída (min)', 13], ['Saída em até 10 min', 16],
       ['Chegada planejada no CGE', H], ['Chegada no CGE', H], ['Fonte da chegada', 27], ['Planejada → real (min; negativo = adiantou)', 19], ['Chegada x planejado', 18], ['Deslacre', H], ['Fonte do deslacre', 27], ['Chegada → deslacre (min)', 15], ['Fim da descarga', H], ['Fonte do fim da descarga', 27], ['Deslacre → fim (min)', 13], ['Descarga em até 3 h', 16]].map(([header, width]) => ({ header, width }));
@@ -221,20 +297,37 @@
     for (const v of t) ws.addRow([v.id, v.linha, v.placa, v.carreta, v.transp, v.origem, v.segue || 'MG CGE', v.rota, dt(v.fimCarga), dt(v.lacre), dt(v.saida), v.s.min, res(v.s, 's'), dt(v.plano), dt(v.chegada), fonte(v.chegPlanilha, v.chegada), v.c.min, { ok: 'Até o horário', fora: 'Depois do horário', sem: 'Sem registro' }[v.c.sit], dt(v.deslacre), fonte(v.deslPlanilha, v.deslacre), v.p.min, dt(v.fim), fonte(v.fimPlanilha, v.fim), v.d.min, res(v.d, 'd')]);
     [9, 10, 11, 14, 15, 19, 22].forEach((c) => (ws.getColumn(c).numFmt = 'dd/mm/yyyy hh:mm')); [12, 17, 21, 24].forEach((c) => (ws.getColumn(c).numFmt = '#,##0')); topo(ws);
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 25 } };
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = 'KPI_Recebimento_' + S.de + '_a_' + S.ate + '.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
+
+  const G = window.Gestao({ S, A, IND, CAMPOS, esc, nf, hora, ddmm, dur, $, hoje, filtradas, folhaViagens, PAGINA });
 
   // ---------- eventos ----------
   function periodo(de, ate) {
     if (!de || !ate) return desenhar();
     if (de > ate) [de, ate] = [ate, de];
     if (A.somaDia(de, MAX_DIAS - 1) < ate) { alert('Período longo demais\nEscolha até ' + MAX_DIAS + ' dias.'); return desenhar(); }
-    Object.assign(S, { de, ate, f: null, mostra: PAGINA }); S.lista = [...S.cache.keys()]; juntar(); ler(false);
+    Object.assign(S, { de, ate, f: null, mostra: PAGINA }); juntar(); ler(false);
   }
   $('periodos').addEventListener('click', (e) => { const p = e.target.dataset.p, h = hoje(); if (!p) return; if (p === 'hoje') periodo(h, h); else if (p === 'ontem') periodo(A.somaDia(h, -1), A.somaDia(h, -1)); else periodo(A.somaDia(h, 1 - Number(p)), h); });
   $('de').addEventListener('change', (e) => periodo(e.target.value, S.ate < e.target.value ? e.target.value : S.ate));
   $('ate').addEventListener('change', (e) => periodo(S.de > e.target.value ? e.target.value : S.de, e.target.value));
+  // ---------- visões de gestão ----------
+  const VISTAS = ['periodo', 'evolucao', 'carta', 'fechamento', 'checkin'];
+  function ver(v, mais) { Object.assign(S, { vista: v, f: null, mostra: PAGINA }, mais); history.replaceState(null, '', v === 'periodo' ? location.pathname : '#' + v); desenhar(); lerSePreciso(); }
+  $('abas').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; ver(b.dataset.v); if (cartoes.matches) b.scrollIntoView({ inline: 'center', block: 'nearest' }); });
+  $('mes').addEventListener('change', (e) => { const m = e.target.value; if (S.vista === 'fechamento') ver('fechamento', { mesFech: m }); else if (S.vista === 'carta') ver('carta', { mesCarta: m }); else if (m) periodo(m + '-01', ateDe(m)); });
+  $('visao').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+    if (d.ler) { S.pedidos.add(d.ler); ler(false); } else if (d.fechar) { ver('fechamento', { mesFech: d.fechar }); scrollTo(0, 0); } else if (d.ind) { S.ind = d.ind; desenhar(); }
+    else if (d.dia) { ver('periodo'); periodo(d.dia, d.dia); } else if (d.abre) window.Expurgo.abrir(); else if (d.volta) { window.Expurgo.tirar(d.volta); juntar(); desenhar(); }
+    else if (d.chk !== undefined) { S.fChk = d.chk; S.mostra = PAGINA; desenhar(); } else if (d.maischk !== undefined) { S.mostra += PAGINA; desenhar(); }
+    else if (d.formato !== undefined) navigator.clipboard.writeText(S.formato).then(() => { b.textContent = 'Copiado'; }, () => { b.textContent = 'O navegador não deixou copiar'; });
+  });
+  $('visao').addEventListener('change', (e) => { if (e.target.id === 'tol') { S.tol = Number(e.target.value); S.mostra = PAGINA; e.target.blur(); desenhar(); } });
+  $('abreExp').addEventListener('click', () => window.Expurgo.abrir()); $('corpo').addEventListener('click', (e) => { const b = e.target.closest('[data-exp]'); if (b) window.Expurgo.abrir(b.dataset.exp); });
+  window.Expurgo.aoMudar(() => { juntar(); desenhar(); });
+  let larg = innerWidth, medir = 0; addEventListener('resize', () => { if (innerWidth === larg) return; larg = innerWidth; clearTimeout(medir); medir = setTimeout(() => { if (S.vista !== 'periodo') desenhar(); }, 200); });   // o gráfico é desenhado na largura da tela
+
   $('origem').addEventListener('change', (e) => { S.origem = e.target.value; S.mostra = PAGINA; desenhar(); });
   $('busca').addEventListener('input', (e) => { S.busca = e.target.value; S.mostra = PAGINA; desenhar(); });
   $('cards').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (!b) return; const d = b.dataset, n = { campo: d.c, sit: d.s, id: d.id, fonte: d.fonte }; S.f = S.f && Object.keys(n).every((c) => S.f[c] === n[c]) ? null : n; S.mostra = PAGINA; desenhar(); $('rol').scrollTop = 0; if (S.f && cartoes.matches) document.querySelector('.tbl').scrollIntoView({ behavior: 'smooth' }); });   // no celular as viagens ficam longe do cartão tocado
@@ -249,7 +342,7 @@
   }
   $('token').addEventListener('click', abrirTk); $('trocar').addEventListener('click', abrirTk);
   $('tkFechar').addEventListener('click', () => $('dlgTk').close());
-  $('tkApagar').addEventListener('click', () => { window.TokenJms.apagar(); $('dlgTk').close(); ler(false); });
+  $('tkApagar').addEventListener('click', () => { window.TokenJms.apagar(); $('dlgTk').close(); S.cache.clear(); S.meses = {}; S.carregou = false; S.lidoEm = 0; Mem.limpar().catch(() => {}); juntar(); ler(false); });   // sem o token, as viagens guardadas também saem deste navegador
   $('tkForm').addEventListener('submit', async (e) => { // só guarda o token depois de o JMS aceitar
     e.preventDefault(); const valor = limpaTk($('tkValor').value); if (!valor) return infoTk('Cole o token.', 'ruim');
     $('tkOk').disabled = true; infoTk('Testando no JMS…');
@@ -261,9 +354,12 @@
   $('atualizar').addEventListener('click', () => ler(true));
   $('excel').addEventListener('click', () => exportar().catch((e) => alert('Não exportou\n' + ((e && e.message) || e))));
   const dica = (b) => { const d = $('dica'); if (!b) { d.hidden = true; return; } d.innerHTML = b.dataset.d; d.hidden = false; const r = b.getBoundingClientRect(); d.style.left = Math.max(8, Math.min(innerWidth - d.offsetWidth - 8, r.left + r.width / 2 - d.offsetWidth / 2)) + 'px'; d.style.top = Math.max(8, r.top - d.offsetHeight - 6) + 'px'; };
-  $('cards').addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') dica(e.target.closest('.b')); }); $('cards').addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') dica(null); });
-  document.addEventListener('click', (e) => dica(e.target.closest('#cards .b'))); document.addEventListener('touchmove', () => dica(null), { passive: true });   // no celular: o toque na barra mostra o número; rolar a tela ou tocar fora esconde
-  $('cards').addEventListener('focusin', (e) => dica(e.target.closest('.b'))); $('cards').addEventListener('focusout', () => dica(null));
-  setInterval(() => { if (!document.hidden && !S.lendo && !S.erro && S.ate >= hoje() && Date.now() - S.lidoEm >= CICLO_MIN * 60e3) ler(false); }, 15e3);
-  desenhar(); ler(false).then(() => { if (S.acao === 'token') abrirTk(); }); // sem token, a janela para colar já abre
+  for (const q of [$('cards'), $('visao')]) {
+    q.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') dica(e.target.closest('.b')); }); q.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') dica(null); });
+    q.addEventListener('focusin', (e) => dica(e.target.closest('.b'))); q.addEventListener('focusout', () => dica(null));
+  }
+  document.addEventListener('click', (e) => dica(e.target.closest('#cards .b,#visao .b'))); document.addEventListener('touchmove', () => dica(null), { passive: true });   // no celular: o toque na barra mostra o número; rolar a tela ou tocar fora esconde
+  setInterval(() => { if (!document.hidden && !S.lendo && !S.erro) lerSePreciso(); }, 15e3);
+  const pedida = location.hash.slice(1); if (VISTAS.includes(pedida)) S.vista = pedida;
+  desenhar(); ler(false).then(() => { if (S.acao === 'token' && !S.lidoEm) abrirTk(); }); // sem token, a janela para colar já abre
 })();
