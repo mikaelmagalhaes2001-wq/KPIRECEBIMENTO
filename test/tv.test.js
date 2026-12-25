@@ -17,9 +17,11 @@ before(async () => { a = await abrir(); assert.equal((await a.tv('token', { toke
 after(() => abertos.forEach((f) => f()));
 const v = (d, n) => R.juntar(d, R.agoraBR()).find((x) => x.id.endsWith(String(n).padStart(3, '0')));
 
-test('TV: nada sai sem a chave, a chave errada é recusada e sem TV_CHAVE a TV fica desligada', async () => {
+test('TV: nada sai sem um token aceito pelo JMS ou o link com a chave, e sem TV_CHAVE a TV fica desligada', async () => {
   for (const r of ['estado', 'caminho?id=TSTX26000000009', 'rastros', 'mapa/ruas/5/11/17']) assert.equal((await a.tv(r, null, {})).status, 401, r);
-  assert.equal((await a.tv('token', { token: TOKEN }, {})).status, 401); assert.equal((await a.tv('entrar', { chave: 'errada' }, {})).status, 403); assert.equal((await a.tv('estado', null, { 'x-tv-chave': 'errada' })).status, 401);
+  assert.equal((await a.tv('token', { token: 'inventado' }, {})).status, 401); assert.equal((await a.tv('token', { token: 'inventado' }, {})).h.get('set-cookie'), null, 'token recusado não libera');
+  const l = await a.tv('token', { token: TOKEN }, {}), ck = l.h.get('set-cookie'); assert.equal(l.status, 200); assert.match(ck, /HttpOnly; SameSite=Strict/); assert.ok(!ck.includes(TOKEN)); assert.equal((await a.tv('estado', null, { cookie: ck.split(';')[0] })).status, 200, 'o token do JMS libera o aparelho');
+  assert.equal((await a.tv('entrar', { chave: 'errada' }, {})).status, 403); assert.equal((await a.tv('estado', null, { 'x-tv-chave': 'errada' })).status, 401);
   const e = await a.tv('entrar', { chave: CHAVE }, { 'x-forwarded-proto': 'https' }), c = e.h.get('set-cookie'); assert.equal(e.status, 200); assert.match(c, /HttpOnly; SameSite=Strict/); assert.match(c, /Secure/); assert.doesNotMatch(c, new RegExp(CHAVE));
   assert.equal((await a.tv('estado', null, { cookie: c.split(';')[0] })).status, 200); assert.equal((await a.tv('estado', { x: 1 })).status, 405);
   const s = await abrir({ chaveTv: '' }); assert.equal((await s.tv('estado')).status, 503);

@@ -1,6 +1,6 @@
 'use strict';
 /* PÁGINA PRINCIPAL. Um quadro por módulo, com as mesmas contas de cada um (os mesmos arquivos de regra), então o número daqui é o número de lá:
-     TV, mapa e fila: servidor (/api/tv/estado), só para o aparelho que tem a chave da TV
+     TV, mapa e fila: servidor (/api/tv/estado), só para o aparelho liberado pelo token do JMS
      KPI: viagens que chegaram hoje, guardadas em memoria.js junto com a página KPI
      Expedido e Não Chegou: veículos deslacrados no dia operacional, guardados em navegador.js junto com a página dele
    O que uma página lê do JMS a outra aproveita. Esta só lê quando nenhuma leu há pouco, e uma aba por vez. Somente leitura. */
@@ -85,7 +85,7 @@
   let mandado = 0;
   async function lerTv() {
     const V = S.tv; V.em = Date.now();
-    try { V.est = await C.atualizar(); V.erro = ''; V.status = 200; localStorage.setItem('tv.entrou', '1'); if (V.est.fontes.jms.token !== 'ok' && temToken() && Date.now() - mandado > MIN) { mandado = Date.now(); window.Menu.mandarTv(); } }   // o servidor reiniciou e esqueceu o token: manda o deste navegador
+    try { V.est = await C.atualizar(); V.erro = ''; V.status = 200; if (V.est.fontes.jms.token !== 'ok' && temToken() && Date.now() - mandado > MIN) { mandado = Date.now(); window.Menu.mandarTv(); } }   // o servidor reiniciou e esqueceu o token: manda o deste navegador
     catch (e) { V.status = e.status; V.erro = e.message; if (e.status === 401 || e.status === 403 || e.status === 503) V.est = null; }
   }
 
@@ -105,8 +105,8 @@
   function quadrosTv(l, agora, hoje) {
     const V = S.tv, tv = corpo('tv'), mapa = corpo('mapa'), fila = corpo('fila');
     if (!l) {
-      const falta = V.status === 401 || V.status === 403, diz = V.erro ? esc(V.erro[0].toUpperCase() + V.erro.slice(1)) + '.' : 'lendo…'; for (const x of [mapa, fila]) por(x, nada(falta ? 'Aparece depois da chave da TV.' : diz));
-      if (!falta) return por(tv, nada(diz)); if (!tv.querySelector('form')) por(tv, nada('Digite a chave da TV uma vez neste aparelho. Ela também libera o mapa e a fila do pátio.') + '<form id="fChave"><input type="password" autocomplete="current-password" aria-label="Chave da TV" placeholder="chave da TV" required><button class="bt">Entrar</button><p role="status"></p></form>'); return;
+      const falta = V.status === 401 && !temToken(), diz = V.erro ? esc(V.erro[0].toUpperCase() + V.erro.slice(1)) + '.' : 'lendo…'; for (const x of [mapa, fila]) por(x, nada(falta ? 'Aparece depois do token do JMS.' : diz));
+      return por(tv, falta ? semToken() : nada(diz));
     }
     const F = V.est.fontes, espT = !F.techis.em && !F.techis.erro, lida = F.planilha.em > 0, n = (x) => (lida ? fmtN(x) : '—'), c = R.cartoes(l, hoje, 'DIA', hoje), vem = R.aCaminho(l, hoje, 'DIA', hoje), px = vem.find((v) => v.eta.h && !v.eta.vencida), f = R.fila(l, C.prioridades()), doca = l.filter((v) => v.sit === 'descg'), antigo = f.map((v) => v.chegou).filter(Boolean).sort()[0];
     const fonte = c.peloJms && c.pelaPlanilha ? `recebido: bipes do JMS em ${c.peloJms}, planilha em ${c.pelaPlanilha}` : c.peloJms ? 'recebido contado pelos bipes do JMS' : c.pelaPlanilha ? 'recebido pela QTD RECEBIDA da planilha' : '';
@@ -151,8 +151,7 @@
   }
   $('atualizar').onclick = () => { forcar = true; ciclo(); };
   document.addEventListener('click', (e) => { if (e.target.closest('[data-tk]')) window.Menu.abrirToken(); if (e.target.closest('[data-al]')) { todosAl = true; desenhar(); } });
-  document.addEventListener('submit', async (e) => { if (e.target.id !== 'fChave') return; e.preventDefault(); const f = e.target; try { await C.entrar(f.querySelector('input').value); await lerTv(); window.Menu.mandarTv(); desenhar(); } catch (x) { f.querySelector('p').textContent = x.message[0].toUpperCase() + x.message.slice(1) + '.'; } });
-  T.aoMudar(async () => { S.plan.em = S.kpi.tentou = S.exp.tentou = 0; S.kpi.erro = S.exp.erro = ''; if (!T.ler()) { S.kpi.v.clear(); S.kpi.em = 0; S.guardado = false; } desenhar(); ciclo(); }); T.aoEstado(desenhar);
+  T.aoMudar(async () => { S.plan.em = S.kpi.tentou = S.exp.tentou = S.tv.em = 0; if (S.tv.status !== 200) S.tv.status = -1; S.kpi.erro = S.exp.erro = ''; if (!T.ler()) { S.kpi.v.clear(); S.kpi.em = 0; S.guardado = false; } desenhar(); ciclo(); }); T.aoEstado(desenhar);
   X.aoMudar(desenhar);
   // outra aba terminou de ler: aproveita na hora
   addEventListener('storage', (e) => { if (e.key === HOJE_EM && !S.kpi.lendo) guardadasKpi().then(desenhar, () => {}); if (/^tv\.prior$/.test(e.key || '')) desenhar(); });

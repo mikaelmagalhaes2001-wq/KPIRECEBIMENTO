@@ -51,11 +51,11 @@
   $('novas').onclick = () => imprimir(fila.filter(nova)); $('todas').onclick = () => imprimir(fila);
   $('auto').checked = !!ler('auto', false); $('auto').onchange = () => { gravar('auto', $('auto').checked); pedidas = ''; desenhar(); };
   addEventListener('storage', (e) => { if (/^tv\./.test(e.key || '')) { impressas = lembrar('impressas'); fones = lembrar('fones'); desenhar(); } });
-  function erro(m, chave) { const el = $('erro'); el.hidden = !m; el.textContent = m; if (chave) { const a = document.createElement('a'); a.href = './'; a.textContent = 'Abrir a TV'; el.append(' ', a); } }
+  function erro(m, falta) { const el = $('erro'); el.hidden = !m; el.textContent = m; if (falta) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Colar o token do JMS'; b.onclick = () => window.Menu.abrirToken(); el.append(' ', b); } }
   async function perguntar() {
     try { est = await C.atualizar(); ultimo = Date.now(); const f = est.fontes.planilha; erro(f.erro ? `Planilha não lida (${f.erro})${f.em ? `: a fila é das ${R.agoraBR(f.em).slice(11, 16)}` : ''}.` : ''); }
-    catch (e) { if (e.status === 401 || e.status === 403) { est = null; erro('Este aparelho ainda não tem a chave da TV.', true); return; } erro(`${e.message[0].toUpperCase() + e.message.slice(1)}${ultimo ? `: a fila é das ${R.agoraBR(ultimo).slice(11, 16)}` : ''}.`); }
+    catch (e) { if (e.status === 401 || e.status === 403) { est = null; erro('Cole o token do JMS para ver a fila.', true); return; } erro(`${e.message[0].toUpperCase() + e.message.slice(1)}${ultimo ? `: a fila é das ${R.agoraBR(ultimo).slice(11, 16)}` : ''}.`); }
     desenhar();
   }
-  (async () => { try { await C.chaveDoEndereco(); } catch (_) { /* cai no aviso de chave */ } perguntar(); setInterval(perguntar, 15e3); })();
+  (async () => { try { await C.chaveDoEndereco(); } catch (_) { /* cai no pedido do token */ } window.TokenJms.aoMudar(perguntar); perguntar(); setInterval(perguntar, 15e3); })();
 })();

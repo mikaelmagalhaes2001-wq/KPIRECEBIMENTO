@@ -1,5 +1,5 @@
 'use strict';
-/* TV de Recebimento: conversa com o servidor e formatação, comum à tela e às etiquetas. A chave vem no endereço (…/#chave), vira cookie e some da barra. */
+/* TV de Recebimento: conversa com o servidor e formatação, comum à tela e às etiquetas. Quem libera o aparelho é o token do JMS, o mesmo das outras páginas. O link com a chave (…/#chave) também libera: ela vira cookie e some da barra. */
 (function (root) {
   const R = root.TV, $ = (i) => document.getElementById(i), API = '../api/tv/';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,7 +15,12 @@
     if (!r.ok || !j) throw Object.assign(new Error((j && j.erro) || 'o servidor da página respondeu ' + r.status), { status: r.status });
     return j;
   }
-  const entrar = async (chave) => { const r = await pedir('entrar', { chave: String(chave).trim() }); try { localStorage.setItem('tv.entrou', '1'); } catch (_) { /* sem espaço */ } return r; };   // o menu passa a mandar o token do JMS também para a TV
+  const entrar = (chave) => pedir('entrar', { chave: String(chave).trim() });
+  /** aparelho ainda não liberado: manda o token do JMS guardado aqui; aceito, o servidor libera. true = pode perguntar de novo */
+  async function liberar() {
+    const T = root.TokenJms, t = T.ler(); if (!t || T.estado() !== 'ok') return false;
+    try { await pedir('token', { token: t.valor }); return true; } catch (e) { if (e.status !== 401) throw e; T.recusado(t.valor); return false; }
+  }
   /** chave no endereço: usa e tira da barra, para não ficar no histórico nem em foto da tela */
   async function chaveDoEndereco() {
     const c = decodeURIComponent(location.hash.slice(1)); if (!c) return; history.replaceState(null, '', location.pathname + location.search);
@@ -27,7 +32,7 @@
   const agora = () => R.agoraBR(Date.now() + delta);
   /** pergunta ao servidor; dados só vêm quando mudaram */
   async function atualizar() {
-    const t0 = Date.now(), r = await pedir('estado?v=' + versao); delta = r.agora - (t0 + Date.now()) / 2;
+    let t0 = Date.now(), r; try { r = await pedir('estado?v=' + versao); } catch (e) { if (e.status !== 401 || !(await liberar())) throw e; t0 = Date.now(); r = await pedir('estado?v=' + versao); } delta = r.agora - (t0 + Date.now()) / 2;
     acertarPrior(r.prior);
     if (r.dados) { dados = r.dados; versao = r.versao; primeiraVez(dados.techis); }
     return { fontes: r.fontes, app: r.app, mapa: r.mapa, novo: !!r.dados };

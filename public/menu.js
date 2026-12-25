@@ -39,7 +39,7 @@ dialog p.pq{margin:8px 0 0;color:#5F656D;font-size:12.5px}.info{min-height:21px;
   const HTML = `<style>${CSS}</style><div class="caixa"><div class="barra"><button class="abre" aria-label="Abrir o menu" aria-expanded="false">${ic('M4 7h16M4 12h16M4 17h16')}</button><b></b><button class="av" hidden>Colar token</button></div><button class="fundo" aria-label="Fechar o menu" tabindex="-1"></button>
 <nav class="gaveta" aria-label="Módulos"><div class="marca"><b>CGE</b>Recebimento</div>${ITENS.map(([h, n, d]) => `<a href="${h}">${ic(d)}<span>${n}</span></a>`).join('')}<button class="tk">${ic('M7.500 20a4.500 4.500 0 100-9 4.500 4.500 0 000 9zM10.700 12.300L20 3M16 7l3.500 3.500M13 10l2.500 2.500')}<span>Token JMS<small></small></span></button></nav></div>
 <dialog><form><h3>Token do JMS</h3><p>1. No computador, abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter: o token vai para a área de transferência.<br>3. Cole aqui embaixo.</p><p class="cel">No celular não há F12: copie o token no computador, passe para este aparelho só por um meio seu e cole abaixo.</p>
-<label for="v">Token</label><input id="v" type="password" autocomplete="off" spellcheck="false"><p class="pq">Colado uma vez, vale para todos os módulos deste navegador. Se este aparelho usa a TV de Recebimento, vai também para a memória do servidor, para as TVs. Quem tem o token entra com o seu acesso: não mande para ninguém.</p>
+<label for="v">Token</label><input id="v" type="password" autocomplete="off" spellcheck="false"><p class="pq">Colado uma vez, vale para todos os módulos deste navegador. Fica também na memória do servidor, que lê o JMS para a TV, o mapa e a fila. Quem tem o token entra com o seu acesso: não mande para ninguém.</p>
 <p class="info" role="status"></p><div class="f"><button type="button" class="apaga">Apagar token</button><button type="button" class="fecha">Fechar</button><button class="p">Testar e salvar</button></div></form></dialog>`;
 
   const host = document.createElement('menu-lateral'), s = host.attachShadow({ mode: 'open' }); s.innerHTML = HTML; document.body.prepend(host);
@@ -75,8 +75,8 @@ dialog p.pq{margin:8px 0 0;color:#5F656D;font-size:12.5px}.info{min-height:21px;
     try { r = await fetch('/api/jms/tmsShipment/page?' + new URLSearchParams(par), { headers: { authToken: valor }, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(60e3) }); j = await r.json(); } catch (_) { throw new Error('o servidor da página não respondeu'); }
     if (j.code === 1) return; throw new Error(j.erro || (r.status === 401 || j.code === 401 || /token|login|expir|登录/i.test(String(j.msg || '')) ? 'o JMS recusou o token: está vencido ou foi copiado incompleto' : 'o JMS respondeu: ' + String(j.msg || r.status).slice(0, 120)));
   }
-  /** a TV lê o JMS pelo servidor: se este aparelho já entrou nela, o token novo vai junto */
-  function mandarTv() { const t = T.ler(); try { if (t && T.estado() === 'ok' && localStorage.getItem('tv.entrou')) fetch('/api/tv/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t.valor }) }).catch(() => {}); } catch (_) { /* sem armazenamento */ } }
+  /** a TV, o mapa e a fila leem o JMS pelo servidor: o token novo vai junto e libera este aparelho neles */
+  function mandarTv() { const t = T.ler(); if (t && T.estado() === 'ok') fetch('/api/tv/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t.valor }) }).catch(() => {}); }
   q('.tk').onclick = q('.av').onclick = () => abrirToken(); q('.fecha').onclick = () => dlg.close();
   q('.apaga').onclick = () => { T.apagar(); if (root.Memoria) root.Memoria.limpar().catch(() => {}); dlg.close(); T.trocou(); };   // sem o token, as viagens guardadas também saem deste navegador
   q('form').onsubmit = async (e) => {

@@ -221,7 +221,7 @@
     const t = (window.TokenJms.ler() || {}).valor, f = est.fontes.jms; if (!t || f.token === 'ok' || t === recusado || (f.token === 'vencido' && t === enviado) || C.agoraMs() - enviadoEm < 60e3) return;
     enviadoEm = C.agoraMs(); try { await C.pedir('token', { token: t }); enviado = t; } catch (e) { if (e.status === 401 || e.status === 400) { recusado = t; if (e.status === 401 && /JMS/.test(e.message)) window.TokenJms.recusado(t); } }
   }
-  window.TokenJms.aoMudar(() => { enviadoEm = 0; recusado = ''; if (est) renovarToken().then(perguntar); });   // colado pelo menu ou em outra aba
+  window.TokenJms.aoMudar(() => { enviadoEm = 0; recusado = ''; (est ? renovarToken() : Promise.resolve()).then(perguntar); });   // colado pelo menu ou em outra aba
   let rodando = false;
   async function perguntar() {
     if (rodando) return; rodando = true;
@@ -229,14 +229,14 @@
       const r = await C.atualizar(); est = r; semServidor = 0; ultimo = C.agoraMs(); if (!app) app = r.app; else if (r.app !== app && quadroLivre() && !$('cfg').open && !window.Menu.aberto()) { window.Menu.semPedir(); return location.reload(); }
       mostrar(true); desenhar(); renovarToken();
     } catch (e) {
-      if (e.status === 401 || e.status === 403) return pedirChave(e.status === 401 ? '' : e.message); if (e.status === 503) return pedirChave(e.message);
-      if (!semServidor) semServidor = ultimo || Date.now(); if (est) desenhar(); else pedirChave(e.message, true);
+      if (e.status === 401 || e.status === 403) return pedirAcesso(e.status === 401 ? '' : e.message); if (e.status === 503) return pedirAcesso(e.message);
+      if (!semServidor) semServidor = ultimo || Date.now(); if (est) desenhar(); else pedirAcesso(e.message, true);
     } finally { rodando = false; }
   }
   const mostrar = (tela) => { if ($('palco').hidden !== tela) return; $('palco').hidden = !tela; $('entrar').hidden = tela; if (tela) { encaixar(); abrirMapa(); } };
-  function pedirChave(msg, espera) { est = null; mostrar(false); $('entrar').hidden = false; $('entrarMsg').className = msg ? 'erro' : ''; $('entrarMsg').textContent = msg ? msg[0].toUpperCase() + msg.slice(1) + (espera ? '. Tentando de novo…' : '.') : 'Digite a chave da TV. Este aparelho fica liberado depois disso.'; }
+  function pedirAcesso(msg, espera) { est = null; mostrar(false); $('entrar').hidden = false; $('entrarMsg').className = msg ? 'erro' : ''; $('entrarMsg').textContent = msg ? msg[0].toUpperCase() + msg.slice(1) + (espera ? '. Tentando de novo…' : '.') : 'Cole o token do JMS para abrir a TV. Este aparelho fica liberado depois disso.'; }
 
-  $('entrar').onsubmit = async (e) => { e.preventDefault(); try { await C.entrar($('entrarChave').value); $('entrarChave').value = ''; perguntar(); } catch (x) { pedirChave(x.message); } };
+  $('entrar').querySelector('button').onclick = () => window.Menu.abrirToken();
   const mudarDia = (n) => { dia = R.somaDia(dia, n); diaEm = Date.now(); desenhar(); }; $('dPrev').onclick = () => mudarDia(-1); $('dNext').onclick = () => mudarDia(1);
   for (const i of ['btnMapa', 'mapaAmplia', 'map']) $(i).onclick = () => M.abrir();
   $('btnTv').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen());
@@ -255,5 +255,5 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { acesa(); perguntar(); } });
   for (const [onde, e] of [[window, 'resize'], [document, 'fullscreenchange']]) onde.addEventListener(e, () => { encaixar(); if (est) desenhar(); });   // em tela cheia o menu some e o painel ocupa o lugar dele
   let seg = 0; setInterval(() => { const h = C.agora(); $('clock').textContent = h.slice(11, 19); if (++seg % 2 === 0 && est && !$('palco').hidden) desenhar(); if (seg % 3 === 0) somNoBotao(); }, 1000);
-  (async () => { try { await C.chaveDoEndereco(); } catch (e) { pedirChave(e.message); return; } finally { setInterval(perguntar, DE_NOVO); } acesa(); V.ligar(); perguntar(); })();
+  (async () => { try { await C.chaveDoEndereco(); } catch (e) { pedirAcesso(e.message); return; } finally { setInterval(perguntar, DE_NOVO); } acesa(); V.ligar(); perguntar(); })();
 })();

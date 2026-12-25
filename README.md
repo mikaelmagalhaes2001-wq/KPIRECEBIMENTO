@@ -6,7 +6,7 @@ Páginas web do recebimento do MG CGE. Eram extensões do Chrome; agora abrem em
 
 O endereço do site abre a página principal: um quadro por módulo com os números do momento e a lista do que precisa de atenção. O mesmo menu lateral aparece em todos os módulos (no celular, pelo botão ☰): KPI Recebimento (`/kpi/`), Expedido e Não Chegou, TV de Recebimento, Mapa de veículos e Fila do pátio. Na TV em tela cheia e no Painel de TV do Expedido o menu some.
 
-- **Token do JMS:** é a primeira coisa que a página pede quando o navegador não tem um, ou quando o guardado venceu; quem já tem passa direto. Dá para entrar sem ele, com o que vem da planilha e da Techis. Na TV, no mapa e na fila, também passa direto se o servidor já tiver o token colado em outro aparelho, e o pedido sai sozinho depois de 2 min sem ninguém. Colado uma vez, em qualquer página ou no menu, vale para todas; as abas já abertas recebem na hora. O menu mostra se ele está ativo, faltando ou vencido. Se o aparelho usa a TV, o token vai também para ela.
+- **Token do JMS:** é a primeira coisa que a página pede quando o navegador não tem um, ou quando o guardado venceu; quem já tem passa direto. Dá para entrar sem ele, com o que vem da planilha e da Techis. Na TV, no mapa e na fila, também passa direto se o servidor já tiver o token colado em outro aparelho, e o pedido sai sozinho depois de 2 min sem ninguém. Colado uma vez, em qualquer página ou no menu, vale para todas; as abas já abertas recebem na hora. O menu mostra se ele está ativo, faltando ou vencido. O token vai também para a memória do servidor, que lê o JMS para a TV, o mapa e a fila, e libera o aparelho neles.
 - **Mesmos números:** a página principal usa os mesmos arquivos de regra e as mesmas leituras guardadas de cada módulo. O que uma aba lê do JMS as outras aproveitam, e a principal só lê quando nenhuma leu há pouco. Desconsiderados, ENC lançado e prioridades da fila também valem em todas.
 - **Dias diferentes:** cada módulo conta o dia do seu jeito, e o quadro diz qual: KPI pelo dia da chegada, Expedido das 06h às 06h e TV das 22h às 22h. Por isso o recebido de um não é igual ao do outro.
 
@@ -46,7 +46,7 @@ A viagem sai dos indicadores daqui e da página Expedido e Não Chegou. O pacote
 
 O JMS só aceita pedidos vindos do site dele, e o App Secret do Feishu não pode ficar numa página que qualquer um abre. Por isso o GitHub Pages não serve: a página precisa do `server.js` rodando.
 
-- Cada pessoa cola o próprio token do JMS. Ele fica no navegador dela; o servidor só o repassa ao JMS, sem gravar (o da TV é a exceção, explicada na parte dela).
+- Cada pessoa cola o próprio token do JMS. Ele fica no navegador dela e na memória do servidor, que lê o JMS com ele para a TV, o mapa e a fila; nunca é gravado em arquivo nem devolvido.
 - O App Secret fica só no servidor. A planilha só é entregue a quem tem um token que o JMS aceita, e só com o ID da viagem, os três horários e a lista de desconsiderados.
 - O servidor só faz consultas. Não grava nada no JMS nem na planilha.
 
@@ -70,7 +70,7 @@ Mostra, por veículo, o que foi carregado e não foi descarregado, chegando no C
 
 ## TV de Recebimento
 
-Tela para a TV da operação, que também funciona no celular. Tem **chave** própria: sem ela (`TV_CHAVE`) o servidor não entrega nada, porque ela mostra motorista, placa, telefone e a posição dos caminhões. A chave é digitada uma vez, na TV ou na página principal, ou vai no fim do endereço (`…/#chave`); vira cookie naquele aparelho e some da barra.
+Tela para a TV da operação, que também funciona no celular. Ela mostra motorista, placa, telefone e a posição dos caminhões, por isso o servidor só entrega os dados ao aparelho em que alguém já colou um **token do JMS** aceito pelo JMS. O aparelho fica liberado por um cookie, que também serve para o mapa e a fila, e continua abrindo depois que o token vence, com o que vem da planilha e da Techis. Uma TV sem teclado pode ser liberada por um link com a `TV_CHAVE` no fim (`…/#chave`); a chave some da barra.
 
 - **Recebido:** cada pacote conta uma vez, na hora do primeiro bipe de descarga da viagem no JMS ("Monitoramento de descarga do veículo"). Não contam a etiqueta de saca nem o bipe da balança. O total de bipes de quem está na doca é conferido a cada 30 s. Sem o JMS vale a QTD RECEBIDA da planilha, na hora do término. A QTD PREVISTA nunca passa por recebido. A tela diz de onde veio a conta e avisa quando o JMS e a planilha não batem (mais de 50 pacotes e 2%).
 - **Previsto, pátio e fila:** planilha CGE Controle de Pátio. Previsto = recebido + pendente + o que não veio nas viagens já descarregadas. O dia vai das 22:00 da véspera às 22:00 (T3 22h às 06h, T1 06h às 14h, T2 14h às 22h).
@@ -88,7 +88,7 @@ Tela para a TV da operação, que também funciona no celular. Tem **chave** pr�
 | `FEISHU_APP_SECRET` | App Secret do mesmo app |
 | `FEISHU_PLANILHA` | link da planilha (`https://…/sheets/…`) |
 | `TECHIS_USUARIO` e `TECHIS_SENHA` | acesso ao portal da Techis, de onde sai a chegada apurada do check-in |
-| `TV_CHAVE` | chave da TV de Recebimento, com 16 letras ou mais |
+| `TV_CHAVE` | segredo que assina a liberação dos aparelhos na TV, no mapa e na fila, com 16 letras ou mais; ninguém precisa digitar |
 | `MAPBOX_TOKEN` | token público do Mapbox (`pk.…`), para o mapa da TV |
 | `PORT` | porta do servidor (padrão 3000) |
 

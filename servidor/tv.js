@@ -1,9 +1,9 @@
 'use strict';
 /* TV DE RECEBIMENTO (servidor). Lê a planilha a cada 15 s, os bipes de descarga a cada 30 s e as viagens do JMS e a Techis a cada 60 s, só enquanto há uma tela
    aberta, e entrega tudo junto em /api/tv/estado.
-   Quem abre a tela precisa da chave TV_CHAVE (o repositório é público e a tela mostra motoristas, placas e a posição dos caminhões): a chave vira um cookie que
-   nenhum script lê. As prioridades marcadas nas etiquetas também ficam só na memória.
-   O token do JMS muda e vence: fica só na memória do servidor, só entra colado à mão numa das telas (⚙) e nunca é gravado nem devolvido.
+   Quem abre a tela precisa de um token do JMS aceito agora pelo JMS (o repositório é público e a tela mostra motoristas, placas e a posição dos caminhões): o
+   aparelho recebe um cookie, assinado com TV_CHAVE, que nenhum script lê. O link com a chave (…/#chave) também libera. As prioridades marcadas nas etiquetas também ficam só na memória.
+   O token do JMS muda e vence: fica só na memória do servidor, só entra colado à mão numa das telas e nunca é gravado nem devolvido.
    Fonte que falha não apaga a última leitura: a tela recebe a hora dela e o motivo da falha. */
 const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const R = require('../public/tv-q7m4xk/regras.js'), { criarViagens } = require('./viagens.js'), { criarDescargas } = require('./descargas.js'), { criarMapbox } = require('./mapbox.js'), { ID } = require('./techis.js');
@@ -102,13 +102,14 @@ function criarTv(op, Falha) {
   async function tratar(req, u, s) {
     if (!certo) throw new Falha(503, 'a TV ainda não está ligada neste servidor: falta TV_CHAVE (16 letras ou mais)');
     const rota = u.pathname.slice('/api/tv/'.length), post = rota === 'entrar' || rota === 'token' || rota === 'prioridades'; if (post ? req.method !== 'POST' : req.method !== 'GET') throw new Falha(405, 'só consulta');
+    const liberar = () => s.json(200, '{"ok":true}', { 'Set-Cookie': `tv=${certo}; Path=/api/tv; HttpOnly; SameSite=Strict; Max-Age=${ANO}${/https/.test(req.headers['x-forwarded-proto'] || '') ? '; Secure' : ''}` });
+    if (rota === 'token') { await darToken((await s.corpo()).token); return liberar(); }   // só passa daqui o token que o JMS aceitou
     if (rota === 'entrar') {
       const { chave } = await s.corpo(); if (typeof chave !== 'string' || !igual(chave, op.chave)) { await new Promise((ok) => setTimeout(ok, 800)); throw new Falha(403, 'chave da TV errada'); }
-      const https = /https/.test(req.headers['x-forwarded-proto'] || ''); return s.json(200, '{"ok":true}', { 'Set-Cookie': `tv=${certo}; Path=/api/tv; HttpOnly; SameSite=Strict; Max-Age=${ANO}${https ? '; Secure' : ''}` });
+      return liberar();
     }
-    if (!liberado(req)) throw new Falha(401, 'falta a chave da TV');
+    if (!liberado(req)) throw new Falha(401, 'cole o token do JMS para liberar este aparelho');
     if (rota === 'jms') return s.json(200, JSON.stringify({ token: situacaoToken() }));   // a tela pergunta antes de pedir o token a alguém
-    if (rota === 'token') { await darToken((await s.corpo()).token); return s.json(200, '{"ok":true}'); }
     if (rota === 'prioridades') {
       const { l, em } = await s.corpo(); if (!Array.isArray(l) || l.length > 100 || !l.every((i) => typeof i === 'string' && ID.test(i)) || !Number.isFinite(em) || em > agoraMs() + 6e4) throw new Falha(400, 'pedido inválido');
       if (em > prior.em) prior = { l: [...new Set(l)], em }; return s.json(200, '{"ok":true}');

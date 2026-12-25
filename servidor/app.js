@@ -4,7 +4,7 @@
    2) /api/jms/...    repassa ao JMS só as consultas das telas (somente leitura), com o token de quem está usando
    3) /api/planilha   lê a planilha do Feishu com o App Secret guardado no servidor, só para quem tem um token do JMS válido
    4) /api/techis     lê a chegada no CGE pelo rastreamento da Techis, com o usuário guardado no servidor, também só para quem tem token válido
-   5) /api/tv/...     junta planilha, Techis e JMS para a TV de Recebimento, só para quem tem a chave da TV (servidor/tv.js)
+   5) /api/tv/...     junta planilha, Techis e JMS para a TV de Recebimento, só para o aparelho liberado por um token do JMS (servidor/tv.js)
    O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página.
    O token do JMS passa por aqui a cada consulta e não é gravado nem registrado em log; só o da TV, dado na própria TV, fica na memória enquanto o servidor está ligado. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');

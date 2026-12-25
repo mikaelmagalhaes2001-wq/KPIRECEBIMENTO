@@ -32,6 +32,10 @@ test('entrada: quem pede o token é só o menu, e a TV pergunta antes se o servi
   assert.equal(await q(), 'falta'); assert.equal((await fetch(sim.url + '/api/tv/token', { method: 'POST', headers: cab, body: JSON.stringify({ token: TOKEN }) })).status, 200); assert.equal(await q(), 'ok');
 });
 
+test('ninguém precisa digitar a chave da TV: nenhuma página pede', () => {
+  for (const n of ['index.html', 'inicio.js', 'menu.js', 'tv-q7m4xk/index.html', 'tv-q7m4xk/app.js', 'tv-q7m4xk/etiquetas.html', 'tv-q7m4xk/etiquetas.js']) assert.doesNotMatch(ler(n), /chave da TV|fChave|entrarChave/i, n);
+});
+
 test('simulado: um endereço só para tudo, como no ar', async () => {
   const p = await fetch(sim.url + '/api/planilha', { headers: { authToken: TOKEN } }); assert.equal(p.status, 200); assert.equal((await fetch(sim.url + '/api/tv/estado')).status, 401);
   const e = await fetch(sim.url + '/api/tv/entrar', { method: 'POST', body: JSON.stringify({ chave: CHAVE }) }); assert.equal(e.status, 200); assert.equal((await fetch(sim.url + '/api/tv/estado', { headers: { cookie: e.headers.get('set-cookie').split(';')[0] } })).status, 200);
