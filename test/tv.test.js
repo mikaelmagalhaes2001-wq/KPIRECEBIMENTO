@@ -1,0 +1,111 @@
+'use strict';
+const { test, before, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+const { criarServidor } = require('../servidor/app.js'), { contar, criarDescargas } = require('../servidor/descargas.js'), { telefone } = require('../servidor/viagens.js'), { veiculo } = require('../servidor/techis.js');
+const { subirTv, TOKEN, SEGREDO, MAPA } = require('./falsotv.js'), R = require('../public/tv-q7m4xk/regras.js');
+const CHAVE = 'chave-de-teste-da-tv-1234', RAIZ = path.join(__dirname, '..'), PASTA = 'tv-q7m4xk';
+
+const abertos = [];
+async function abrir(mais) {
+  const falso = await subirTv(), s = criarServidor(Object.assign({ chaveTv: CHAVE }, falso.op, mais)); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); abertos.push(() => { falso.fechar(); s.closeAllConnections(); s.close(); });
+  const base = 'http://127.0.0.1:' + s.address().port, tv = async (rota, corpo, cab = { 'x-tv-chave': CHAVE }) => { const r = await fetch(base + '/api/tv/' + rota, corpo ? { method: 'POST', headers: cab, body: JSON.stringify(corpo) } : { headers: cab }), t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (_) { /* imagem */ } return { status: r.status, h: r.headers, t, j }; };
+  /** pergunta até a condição valer; cada leitura do servidor roda por trás do pedido */
+  const ate = async (f) => { for (let i = 0; i < 100; i++) { const r = await tv('estado'); if (f(r.j)) return r.j; await new Promise((ok) => setTimeout(ok, 50)); } throw new Error('a leitura não chegou a tempo'); };
+  return { falso, base, tv, ate };
+}
+let a, cheio;
+before(async () => { a = await abrir(); assert.equal((await a.tv('token', { token: TOKEN })).status, 200); cheio = await a.ate((e) => e.fontes.jms.em && e.fontes.bipes.em && e.fontes.techis.em && Object.keys(e.dados.techis).length > 8); });
+after(() => abertos.forEach((f) => f()));
+const v = (d, n) => R.juntar(d, R.agoraBR()).find((x) => x.id.endsWith(String(n).padStart(3, '0')));
+
+test('TV: nada sai sem a chave, a chave errada é recusada e sem TV_CHAVE a TV fica desligada', async () => {
+  for (const r of ['estado', 'caminho?id=TSTX26000000009', 'rastros', 'mapa/ruas/5/11/17']) assert.equal((await a.tv(r, null, {})).status, 401, r);
+  assert.equal((await a.tv('token', { token: TOKEN }, {})).status, 401); assert.equal((await a.tv('entrar', { chave: 'errada' }, {})).status, 403); assert.equal((await a.tv('estado', null, { 'x-tv-chave': 'errada' })).status, 401);
+  const e = await a.tv('entrar', { chave: CHAVE }, { 'x-forwarded-proto': 'https' }), c = e.h.get('set-cookie'); assert.equal(e.status, 200); assert.match(c, /HttpOnly; SameSite=Strict/); assert.match(c, /Secure/); assert.doesNotMatch(c, new RegExp(CHAVE));
+  assert.equal((await a.tv('estado', null, { cookie: c.split(';')[0] })).status, 200); assert.equal((await a.tv('estado', { x: 1 })).status, 405);
+  const s = await abrir({ chaveTv: '' }); assert.equal((await s.tv('estado')).status, 503);
+});
+
+test('TV: nenhum segredo nem documento de motorista chega à tela, e nenhuma página aponta para ela', async () => {
+  const t = JSON.stringify(cheio) + JSON.stringify(cheio.fontes); for (const x of [SEGREDO, MAPA, TOKEN, CHAVE, '000.111.222-33', 'renavam', 'documento', 'driverIdCard', 'OUTRO CAMINHÃO', 'ERR0E00', 'comentário interno', '1130000000']) assert.ok(!t.includes(x), x);
+  for (const n of fs.readdirSync(path.join(RAIZ, 'public'), { recursive: true }).filter((n) => /\.(html|js|css)$/.test(n) && !n.startsWith(PASTA))) assert.ok(!fs.readFileSync(path.join(RAIZ, 'public', n), 'utf8').includes(PASTA), n);
+  assert.ok(!fs.readFileSync(path.join(RAIZ, 'README.md'), 'utf8').includes(PASTA));
+  for (const p of ['public', 'servidor', 'test']) for (const n of fs.readdirSync(path.join(RAIZ, p), { recursive: true }).filter((n) => /\.(html|js|css)$/.test(n) && !n.startsWith('lib'))) assert.doesNotMatch(fs.readFileSync(path.join(RAIZ, p, n), 'utf8'), /pk\.eyJ|cli_[a-z0-9]{12,}/, n);
+});
+
+test('TV: recebido sai dos bipes do JMS: cada pacote uma vez, sem etiqueta de saca, sem balança', async () => {
+  const d = cheio.dados, b = (n) => d.bipes['TSTX26000000' + String(n).padStart(3, '0')];
+  assert.equal(b(1).q, 12380); assert.equal(b(1).fechado, true); assert.equal(b(3).q, 3210); assert.equal(Object.values(b(1).t).reduce((x, y) => x + y, 0), 12380, 'dias e turnos somam o total');
+  assert.deepEqual([v(d, 1).receb.q, v(d, 1).receb.f], [12380, 'JMS']); assert.deepEqual([v(d, 2).receb.q, v(d, 2).rec], [8050, 8300]); assert.equal(v(d, 20).receb.q, 0);
+  const l = R.juntar(d, R.agoraBR()), hoje = R.diaOp(R.agoraBR()), al = R.alertas(l, hoje, hoje, R.agoraBR()).map((x) => x.ic + x.id.slice(-3)); if (R.diaOp(v(d, 2).fim) === hoje) assert.ok(al.includes('⚖002'), 'JMS e planilha não batem'); if (R.diaOp(v(d, 20).fim) === hoje) assert.ok(al.includes('✎020'), 'finalizada sem quantidade');
+  for (const dia of [hoje, R.somaDia(hoje, -1)]) { const [T, ...t] = ['DIA', 'T1', 'T2', 'T3'].map((k) => R.cartoes(l, dia, k, hoje).recebido); assert.equal(t.reduce((x, y) => x + y, 0), T, 'os turnos somam o dia'); }
+  assert.ok(!Object.keys(d.bipes).some((id) => id.endsWith('009')), 'quem está na estrada não é consultado');
+  assert.equal((await fetch(a.base + '/api/jms/trackingDeatil/unloading/scan/page?shipmentNo=X', { headers: { authToken: TOKEN } })).status, 404, 'a consulta é só do servidor');
+});
+
+test('TV: contagem dos bipes por dia e turno da operação (o dia começa às 22h)', () => {
+  const x = (billCode, scanTime, scanUser) => ({ billCode, scanTime, scanUser });
+  assert.deepEqual(contar([x('1', '2026-12-24 21:59:59'), x('2', '2026-12-24 22:00:00'), x('2', '2026-12-25 07:00:00'), x('3', '2026-12-25 06:00:00'), x('4', '2026-12-25 05:00:00', 'BALANCA CGE 01'), x('5', '2026-12-25 05:10:00', 'BALANÇA CGE 01'), x('5', '2026-12-25 15:00:00', 'COLETOR'), x('BR00000000001', '2026-12-25 05:00:00'), x('', '2026-12-25 05:00:00'), x('9', '')]),
+    { q: 4, t: { '2026-12-24 T2': 1, '2026-12-25 T3': 1, '2026-12-25 T1': 1, '2026-12-25 T2': 1 }, ini: '2026-12-24 21:59:59', ult: '2026-12-25 15:00:00' });
+});
+
+test('TV: a lista de bipes só é relida quando o total muda, e a secundária junta os dois endereços', async () => {
+  let t = 1e12, total = 3; const feitos = [], bipes = (n, p) => Array.from({ length: n }, (_, i) => ({ billCode: p + i, scanTime: '2026-12-25 10:00:0' + i })), D = criarDescargas(() => t);
+  const api = async (c, d) => { feitos.push([c.startsWith('tmsBranch') ? 'sec' : 'pri', d.size]); const l = c.startsWith('tmsBranch') ? bipes(2, 's') : bipes(total, 'p'); return { records: l.slice(0, d.size), total: l.length }; };
+  await D.ler(api, [{ id: 'ABCD1', sit: 'descg', fim: '' }], '2026-12-25 10:01:00'); assert.equal(D.todas().ABCD1.q, 3); assert.equal(feitos.length, 2);
+  t += 60e3; await D.ler(api, [{ id: 'ABCD1', sit: 'descg', fim: '' }], '2026-12-25 10:02:00'); assert.equal(feitos.length, 3, 'total igual: só a consulta leve');
+  total = 5; t += 60e3; await D.ler(api, [{ id: 'ABCD1', sit: 'descg', fim: '' }], '2026-12-25 10:03:00'); assert.equal(D.todas().ABCD1.q, 5);
+  await D.ler(api, [{ id: 'SRTR1', sit: 'descg', fim: '' }], '2026-12-25 10:04:00'); assert.equal(D.todas().SRTR1.q, 7); assert.equal(D.todas().ABCD1, undefined, 'quem saiu da lista é esquecido');
+  await D.ler(async () => ({ records: [], total: 9 }), [{ id: 'SRTR1', sit: 'descg', fim: '' }], '2026-12-25 10:05:00').catch(() => {}); assert.equal(D.todas().SRTR1.q, 7, 'resposta pela metade não troca o número'); assert.equal(D.todas().SRTR1.velho, true);
+  const um = [{ id: 'FIM1', sit: 'feito', fim: '2026-12-25 05:00:00' }]; await D.ler(api, um, '2026-12-25 10:06:00'); const n = feitos.length; t += 864e5; await D.ler(api, um, '2026-12-25 10:07:00'); assert.equal(feitos.length, n, 'terminada há mais de 3 h e já conferida: não pergunta mais');
+});
+
+test('TV: sem a contagem do JMS vale a QTD RECEBIDA; a QTD PREVISTA nunca vira recebido', () => {
+  const f = (x, b) => R.recebidoDe(Object.assign({ sit: 'feito', fim: '2026-12-24 23:10:00', rec: 0, prev: 9000 }, x), b);
+  assert.deepEqual(f({ rec: 8100 }).t, { '2026-12-25 T3': 8100 }); assert.equal(f({ rec: 8100 }).f, 'planilha'); assert.deepEqual([f({}).q, f({}).f], [0, '']);
+  const b = { q: 5000, t: { '2026-12-25 T3': 5000 }, ini: '', ult: '' }; assert.equal(f({ rec: 8100 }, b).q, 8100, 'contagem que parou antes do fim perde para a planilha'); assert.equal(f({ rec: 8100 }, Object.assign({ fechado: true }, b)).q, 5000); assert.equal(f({}, b).q, 5000);
+  const l = R.juntar({ planilha: [Object.assign(R.daPlanilha([{ A: 'FINALIZADO', C: 'AAAA00000001', E: 'SP', G: 9000, J: '2026-12-24 22:30:00', T: '2026-12-24 23:10:00', Y: 8100 }]).get('AAAA00000001')), R.daPlanilha([{ A: 'FINALIZADO', C: 'AAAA00000002', E: 'SP', G: 4000, J: '2026-12-24 22:30:00', T: '2026-12-25 07:00:00', Y: '' }]).get('AAAA00000002')] }, '2026-12-25 10:00:00');
+  const c = R.cartoes(l, '2026-12-25', 'DIA', '2026-12-25'); assert.deepEqual([c.previsto, c.recebido, c.faltou, c.pendente, c.semRec.length, c.pelaPlanilha], [13000, 8100, 900, 0, 1, 1]);
+});
+
+test('TV: contato do motorista pronto para o WhatsApp, só com número completo', () => {
+  assert.equal(R.zap('(31) 98888-7777'), '5531988887777'); assert.equal(R.zap('031 98888-7777'), '5531988887777'); assert.equal(R.zap('5531988887777'), '5531988887777'); assert.equal(R.zap('3133334444'), '553133334444');
+  for (const x of ['', '*', null, '98888-7777', '123', '99999999999999']) assert.equal(R.zap(x), '', String(x)); assert.equal(R.foneBonito('5531988887777'), '(31) 98888-7777');
+  assert.equal(telefone({ carrierContact: '1133334444', driverContact: '31988887777' }), '31988887777'); assert.equal(telefone({ driverContact: '319****7777' }), '*'); assert.equal(telefone({ driverContact: null, driverName: 'X' }), ''); assert.equal(telefone({ drivers: [{ phone: '31977776666' }] }), '31977776666');
+  assert.equal(R.zap(v(cheio.dados, 9).fone), '5531900000009'); assert.equal(v(cheio.dados, 12).fone, '*', 'com asteriscos a tela diz que o JMS esconde');
+});
+
+test('TV: Techis escolhe o registro que vem para o CGE; paradas e cidade vão para o mapa', () => {
+  const t = cheio.dados.techis['TSTX26000000010']; assert.equal(t.situacao, 'viagem'); assert.ok(t.km > 100); assert.equal(t.pos.lugar, 'Oliveira, Minas Gerais'); assert.deepEqual(t.paradas.map((p) => [p.n, !!p.feita]), [['SP BRE', true], ['MG CGE', false]]);
+  assert.deepEqual(veiculo([]), { achou: false, chegadas: [] }); assert.equal(veiculo([{ status: { descricao: 'Em Viagem' }, posicaoAtualVeiculo: { latitude: 0, longitude: 0, data: '25/12/2026 10:00' } }]).pos, null, 'posição zerada não é lugar');
+});
+
+test('TV: mapa e caminho pelo servidor, sem o token do Mapbox, só para caminhão que a TV acompanha', async () => {
+  for (const e of ['ruas', 'transito', 'satelite', 'escuro']) { const r = await a.tv(`mapa/${e}/5/11/17`); assert.equal(r.status, 200, e); assert.equal(r.h.get('content-type'), 'image/png'); }
+  const n = a.falso.pedidos.length; await a.tv('mapa/ruas/5/11/17'); assert.equal(a.falso.pedidos.length, n, 'o segundo pedido sai da memória');
+  for (const r of ['mapa/outro/5/11/17', 'mapa/ruas/5/99/17', 'mapa/ruas/40/1/1', 'mapa/__proto__/5/11/17', 'mapa/ruas/../x', 'caminho?id=../x']) assert.ok([400, 404].includes((await a.tv(r)).status), r);
+  const c = (await a.tv('caminho?id=TSTX26000000010')).j; assert.ok(c.resta.km > 100 && c.resta.linha && c.feito.km > 100); assert.equal(c.lugar, 'Cidade Inventada, Minas Gerais'); assert.equal(c.paradas.length, 1, 'o CGE não é parada do caminho'); assert.ok(!JSON.stringify(c).includes(MAPA));
+  assert.equal((await a.tv('caminho?id=NAOEXISTE001')).status, 404); assert.ok((await a.tv('rastros')).j['TSTX26000000010'].length >= 1);
+  const s = await abrir({ mapbox: '' }); assert.equal((await s.tv('mapa/ruas/5/11/17')).status, 404); assert.equal((await s.tv('estado')).j.mapa, false);
+});
+
+test('TV: token recusado não troca o bom; token vencido avisa e guarda a última leitura', async () => {
+  let adianta = 0; const s = await abrir({ relogio: () => Date.now() + adianta }); let e = (await s.tv('estado')).j; assert.equal(e.fontes.jms.token, 'falta'); assert.equal((await s.tv('token', { token: 'outro' })).status, 401); assert.equal((await s.tv('token', { token: '' })).status, 400);
+  await s.tv('token', { token: TOKEN }); e = await s.ate((x) => x.fontes.jms.em && x.fontes.bipes.em); assert.equal((await s.tv('token', { token: 'outro' })).status, 401); assert.equal((await s.tv('estado')).j.fontes.jms.token, 'ok');
+  const antes = e.dados, q = (d) => d.bipes['TSTX26000000003'].q; s.falso.estado.token = 'novo'; adianta = 2 * 60e3; e = await s.ate((x) => x.fontes.jms.token === 'vencido'); adianta = 0;
+  assert.ok(e.fontes.jms.venceu); assert.equal(q(e.dados), q(antes), 'a última contagem fica'); assert.equal(Object.keys(e.dados.jms).length, Object.keys(antes.jms).length);
+  const r = await s.tv('token', { token: TOKEN }); assert.equal(r.status, 401, 'o token vencido não volta'); assert.ok(!r.t.includes(TOKEN)); assert.equal((await s.tv('token', { token: 'novo' })).status, 200); await s.ate((x) => x.fontes.jms.token === 'ok');
+});
+
+test('TV: fonte fora do ar aparece com o motivo e o resto continua', async () => {
+  const s = await abrir(); s.falso.estado.semTechis = true; const e = await s.ate((x) => x.fontes.techis.erro); assert.match(e.fontes.techis.erro, /500/); assert.ok(e.fontes.planilha.em); assert.ok(e.dados.planilha.length > 10);
+  const p = await abrir(); p.falso.estado.semPlanilha = true; const f = await p.ate((x) => x.fontes.planilha.erro); assert.equal(f.fontes.planilha.em, 0); assert.equal(f.dados.planilha.length, 0);
+  const b = await abrir(); b.falso.estado.semBipes = true; await b.tv('token', { token: TOKEN }); const g = await b.ate((x) => x.fontes.bipes.erro && x.fontes.jms.em); assert.match(g.fontes.bipes.erro, /ocupado/); assert.deepEqual([v(g.dados, 1).receb.q, v(g.dados, 1).receb.f], [12380, 'planilha']);
+});
+
+test('TV: prioridade marcada vale em todas as telas; vence a mais nova', async () => {
+  const t = Date.now(), ids = ['TSTX26000000006', 'TSTX26000000005']; assert.equal((await a.tv('prioridades', { l: ids, em: t })).status, 200); await a.tv('prioridades', { l: [], em: t - 5000 }); assert.deepEqual((await a.tv('estado')).j.prior.l, ids);
+  for (const x of [{ l: ['<b>'], em: t }, { l: 'x', em: t }, { l: [], em: t + 1e9 }, { l: [], em: 'x' }]) assert.equal((await a.tv('prioridades', x)).status, 400);
+  assert.deepEqual(R.fila(R.juntar(cheio.dados, R.agoraBR()), ids).slice(0, 3).map((x) => x.id.slice(-3)), ['007', '006', '005'], 'a da planilha primeiro, depois as marcadas na ordem');
+});
+
+test('TV: o estado só repete os dados quando mudaram', async () => { const e = (await a.tv('estado')).j, r = (await a.tv('estado?v=' + e.versao)).j; assert.equal(r.versao, e.versao); assert.equal(r.dados, undefined); assert.ok(r.fontes.planilha.em); });

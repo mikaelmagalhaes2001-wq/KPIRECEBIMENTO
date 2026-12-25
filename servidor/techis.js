@@ -1,13 +1,21 @@
 'use strict';
-/* Chegada no CGE pelo rastreamento da Techis (somente leitura). Roda só no servidor: usuário e senha nunca chegam ao navegador.
-   A resposta da Techis traz documento e telefone do motorista; daqui saem apenas os horários de chegada no CGE e se a viagem terminou.
+/* Rastreamento da Techis (somente leitura). Roda só no servidor: usuário e senha nunca chegam ao navegador.
+   A resposta da Techis traz documento e telefone do motorista. Daqui saem: para o check-in, só os horários de chegada no CGE e se a viagem terminou;
+   para a TV de Recebimento (que tem chave própria), também a posição, a distância, a previsão, as placas e o nome do motorista.
    Medido em 96 viagens reais de 19 a 25/12/2026: "MG CGE", "PA MELI-CGE-MG" e "VIA VEREADOR JOAQUIM COSTA" são o mesmo ponto no mapa; 27 tinham chegada
    possível, 16 só com hora depois do deslacre e 53 sem chegada. O fim da viagem (dataFim) NÃO serve de chegada: costuma vir horas depois. */
 const LOCAL_CGE = /^\s*(MG CGE|PA MELI-CGE-MG|VIA VEREADOR JOAQUIM COSTA)\s*$/i, ID = /^[A-Z0-9]{8,24}$/;
-const PARALELO = 5, VALE_LOGIN = 20 * 3600e3, VALE_FIM = 12 * 3600e3, VALE_ANDANDO = 3 * 60e3, MAX_GUARDADAS = 5000;
+const PARALELO = 5, VALE_LOGIN = 20 * 3600e3, VALE_FIM = 12 * 3600e3, VALE_ANDANDO = 3 * 60e3, VALE_TV = 45e3, MAX_GUARDADAS = 5000;
 
 /** "24/12/2026 11:13" -> "2026-12-24 11:13:00" */
 function data(s) { const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})(:\d{2})?/.exec(String(s || '').trim()); return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}${m[5] || ':00'}` : ''; }
+/** paradas com lugar no mapa, em ordem: as executadas (têm horário) ou, sem elas, as planejadas da rota. feita = já passou por lá */
+function paradas(v) {
+  const l = (v.checkpointsExecutados || []).length ? v.checkpointsExecutados.map((p) => ({ n: nomeDe(p.local), lat: numero(p.latitude), lng: numero(p.longitude), plano: data(p.chegadaPrevista), feita: data(p.chegadaExecutada) || data(p.saidaExecutada), o: numero(p.sequencia) }))
+    : ((v.rota && v.rota.checkpoints) || []).map((p) => ({ n: nomeDe(p.nome), lat: numero(p.lat), lng: numero(p.lon), plano: '', feita: '', o: numero(p.sequencia) }));
+  return l.filter((p) => noBrasil(p.lat, p.lng)).sort((a, b) => a.o - b.o).slice(0, 20).map(({ o, ...p }) => p);
+}
+const noBrasil = (lat, lng) => lat !== null && lng !== null && lat > -34 && lat < 6 && lng > -74 && lng < -34;
 const nomeDe = (l) => (l && typeof l === 'object' ? l.nome || l.descricao : l) || '';
 
 /** registros da Techis de uma viagem -> { chegadas: horários no CGE em ordem, fim: todos terminados?, achou } */
@@ -20,10 +28,24 @@ function resumir(viagens) {
   return { chegadas: [...hs].sort(), fim: l.length > 0 && l.every((v) => /finaliz/i.test((v.status && v.status.descricao) || '')), achou: l.length > 0 };
 }
 
-/** cfg = { usuario, senha, base? }. Devolve chegadas(ids) -> { ID: { chegadas, fim, achou } }; viagem que não deu para ler fica de fora */
+const paraCge = (v) => LOCAL_CGE.test((v.rota && v.rota.destino) || '') || (v.checkpointsExecutados || []).some((p) => LOCAL_CGE.test(nomeDe(p.local)));
+const situacao = (v) => { const s = (v.status && v.status.descricao) || ''; return /cancel/i.test(s) ? 'cancelada' : /finaliz/i.test(s) ? 'fim' : /em viagem/i.test(s) ? 'viagem' : 'espera'; };
+const numero = (x) => (x == null || x === '' || !Number.isFinite(+x) ? null : +x);
+/** o mesmo ID pode ter vários registros (medido: 25 de 96 viagens; em 8 o primeiro era cancelado ou de outro destino). Vale o que está em viagem e vem para o CGE.
+    Devolve { situacao, cge, pos: { lat, lng, vel, em, lugar } | null, km, eta, saiu, inicio, chegadas, placas, motorista, transp, paradas, achou }. km e eta só valem se o destino do registro é o CGE */
+function veiculo(viagens) {
+  const l = (viagens || []).filter((v) => v && situacao(v) !== 'cancelada'), nota = (v) => ({ viagem: 4, espera: 2, fim: 0 })[situacao(v)] + (paraCge(v) ? 1 : 0);
+  if (!l.length) return { achou: false, chegadas: [] };
+  const v = l.slice().sort((a, b) => nota(b) - nota(a))[0], p = v.posicaoAtualVeiculo || {}, lat = numero(p.latitude), lng = numero(p.longitude), cge = LOCAL_CGE.test((v.rota && v.rota.destino) || '');
+  return { achou: true, situacao: situacao(v), cge, pos: noBrasil(lat, lng) && data(p.data) ? { lat, lng, vel: numero(p.velocidade), em: data(p.data), lugar: [...new Set([p.municipio, p.uf].map((x) => String(x || '').trim()).filter(Boolean))].join(', ') } : null,
+    km: cge ? numero(v.distanciaRestanteEmKM) : null, eta: cge ? data(v.previsaoDeChegadaCalculada) : '', saiu: data(v.dataSaidaOrigem), inicio: data(v.dataInicio), chegadas: resumir(l).chegadas,
+    placas: [v.veiculo, v.carreta, v.carreta2].map((x) => (x && x.placaVeiculo) || '').filter(Boolean).slice(0, 2), motorista: (v.motorista && v.motorista.nomeMotorista) || '', transp: v.nomeTransportadora || '', paradas: paradas(v) };
+}
+
+/** cfg = { usuario, senha, base? }. Devolve chegadas(ids) -> { ID: { chegadas, fim, achou } } e veiculos(ids) -> { ID: veiculo }; viagem que não deu para ler fica de fora */
 function criarTechis(cfg) {
   const BASE = (cfg.base || 'https://portal.techis.com.br') + '/SosFirstWebService/rest';
-  let acesso = null, entrando = null, recusado = 0, livres = PARALELO; const espera = [], guardadas = new Map(), emCurso = new Map();
+  let acesso = null, entrando = null, recusado = 0, livres = PARALELO; const espera = [];
 
   async function pedir(caminho, op, seg = 30) {
     try { const r = await fetch(BASE + caminho, Object.assign({ redirect: 'manual', signal: AbortSignal.timeout(seg * 1000) }, op)); return { status: r.status, ok: r.ok, texto: await r.text() }; }
@@ -48,24 +70,29 @@ function criarTechis(cfg) {
       if (r.status === 401 || r.status === 403) { velho = t; continue; }
       if (!r.ok) throw new Error('a Techis respondeu ' + r.status);
       let j; try { j = JSON.parse(r.texto); } catch (_) { throw new Error('a Techis respondeu sem dados'); }
-      return resumir(j && j.viagens);
+      return (j && j.viagens) || [];
     }
     throw new Error('a Techis recusou o acesso');
   }
   async function comVaga(f) { if (livres) livres--; else await new Promise((ok) => espera.push(ok)); try { return await f(); } finally { const p = espera.shift(); if (p) p(); else livres++; } }
-  function uma(id) {
-    const g = guardadas.get(id); if (g && g.ate > Date.now()) return Promise.resolve(g.v);
-    if (!emCurso.has(id)) emCurso.set(id, comVaga(() => consultar(id)).then((v) => {
-      if (guardadas.size >= MAX_GUARDADAS) guardadas.delete(guardadas.keys().next().value);
-      guardadas.delete(id); guardadas.set(id, { v, ate: Date.now() + (v.fim ? VALE_FIM : VALE_ANDANDO) }); return v;
-    }).finally(() => emCurso.delete(id)));
-    return emCurso.get(id);
+  /** leitura com memória: resume = o que guardar de cada viagem; vale = por quanto tempo serve */
+  function leitor(resume, vale) {
+    const guardadas = new Map(), emCurso = new Map();
+    function uma(id) {
+      const g = guardadas.get(id); if (g && g.ate > Date.now()) return Promise.resolve(g.v);
+      if (!emCurso.has(id)) emCurso.set(id, comVaga(() => consultar(id)).then((l) => {
+        const v = resume(l); if (guardadas.size >= MAX_GUARDADAS) guardadas.delete(guardadas.keys().next().value);
+        guardadas.delete(id); guardadas.set(id, { v, ate: Date.now() + vale(v) }); return v;
+      }).finally(() => emCurso.delete(id)));
+      return emCurso.get(id);
+    }
+    return async (ids) => {
+      const saida = {}; let erro = null, lidas = 0;
+      await Promise.all(ids.map((id) => uma(id).then((v) => { saida[id] = v; lidas++; }, (e) => { erro = e; })));
+      if (!lidas && erro) throw erro; return saida;
+    };
   }
-  return async function chegadas(ids) {
-    const saida = {}; let erro = null, lidas = 0;
-    await Promise.all(ids.map((id) => uma(id).then((v) => { saida[id] = v; lidas++; }, (e) => { erro = e; })));
-    if (!lidas && erro) throw erro; return saida;
-  };
+  return { chegadas: leitor(resumir, (v) => (v.fim ? VALE_FIM : VALE_ANDANDO)), veiculos: leitor(veiculo, (v) => (v.situacao === 'fim' ? VALE_ANDANDO : VALE_TV)) };
 }
 
-module.exports = { criarTechis, resumir, data, ID };
+module.exports = { criarTechis, resumir, veiculo, data, ID };

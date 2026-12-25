@@ -1,0 +1,89 @@
+'use strict';
+/* Viagens a caminho do CGE no JMS, para a TV de Recebimento (somente leitura). api(consulta, dados) devolve o "data" da resposta.
+   A lista vai SEMPRE em página única: paginada de 100 em 100 o JMS repete umas viagens e pula outras (medido em 23/12/2026). */
+const { BASE } = require('../public/analiserecebcore.js'), { txt, up, num, somaDia, soma, entre } = require('../public/tv-q7m4xk/regras.js');
+const ANTES = 10, DEPOIS = 2, CANCELADA = 5, EM_VIAGEM = 3, PARALELO = 5, MAX_BUSCAS = 30, VALE_DETALHE = 3 * 60e3, VALE_NAO_ACHADA = 10 * 60e3;
+const semHtml = (s) => txt(s).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+const ehSec = (id) => /^S[ER]TR/i.test(id);
+
+/** o JMS filtra pela saída planejada; bloco que não vier inteiro é dividido até um dia só */
+async function periodo(um, de, ate) {
+  const d = await um(de, ate), r = (d && d.records) || []; if (r.length >= num(d && d.total)) return r;
+  if (de === ate) throw new Error('o JMS não entregou a lista inteira de ' + de + ' (' + r.length + ' de ' + d.total + ')');
+  const meio = somaDia(de, Math.floor((Date.parse(ate) - Date.parse(de)) / 864e5 / 2));
+  return (await periodo(um, de, meio)).concat(await periodo(um, somaDia(meio, 1), ate));
+}
+
+/** telefone do motorista no JMS (campo driverContact; só número completo). Mascarado com asteriscos devolve '*': não dá para ligar, mas a tela explica por quê */
+function telefone(o, fundo = 0) {
+  if (!o || typeof o !== 'object' || fundo > 3) return '';
+  const campos = Object.entries(o).filter(([k, v]) => v && typeof v !== 'object' && /(driver|contact).*(phone|mobile|tel|contact)|^(phone|mobile|telephone)$/i.test(k)).sort(([a], [b]) => /^driver/i.test(b) - /^driver/i.test(a)); let oculto = '';
+  for (const [, v] of campos) { if (String(v).includes('*')) { oculto = '*'; continue; } const d = String(v).replace(/\D/g, ''); if (d.length >= 10 && d.length <= 13) return d; }
+  for (const [k, v] of Object.entries(o)) if (v && typeof v === 'object' && /driver/i.test(k)) for (const x of [].concat(v)) { const f = telefone(x, fundo + 1); if (f && f !== '*') return f; oculto = oculto || f; }
+  return oculto;
+}
+
+/** atraso (min) que a viagem já tem: previsão da próxima parada, última parada feita ou saída */
+function atraso(ps, i, r) {
+  let k = -1; ps.slice(0, i < 0 ? ps.length : i).forEach((p, n) => { if (p.actualArrivalTime || p.actualDepartureTime) k = n; });
+  const prox = k >= 0 && k + 1 < ps.length ? ps[k + 1] : null, ult = k >= 0 ? ps[k] : null;
+  if (prox && prox.estimateArrivalTime && prox.plannedArrivalTime) return entre(prox.plannedArrivalTime, prox.estimateArrivalTime);
+  if (ult && ult.actualArrivalTime && ult.plannedArrivalTime) return entre(ult.plannedArrivalTime, ult.actualArrivalTime);
+  return r.actualDepartureTime && r.plannedDepartureTime ? entre(r.plannedDepartureTime, r.actualDepartureTime) : 0;
+}
+
+/** registro da lista + detalhe -> o que a TV usa. null = não passa pelo CGE ou sai dele */
+function montar(r, det) {
+  const sh = (det && det.shipmentDetail) || {}, ps = (sh.tmsShipmentStopVOList || []).slice().sort((a, b) => num(a.sortNum) - num(b.sortNum));
+  const i = ps.findIndex((p) => String(p.networkCode) === BASE), c = i >= 0 ? ps[i] : {}, fim = String(r.endCode) === BASE;
+  if ((i < 0 && !fim) || i === 0 || String(r.startCode) === BASE) return null;
+  const st = Number(r.shipmentState), saiu = txt(r.actualDepartureTime) || txt(r.appDepartureTime) || txt((ps[0] || {}).actualDepartureTime);
+  let chegou = txt(c.actualArrivalTime) || (fim ? txt(r.actualArrivalTime) || txt(r.appTrackArrivalTime) || txt(r.appArrivalTime) : ''); if (chegou && saiu && chegou < saiu) chegou = '';
+  return { nome: semHtml(r.shipmentName) || semHtml(r.lineName), origem: semHtml(r.startName) || semHtml((ps[0] || {}).networkName), estado: st, cancelada: st === CANCELADA,
+    plan: txt(c.plannedArrivalTime) || (fim ? txt(r.plannedArrivalTime) : ''), prev: txt(c.estimateArrivalTime) || (fim ? txt(r.estimateArrivalTime) : ''), saiu, partiu: !!saiu || st === EM_VIAGEM,
+    chegou, deslacre: txt(c.unlockTime) || (fim ? txt(r.actualUnlockTime) || txt(r.unlockTime) : ''), fim: txt(c.optUnloadEndTime),
+    seguiu: !!(i >= 0 && (txt(c.actualDepartureTime) || ps.slice(i + 1).some((p) => txt(p.actualArrivalTime)))), atraso: atraso(ps, i, r), qtd: num(r.scanMainWaybillNum),
+    motorista: semHtml(sh.driverName || r.driverName), transp: semHtml(sh.carrierName || r.carrierName), placas: [sh.plateNumber || r.plateNumber, sh.plateNumberTwo || r.plateNumberTwo].map(txt).filter(Boolean), fone: [telefone(sh), telefone(r)].sort((a, b) => (b.length > 1) - (a.length > 1))[0], veiculo: semHtml(r.vehicleClassName || r.vehicleTypegroup) };
+}
+
+/** leitor com memória: o detalhe só é pedido de novo quando a linha da lista muda ou depois de 3 min (previsão e paradas do caminho) */
+function criarViagens(relogio = Date.now) {
+  const detalhes = new Map(), naoAchadas = new Map();
+  /** abertas e fechadas = Set com os IDs da planilha. Devolve Map id -> viagem, com "fora" nas que não estão na planilha */
+  return async function ler(api, agora, abertas, fechadas) {
+    const hoje = agora.slice(0, 10), de = somaDia(hoje, -ANTES), ate = somaDia(hoje, DEPOIS), rs = new Map(), out = new Map(), ontem = soma(agora, -1440);
+    const p = await periodo((a, b) => api('tmsShipment/page', { current: 1, size: 1000, searchType: 'manage', pointNetworkCode: BASE, startDateTime: a + ' 00:00:00', endDateTime: b + ' 23:59:59' }), de, ate);
+    const s = await periodo((a, b) => api('tmsBranchTrackingDetail/page', { current: 1, size: 1000, startDepartureTime: a + ' 00:00:00', endDepartureTime: b + ' 23:59:59', countryId: '1' }), somaDia(hoje, -4), ate);
+    for (const r of [...p, ...s]) if (txt(r.shipmentNo)) rs.set(up(r.shipmentNo), r);
+    // aberta na planilha que a lista não trouxe: pergunta pelo ID
+    const t0 = relogio(), faltam = [...abertas].filter((id) => !rs.has(id) && !ehSec(id) && !(naoAchadas.get(id) > t0)).slice(0, MAX_BUSCAS);
+    await emParalelo(faltam, async (id) => {
+      const d = await api('tmsShipment/page', { current: 1, size: 10, shipmentNo: id, searchType: 'manage', startDateTime: somaDia(hoje, -27) + ' 00:00:00', endDateTime: somaDia(hoje, 3) + ' 23:59:59' });
+      const r = ((d && d.records) || []).find((x) => up(x.shipmentNo) === id); if (r) rs.set(id, r); else naoAchadas.set(id, t0 + VALE_NAO_ACHADA);
+    });
+    const alvo = [];
+    for (const [id, r] of rs) {
+      const st = Number(r.shipmentState), chegada = txt(r.actualArrivalTime) || txt(r.appArrivalTime) || txt(r.actualUnlockTime) || txt(r.unlockTime);
+      if (fechadas.has(id)) continue;
+      if (abertas.has(id)) { alvo.push([id, r]); continue; }
+      // fora da planilha: só interessa quem está vindo ou chegou nas últimas 24 h
+      if (st === CANCELADA || String(r.startCode) === BASE || !(st === EM_VIAGEM || (chegada && chegada >= ontem))) continue;
+      if (ehSec(id) && String(r.endCode) !== BASE) continue;
+      alvo.push([id, r]);
+    }
+    let falhas = 0;
+    await emParalelo(alvo, async ([id, r]) => {
+      const sig = JSON.stringify([r.shipmentState, r.actualDepartureTime, r.actualArrivalTime, r.actualUnlockTime, r.scanMainWaybillNum, r.plateNumber, r.driverName, r.estimateArrivalTime]);
+      let g = detalhes.get(id);
+      if (!ehSec(id) && (!g || g.sig !== sig || relogio() - g.em > VALE_DETALHE)) try { g = { sig, em: relogio(), det: await api('tmsShipment/traceDetail', { shipmentNo: id }) }; detalhes.set(id, g); } catch (e) { if (e.status === 401) throw e; falhas++; }
+      const v = montar(r, g && g.det); if (!v) return;
+      const fora = !abertas.has(id); if (fora && (v.seguiu || v.fim || (v.chegou && v.chegou < ontem))) return;   // já foi descarregada ou seguiu viagem
+      out.set(id, Object.assign(v, fora ? { fora: true } : {}));
+    });
+    for (const id of [...detalhes.keys()]) if (!rs.has(id) || fechadas.has(id)) detalhes.delete(id);
+    return { viagens: out, falhas };
+  };
+}
+async function emParalelo(l, f) { let i = 0; await Promise.all(Array.from({ length: Math.min(PARALELO, l.length) }, async () => { while (i < l.length) await f(l[i++]); })); }
+
+module.exports = { criarViagens, montar, atraso, telefone };

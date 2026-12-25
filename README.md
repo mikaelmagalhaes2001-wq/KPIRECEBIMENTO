@@ -34,7 +34,7 @@ A viagem sai dos indicadores daqui e da página Expedido e Não Chegou. O pacote
 
 O JMS só aceita pedidos vindos do site dele, e o App Secret do Feishu não pode ficar numa página que qualquer um abre. Por isso o GitHub Pages não serve: a página precisa do `server.js` rodando.
 
-- Cada pessoa cola o próprio token do JMS. Ele fica no navegador dela; o servidor só o repassa ao JMS, sem gravar.
+- Cada pessoa cola o próprio token do JMS. Ele fica no navegador dela; o servidor só o repassa ao JMS, sem gravar (o da TV é a exceção, explicada na parte dela).
 - O App Secret fica só no servidor. A planilha só é entregue a quem tem um token que o JMS aceita, e só com o ID da viagem, os três horários e a lista de desconsiderados.
 - O servidor só faz consultas. Não grava nada no JMS nem na planilha.
 
@@ -56,6 +56,18 @@ Terceira página, também sem nenhum link apontando para ela. Mostra, por veícu
 - **Alertas:** a aba precisa ficar aberta. Sirene e voz só no Painel de TV; notificação só depois que a pessoa permitir no navegador.
 - **ENC lançado:** a marcação fica só no navegador em que foi feita e não grava nada no JMS.
 
+## TV de Recebimento
+
+Página avulsa para a TV da operação, que também funciona no celular. Tem endereço e **chave** próprios: nenhuma outra página aponta para ela, e sem a chave (`TV_CHAVE`) o servidor não entrega nada, porque ela mostra motorista, placa, telefone e a posição dos caminhões. A chave vai uma vez no fim do endereço (`…/#chave`), vira cookie naquele aparelho e some da barra.
+
+- **Recebido:** cada pacote conta uma vez, na hora do primeiro bipe de descarga da viagem no JMS ("Monitoramento de descarga do veículo"). Não contam a etiqueta de saca nem o bipe da balança. O total de bipes de quem está na doca é conferido a cada 30 s. Sem o JMS vale a QTD RECEBIDA da planilha, na hora do término. A QTD PREVISTA nunca passa por recebido. A tela diz de onde veio a conta e avisa quando o JMS e a planilha não batem (mais de 50 pacotes e 2%).
+- **Previsto, pátio e fila:** planilha CGE Controle de Pátio. Previsto = recebido + pendente + o que não veio nas viagens já descarregadas. O dia vai das 22:00 da véspera às 22:00 (T3 22h às 06h, T1 06h às 14h, T2 14h às 22h).
+- **Chegada e previsão:** a chegada é a da Techis; sem ela, o check-in; sem ele, o GPS dentro do pátio. A previsão é a da Techis, depois a do JMS e por último o plano com o atraso que a viagem já tem, sempre com a fonte ao lado.
+- **Mapa de veículos:** lista do mais perto ao mais longe com rota, ID, placas, motorista e o botão que abre o WhatsApp dele (o telefone é o do JMS). O mapa tem ruas, trânsito, satélite e escuro, anéis de 100, 250 e 500 km e rastros; tocando num caminhão aparecem o caminho que falta pela estrada, as paradas e a cidade onde ele está. `?mapa` no endereço abre direto nele.
+- **Fila do pátio:** prioridade (vale em todas as telas) e etiquetas A4 com QR da viagem e do WhatsApp do motorista.
+- **Token do JMS:** ele vence, então não é um acesso fixo. É colado em ⚙ ou enviado pela extensão "Ponte do JMS". Diferente das outras páginas, o da TV fica na memória do servidor enquanto ele está ligado, para todas as telas; não é gravado nem devolvido.
+- **Fonte parada:** a tela mostra a hora da última leitura e o motivo, e não passa número velho por atual.
+
 ## Configuração
 
 | Variável | O que é |
@@ -64,13 +76,15 @@ Terceira página, também sem nenhum link apontando para ela. Mostra, por veícu
 | `FEISHU_APP_SECRET` | App Secret do mesmo app |
 | `FEISHU_PLANILHA` | link da planilha (`https://…/sheets/…`) |
 | `TECHIS_USUARIO` e `TECHIS_SENHA` | acesso ao portal da Techis, de onde sai a chegada apurada do check-in |
+| `TV_CHAVE` | chave da TV de Recebimento, com 16 letras ou mais |
+| `MAPBOX_TOKEN` | token público do Mapbox (`pk.…`), para o mapa da TV |
 | `PORT` | porta do servidor (padrão 3000) |
 
 Sem as três do Feishu a página funciona só com os horários do JMS.
 
-Sem as duas da Techis a chegada apurada fica com a hora do pátio.
+Sem as duas da Techis a chegada apurada fica com a hora do pátio, e a TV fica sem posição nem previsão dos caminhões. Sem `TV_CHAVE` a TV fica desligada; sem `MAPBOX_TOKEN` ela funciona sem o fundo do mapa e sem o caminho pela estrada.
 
-**Nunca coloque o App Secret nem a senha da Techis em um arquivo do repositório.** Use as variáveis da hospedagem ou um arquivo `.env`, que o Git ignora.
+**Nunca coloque o App Secret, a senha da Techis nem a chave da TV em um arquivo do repositório: ele é público.** Use as variáveis da hospedagem ou um arquivo `.env`, que o Git ignora.
 
 ## Rodar no computador
 
@@ -91,7 +105,7 @@ Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS via
 
 ## Estrutura
 
-- Celular e tablet (até 900 px de largura): as três páginas trocam as tabelas largas por cartões, sem rolar para o lado; no computador e na TV nada muda.
-- `public/`: as páginas. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `gestao.js` as visões de gestão, `memoria.js` guarda as viagens lidas, `expurgo.js` a lista e a janela de desconsiderados, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens fixas no código que nenhuma página lê. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
-- `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha; `techis.js` lê a chegada no CGE pelo rastreamento.
+- Celular e tablet (até 900 px de largura): todas as páginas trocam as tabelas largas por cartões, sem rolar para o lado; no computador e na TV nada muda.
+- `public/`: as páginas. Na pasta da TV, `regras.js` tem as contas (as mesmas no servidor e na tela), `app.js` a tela, `mapa.js` o mapa, `voz.js` os avisos falados e `etiquetas.js` a fila do pátio. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `gestao.js` as visões de gestão, `memoria.js` guarda as viagens lidas, `expurgo.js` a lista e a janela de desconsiderados, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens fixas no código que nenhuma página lê. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `planilha.js` abre a planilha do sorter, `tela.js` o painel, e `docas.js` e `segmentos.js` os cadastros.
+- `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha; `techis.js` lê a chegada no CGE e a posição dos caminhões pelo rastreamento; `tv.js` junta tudo para a TV, com `viagens.js` (viagens a caminho no JMS), `descargas.js` (bipes de descarga) e `mapbox.js` (mapa, caminho e cidade).
 - `test/`: testes (`npm test`) e os dados inventados.

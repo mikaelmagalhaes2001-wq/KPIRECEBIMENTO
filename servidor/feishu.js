@@ -27,6 +27,9 @@ const REC = [['STATUS'], ['OFENSOR'], ['IDVIAGEM', 'ID'], ['VEICULOS', 'VEICULO'
   ['CHEGADAANTECIPADA'], ['CHEGADAATRASADA'], ['TDOCAGEM'], ['INICIODESCARGA'], ['TERMINODESCARGA'], ['TDESCARGA'], ['TCICLO'], ['SLAREC'], ['CAPACIDADE'], ['QTDRECEBIDA'], ['DIFERENCA'], ['EXPEDNCHEG'], ['TEXPENCHEG', 'TEXPNCHEG'], ['SLAREGIST'],
   ['EXPNCHEG', 'EXPNCHEGOU', 'EXPNAOCHEGOU', 'EXPCHEGOU'], ['RESPONSAVEL'], ['TURNO'], ['VALIDACAO'], ['AVARIA'], ['EXTRAVIO'], ['COMENTARIO'], ['OTIF'], ['CONT1'], ['DIACHEGADA'], ['MESCHEGADA'], ['HORACHEGADA'], ['TURNOCHEGADA'], ['DIADESCARGA'], ['MESDESCARGA'], ['HORADESCARGA'], ['TURNODESCAGA', 'TURNODESCARGA']];
 const USADAS = { C: 'IDVIAGEM', N: 'CHECKIN', O: 'DESLACRE', T: 'TERMINODESCARGA' };
+// a TV de Recebimento mostra a operação inteira, então lê mais colunas. OBRIGA: sem elas a conta sairia errada, e a leitura para com aviso.
+const COLUNAS_TV = Object.assign({ A: 'STATUS', D: 'VEICULOS', E: 'ORIGEM', F: 'TIPO', G: 'QTDPREVISTA', H: 'SACAS', J: 'CHEGADAPLANEJADA', S: 'INICIODESCARGA', Y: 'QTDRECEBIDA', AD: 'EXPNCHEG' }, USADAS);
+const OBRIGA_TV = ['STATUS', 'QTDPREVISTA', 'CHEGADAPLANEJADA', ...Object.values(USADAS)];
 
 /** acha cada coluna conhecida no cabeçalho. Devolve { pos[i] = coluna real (ou -1), achadas, faltando: [] } */
 function mapear(cab, canon) {
@@ -50,9 +53,10 @@ function mapear(cab, canon) {
   return { pos, achadas, faltando: canon.filter((_, i) => pos[i] < 0).map((n) => n[0]) };
 }
 
-/** cfg = { appId, secret, planilha, base? }. Devolve uma função que lê { linhas: [{ C, N, O, T }] da aba REC, expurgo: [{ item, motivo, quem }] ou null sem a aba } */
+/** cfg = { appId, secret, planilha, base?, colunas?, obriga? } (colunas = letra -> nome da coluna; padrão USADAS). Devolve uma função que lê { linhas: [{ C, N, O, T }] da aba REC, expurgo: [{ item, motivo, quem }] ou null sem a aba } */
 function criarLeitor(cfg) {
   const API = (cfg.base || 'https://open.feishu.cn') + '/open-apis', sp = tokenPlanilha(cfg.planilha);
+  const colunas = cfg.colunas || USADAS, obriga = cfg.obriga || Object.values(USADAS);
   let tk = null; // { valor, ate }
 
   async function pedir(url, op) {
@@ -101,21 +105,21 @@ function criarLeitor(cfg) {
         // cabeçalho: a linha (das 8 primeiras) que mais se parece com o cabeçalho conhecido
         let melhor = null;
         vals.slice(0, 8).forEach((row, k) => { const m = mapear((row || []).map(celula), REC); if (!melhor || m.achadas > melhor.m.achadas) melhor = { m, n: k + 1 }; });
-        if (!melhor || melhor.m.achadas < 6 || Object.values(USADAS).some((c) => melhor.m.faltando.includes(c))) throw new Error('não achei as colunas ID VIAGEM, CHECK-IN, DESLACRE e TÉRMINO DESCARGA na aba REC');
-        linhaCab = melhor.n; cols = Object.entries(USADAS).map(([letra, nome]) => [letra, melhor.m.pos[REC.findIndex((n) => n[0] === nome)]]);
+        if (!melhor || melhor.m.achadas < 6 || obriga.some((c) => melhor.m.faltando.includes(c))) throw new Error(cfg.obriga ? 'faltam colunas na aba REC: ' + (melhor ? obriga.filter((c) => melhor.m.faltando.includes(c)).join(', ') : 'cabeçalho não achado') : 'não achei as colunas ID VIAGEM, CHECK-IN, DESLACRE e TÉRMINO DESCARGA na aba REC');
+        linhaCab = melhor.n; cols = Object.entries(colunas).map(([letra, nome]) => [letra, melhor.m.pos[REC.findIndex((n) => n[0] === nome)]]);
       }
       vals.forEach((row, k) => {
         if (ini + k <= linhaCab) return;
         const o = {};
-        for (const [letra, c] of cols) { const x = celula((row || [])[c]); if (x !== '') o[letra] = typeof x === 'string' ? x.replace(/\r?\n/g, ' ').trim() : x; }
+        for (const [letra, c] of cols) { if (c < 0) continue; const x = celula((row || [])[c]); if (x !== '') o[letra] = typeof x === 'string' ? x.replace(/\r?\n/g, ' ').trim() : x; }
         if (String(o.C || '').trim()) linhas.push(o);
       });
-      const colId = cols[0][1];
+      const colId = cols.find(([l]) => l === 'C')[1];
       if (vals.length < fim - ini + 1 || vals.slice(-200).every((r) => !r || !r[colId])) break; // acabou o preenchido
     }
-    let expurgo = null; if (abaExp) try { expurgo = await lerExpurgo(abaExp, headers); } catch (_) { expurgo = undefined; /* a página fica com a última lista lida */ }
+    let expurgo = null; if (abaExp && !cfg.colunas) try { expurgo = await lerExpurgo(abaExp, headers); } catch (_) { expurgo = undefined; /* a página fica com a última lista lida */ }
     return { linhas, expurgo };
   };
 }
 
-module.exports = { criarLeitor, limpaValor, mapear, celula, tokenPlanilha, REC };
+module.exports = { criarLeitor, limpaValor, mapear, celula, tokenPlanilha, REC, COLUNAS_TV, OBRIGA_TV };

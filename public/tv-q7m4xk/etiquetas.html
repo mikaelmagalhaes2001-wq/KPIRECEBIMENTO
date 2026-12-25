@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Fila do pátio · MG CGE</title>
+<link rel="icon" href="icone.png">
+<link rel="stylesheet" href="etiquetas.css">
+</head>
+<body>
+<header class="barra">
+  <h1>Fila do pátio</h1><p id="info" role="status"></p>
+  <form id="fPrio"><input id="idPrio" placeholder="ID para priorizar" aria-label="ID da viagem para priorizar" autocomplete="off" spellcheck="false"><button>★ Priorizar</button></form>
+  <button id="novas" disabled>Imprimir novas</button><button id="todas" disabled>Imprimir todas</button>
+  <label><input type="checkbox" id="auto"> Abrir a impressão quando chegar veículo</label>
+</header>
+<p id="erro" class="erro" role="alert" hidden></p>
+<p id="vazio" hidden>Nenhum veículo esperando no pátio.</p>
+<div id="quadro"></div>
+<h2 class="tit" id="tit" hidden>Etiquetas</h2>
+<main id="folhas"></main>
+<script src="regras.js"></script>
+<script src="comum.js"></script>
+<script src="qr1.js"></script>
+<script src="etiquetas.js"></script>
+</body>
+</html>

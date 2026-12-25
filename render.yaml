@@ -1,5 +1,5 @@
 # Publicação no Render (render.com): New > Blueprint > escolha este repositório.
-# O Render pede os valores do Feishu e da Techis na criação; eles não ficam no GitHub.
+# O Render pede os valores do Feishu, da Techis, da TV e do Mapbox na criação; eles não ficam no GitHub.
 services:
   - type: web
     name: kpi-recebimento
@@ -21,4 +21,8 @@ services:
       - key: TECHIS_USUARIO
         sync: false
       - key: TECHIS_SENHA
+        sync: false
+      - key: TV_CHAVE
+        sync: false
+      - key: MAPBOX_TOKEN
         sync: false
