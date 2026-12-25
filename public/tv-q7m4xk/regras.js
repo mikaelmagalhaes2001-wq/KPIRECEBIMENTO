@@ -93,7 +93,7 @@
 
   /** junta planilha, JMS e Techis numa lista só. d = { planilha: [viagem], jms: { ID: … }, techis: { ID: … }, bipes: { ID: … }, foraIds: [ID] } */
   function juntar(d, agora, ignoradas) {
-    const out = [], js = d.jms || {}, ts = d.techis || {}, bs = d.bipes || {}, hoje = diaOp(agora);
+    const out = [], js = d.jms || {}, ts = d.techis || {}, bs = d.bipes || {}, hoje = diaOp(agora), temJms = Object.keys(js).length > 0;
     const montar = (x, id, fora) => {
       const j = js[id] || null, t = ts[id] || null, c = chegadaDe(x, j, t, agora);
       if (/\bteste\b/i.test((j && j.motorista) || '') || (ignoradas && ignoradas.has(id))) return;   // motorista "teste" no JMS: a viagem não conta em nada (12/12/2026)
@@ -109,7 +109,9 @@
       const reta = v.pos ? km(v.pos, CGE) : null, oficial = t && t.km != null && reta !== null && t.km >= reta * 0.9;
       v.km = v.naFila || v.chegou ? 0 : oficial ? t.km : reta === null ? null : reta * 1.25; v.kmAprox = !oficial;
       v.eta = previsao(v, j, t, agora); v.esperada = v.eta.vencida ? agora : v.eta.h; v.atrasado = !v.chegou && (v.eta.vencida || (!!v.plan && !!v.eta.h && entre(v.plan, v.eta.h) > 15));
-      v.motorista = (j && j.motorista) || (t && t.motorista) || ''; v.transp = (j && j.transp) || (t && t.transp) || ''; v.placas = j && j.placas && j.placas.length ? j.placas : (t && t.placas) || []; v.fone = (j && j.fone) || ''; v.lugar = (v.pos && v.pos.lugar) || ''; v.veiculo = (j && j.veiculo) || ''; v.naJms = !!j; v.encerrada = v.sit === 'viaj' && !v.chegou && !!t && t.situacao === 'fim'; v.cancelada = !!(j && j.cancelada);
+      v.motorista = (j && j.motorista) || (t && t.motorista) || ''; v.transp = (j && j.transp) || (t && t.transp) || ''; v.placas = j && j.placas && j.placas.length ? j.placas : (t && t.placas) || []; v.fone = (j && j.fone) || ''; v.lugar = (v.pos && v.pos.lugar) || ''; v.veiculo = (j && j.veiculo) || ''; v.naJms = !!j; v.desl = (j && j.deslacre) || v.desl;   // o mesmo deslacre do KPI e do Expedido: JMS e, sem ele, planilha
+      v.cru = { lido: temJms, techis: c.f === 'Techis' ? c.h : '', jms: j && !j.seguiu && (!j.saiu || j.chegou >= j.saiu) ? j.chegou || '' : '', deslP: (x && x.desl) || '', deslJ: (j && j.deslacre) || '', fimJ: (j && j.fim) || '', etaT: t && t.eta && t.situacao === 'viagem' && t.pos && entre(t.pos.em, agora) <= 180 ? t.eta : '', etaJ: (j && j.partiu && j.prev) || '', placasT: (t && t.placas) || [], placasJ: (j && j.placas) || [] };
+      v.encerrada = v.sit === 'viaj' && !v.chegou && !!t && t.situacao === 'fim'; v.cancelada = !!(j && j.cancelada);
       if (fora && !v.chegou && !vemHoje(v, hoje) && !(v.plan && diaOp(v.plan) <= hoje && diaOp(v.plan) >= somaDia(hoje, -ATRASO_DIAS))) return;   // vem outro dia: ainda não falta na planilha
       v.bipes = bs[id] || null; v.receb = recebidoDe(v, v.bipes); if (v.receb.t === null) v.receb.t = { [hoje + ' ' + turno(agora)]: v.receb.q };   // planilha com quantidade e descarga em curso: conta agora
       out.push(v);
@@ -155,6 +157,50 @@
   }
   const foraDaPlanilha = (l) => l.filter((v) => v.fora);
 
+  // ---------- cruzamento das fontes ----------
+  const TOL_MIN = 15, TOL_FIM_MIN = 30, TOL_ETA_MIN = 60, QUASE_TUDO = 0.98;
+  const durar = (m) => (m < 60 ? m + ' min' : Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'));
+  /** cada ponto em que planilha, JMS e Techis não dizem a mesma coisa deste caminhão: [{ sev, tipo, vs: [[fonte, valor]], vale, causa, acao, avisa? }]. avisa = também vira alerta na TV e na
+      página principal (os outros já têm alerta próprio ou não pedem pressa). carga = pacotes para o CGE pelos bipes de carregamento. Fonte que ainda não foi lida não acusa nada */
+  function cruzar(v, agora, carga) {
+    const out = [], c = v.cru, naBase = v.naFila || v.sit === 'descg', feito = v.sit === 'feito', b = v.bipes && !v.bipes.velho ? v.bipes : null, milhar = (n) => n.toLocaleString('pt-BR'), hs = (s) => (!s ? '—' : (s.slice(0, 10) === agora.slice(0, 10) ? '' : s.slice(8, 10) + '/' + s.slice(5, 7) + ' ') + s.slice(11, 16)), placa = (l) => l.map((x) => up(x).replace(/[^A-Z0-9]/g, '')).filter(Boolean);
+    const por = (sev, tipo, vs, vale, causa, acao, avisa) => out.push(Object.assign({ sev, tipo, vs, vale, causa, acao }, avisa ? { avisa: true } : {}));
+    if (v.fora) por(1, 'Falta na planilha', [['JMS', v.naFila ? 'já chegou' : 'a caminho'], ['planilha', 'sem a viagem']], 'JMS', 'a viagem não foi lançada na aba REC', 'Lance a viagem na planilha: até lá o volume dela não entra nos totais.');
+    else if (c.lido && !v.naJms && !/^S[ER]TR/.test(v.id) && !feito && v.sit !== 'outro' && v.plan >= soma(agora, -8 * 1440)) por(2, 'Não está no JMS', [['planilha', v.status || 'lançada'], ['JMS', 'ID não encontrado']], 'nenhuma confirmada', 'ID digitado errado na planilha ou viagem ainda não criada', 'Confira o ID na planilha: sem ele não há carga, placa nem previsão.', true);
+    if (v.cancelada) por(1, 'Cancelada no JMS', [['JMS', 'cancelada'], ['planilha', v.status || 'aberta']], 'JMS', 'a viagem foi cancelada e a planilha não acompanhou', 'Troque o STATUS para CANCELADO.');
+    // chegada
+    const hc = [['Techis', c.techis], ['planilha', v.checkin], ['JMS', c.jms]], tem = hc.filter(([, h]) => h).map(([, h]) => h).sort(), lanc = [v.checkin, c.jms].filter(Boolean).sort(), vsC = () => hc.map(([f, h]) => [f, h ? hs(h) : 'sem hora']);
+    if (v.checkinLonge) por(1, 'Check-in longe do pátio', [['check-in', hs(lanc[0])], ['rastreador', `a ${v.checkinLonge} km`]], 'rastreador', 'o check-in foi feito antes de o caminhão chegar', 'Refaça o check-in quando ele chegar.');
+    else if (tem.length > 1 && entre(tem[0], tem[tem.length - 1]) > TOL_MIN) {
+      const vale = `${v.fonte} ${hs(v.chegou)}`, antes = c.techis ? entre(lanc[0], c.techis) : 0, depois = c.techis ? entre(c.techis, lanc[0]) : 0;
+      if (antes > TOL_MIN) por(2, 'Chegada diferente', vsC(), vale, `o check-in foi lançado ${durar(antes)} antes de o rastreador ver o caminhão no CGE`, 'Confira o CHECK-IN: pode ser a hora planejada ou erro de digitação.');
+      else if (depois > TOL_MIN) por(3, 'Chegada diferente', vsC(), vale, `o caminhão já estava no CGE e o check-in só foi feito ${durar(depois)} depois`, 'A espera já conta desde a chegada real. O check-in deve ser feito na chegada.');
+      else por(3, 'Chegada diferente', vsC(), vale, 'um dos check-ins foi lançado depois do outro', 'Vale o mais cedo. Corrija o outro para a mesma hora.');
+    }
+    if (naBase && !v.checkinLonge) {
+      if (v.semCheckin && v.chegou) por(1, 'Chegou sem check-in', [[v.fonte, hs(v.chegou)], ['planilha e JMS', 'sem check-in']], `${v.fonte} ${hs(v.chegou)}`, 'o caminhão entrou no pátio e ninguém registrou', 'Faça o check-in com o motorista.');
+      else if (!v.fora && c.jms && !v.checkin) por(2, 'Falta o check-in na planilha', [['JMS', hs(c.jms)], ['planilha', 'vazio']], `${v.fonte} ${hs(v.chegou)}`, 'o check-in foi feito só no JMS', `Lance o CHECK-IN ${hs(c.jms)} na planilha.`);
+      else if (v.naJms && v.checkin && !c.jms) por(3, 'Falta a chegada no JMS', [['planilha', hs(v.checkin)], ['JMS', 'vazio']], `${v.fonte} ${hs(v.chegou)}`, 'o check-in foi feito só na planilha', 'Registre a chegada no JMS: o KPI e o prazo usam a hora dele.');
+    }
+    // situação: o que a planilha diz x o que os bipes mostram
+    if (v.naFila && b && b.q >= DIF_MIN) por(2, 'Já está descarregando', [['planilha', v.status || 'sem linha'], ['JMS', `${milhar(b.q)} bipes de descarga`]], 'JMS', `a descarga começou às ${hs(b.ini)} e a planilha não foi atualizada`, 'Troque o STATUS para RECEBENDO e lance o INÍCIO DESCARGA.', true);
+    if (v.sit === 'descg' && v.naJms && b && !b.q && v.ini && entre(v.ini, agora) > TOL_FIM_MIN) por(2, 'Doca sem bipe', [['planilha', 'RECEBENDO desde ' + hs(v.ini)], ['JMS', 'nenhum bipe de descarga']], 'nenhuma confirmada', 'a descarga não começou, ou os pacotes estão sendo bipados em outra viagem', 'Confira na doca se o coletor está com o ID desta viagem.', true);
+    if (v.sit === 'descg' && b && v.prev && b.q >= v.prev * QUASE_TUDO && b.ult && entre(b.ult, agora) > TOL_FIM_MIN) por(2, 'Parece terminada', [['JMS', `${milhar(b.q)} de ${milhar(v.prev)}, último bipe às ${hs(b.ult)}`], ['planilha', v.status]], 'JMS', `quase tudo foi bipado e não há bipe há ${durar(entre(b.ult, agora))}`, 'Se acabou, lance o TÉRMINO DESCARGA e libere a doca.', true);
+    if (naBase && c.fimJ) por(2, 'Terminada no JMS', [['JMS', 'fim às ' + hs(c.fimJ)], ['planilha', v.status || 'sem linha']], 'JMS', 'a descarga foi encerrada no JMS e continua aberta na planilha', `Lance o TÉRMINO DESCARGA ${hs(c.fimJ)} na planilha.`, true);
+    // horários da descarga
+    if (c.deslP && c.deslJ && Math.abs(entre(c.deslP, c.deslJ)) > TOL_MIN) por(3, 'Deslacre diferente', [['JMS', hs(c.deslJ)], ['planilha', hs(c.deslP)]], 'JMS', `diferença de ${durar(Math.abs(entre(c.deslP, c.deslJ)))}: um dos dois foi registrado depois`, 'O prazo de 5 h conta pelo JMS. Registre o deslacre na hora em que o lacre é aberto.');
+    if (feito && v.fim && c.fimJ && Math.abs(entre(v.fim, c.fimJ)) > TOL_FIM_MIN) por(3, 'Término diferente', [['JMS', hs(c.fimJ)], ['planilha', hs(v.fim)]], 'TV: planilha · KPI: JMS', `diferença de ${durar(Math.abs(entre(v.fim, c.fimJ)))}: um dos dois foi registrado depois`, 'Corrija o que estiver errado: ele muda o tempo de descarga.');
+    // quantidades
+    if (carga > 0 && !v.fora && Math.abs(carga - v.prev) > Math.max(DIF_MIN, v.prev * DIF_PCT)) por(v.prev ? 3 : 2, 'Quantidade diferente', [['planilha', v.prev ? milhar(v.prev) : 'vazia'], ['carga no JMS', milhar(carga)]], 'JMS para a ordem de descarga, planilha para o previsto', v.prev > carga ? 'a planilha conta pacotes que seguem para outra base, desceram antes ou não foram carregados' : v.prev ? 'foi carregado mais do que estava lançado' : 'a QTD PREVISTA não foi lançada', `Corrija a QTD PREVISTA para ${milhar(carga)}.`);
+    if (feito && b && v.bipes.fechado && v.rec > 0 && b.q > 0 && Math.abs(v.rec - b.q) > Math.max(DIF_MIN, v.rec * DIF_PCT)) por(3, 'Recebido diferente', [['JMS', milhar(b.q) + ' bipes'], ['planilha', milhar(v.rec)]], 'JMS', v.rec > b.q ? 'pacotes descarregados sem bipe, ou a planilha repetiu o previsto' : 'a QTD RECEBIDA foi lançada antes do fim', 'Confira a QTD RECEBIDA: vale a contagem dos bipes.');
+    // quem é o caminhão e quando chega
+    const pj = placa(c.placasJ), pt = placa(c.placasT); if (!feito && pj.length && pt.length && !pj.some((x) => pt.includes(x))) por(2, 'Placa diferente', [['JMS', c.placasJ.join(' · ')], ['Techis', c.placasT.join(' · ')]], 'JMS para a placa', 'o caminhão foi trocado em um dos sistemas: a posição no mapa pode ser de outro veículo', 'Confirme a placa com a transportadora.', true);
+    if (v.sit === 'viaj' && !v.chegou && c.etaT > agora && c.etaJ > agora && Math.abs(entre(c.etaT, c.etaJ)) > TOL_ETA_MIN) por(3, 'Previsão diferente', [['Techis', hs(c.etaT)], ['JMS', hs(c.etaJ)]], 'Techis', `diferença de ${durar(Math.abs(entre(c.etaT, c.etaJ)))}: a Techis calcula pela posição do caminhão, o JMS pelo registro das paradas`, 'Nada a corrigir: a tela usa a posição real.');
+    return out.sort((a, b) => a.sev - b.sev);
+  }
+  /** quais fontes conhecem este caminhão */
+  const conhecem = (v) => [v.naJms && 'JMS', !v.fora && 'planilha', (v.pos || v.cru.techis || v.cru.placasT.length) && 'Techis'].filter(Boolean);
+
   // ---------- alertas ----------
   /** [{ sev: 1 urgente | 2 | 3, ic, id, ti, d, ord }]; {n} no texto vira duração na tela */
   function alertas(l, dia, hoje, agora) {
@@ -164,6 +210,7 @@
     for (const v of l) {
       const naBase = v.naFila || v.sit === 'descg', velha = !v.fora && naBase && v.plan && v.plan.slice(0, 10) < somaDia(hoje, -ESQUECIDA_DIAS) && !(v.chegou && v.chegou.slice(0, 10) >= somaDia(hoje, -ESQUECIDA_DIAS));
       if (velha) { por(v, 2, '🗓', `na planilha como ${v.status} desde ${dm(v.plan)}: conferir se a linha foi esquecida`, 1); continue; }
+      for (const x of cruzar(v, agora)) if (x.avisa) por(v, x.sev, '≠', `${x.tipo[0].toLowerCase() + x.tipo.slice(1)}: ${x.vs.map((y) => y.join(' ')).join(', ')}. ${x.acao}`.replace(/\.$/, ''), 6);
       if (v.fora) por(v, 1, '🔔', v.naFila ? 'já chegou e falta lançar na planilha' : 'está vindo e falta lançar na planilha', 1e9);
       if (v.cancelada) por(v, 1, '⛔', 'cancelada no JMS e aberta na planilha', 9e8);
       if (v.sit === 'problema') por(v, 1, '⛔', 'marcado com problema');
@@ -197,6 +244,6 @@
     return [...m.values()];
   }
 
-  const API = { porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, previsao, juntar, conta, pertence, cartoes, aCaminho, fila, foraDaPlanilha, alertas };
+  const API = { porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, previsao, juntar, conta, pertence, cartoes, aCaminho, fila, foraDaPlanilha, cruzar, conhecem, durar, alertas };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.TV = API;
 })(typeof window !== 'undefined' ? window : globalThis);

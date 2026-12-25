@@ -116,9 +116,10 @@
   /** pacotes que contam com cada saída (caminhões no pátio, na doca e a caminho) */
   function esperados(r) { const m = new Map(); for (const t of [...r.patio, ...r.doca, ...r.caminho]) for (const g of t.grupos) if (g.alvo) m.set(g.alvo, (m.get(g.alvo) || 0) + g.q); return m; }
 
-  /** CONFERÊNCIA: cada ponto em que duas fontes não batem, com quem vale, por quê e o que fazer. [{ sev, tipo, onde, a: [fonte, valor], b: [fonte, valor], vale, causa, acao }] */
+  /** CONFERÊNCIA: cada ponto em que duas fontes não batem, com quem vale, por quê e o que fazer. [{ sev, tipo, onde, vs: [[fonte, valor]], vale, causa, acao }].
+      Saídas, plano de docas e grupos são conferidos aqui; cada caminhão, em TV.cruzar (a mesma conferência da Fila do pátio) */
   function conferir(r, o, agora, hora) {
-    const out = [], hoje = agora.slice(0, 10), fim = somaDia(hoje, 1) + ' 06:00:00', por = (sev, tipo, onde, a, b, vale, causa, acao) => out.push({ sev, tipo, onde, a, b, vale, causa, acao });
+    const out = [], hoje = agora.slice(0, 10), fim = somaDia(hoje, 1) + ' 06:00:00', por = (sev, tipo, onde, a, b, vale, causa, acao) => out.push({ sev, tipo, onde, vs: [a, b], vale, causa, acao });
     for (const j of r.js) {
       if (j.t < soma(agora, -12 * 60) || j.t > fim) continue; const onde = j.para + (j.nome ? ' · ' + j.nome : ''), prox = () => { const k = r.js.find((x) => x.lugar === j.lugar && x !== j && x.t > j.t && aberta(x, agora)); return k ? 'a carga vai na próxima, ' + hora(k.t) : 'não há outra saída no JMS até depois de amanhã'; };
       if (j.st === 'cancelada') por(1, 'Saída cancelada', onde, ['cadastro', j.cad ? hora(j.cad) : '—'], ['viagem', j.id + ' cancelada'], 'JMS (viagem)', 'a viagem do dia foi cancelada no JMS', 'Confirme com a expedição: ' + prox() + '.');
@@ -141,8 +142,7 @@
       if (!q) { if (x.b !== '—') por(x.n >= 100 ? 2 : 3, 'Base sem saída', x.b, ['JMS', 'nenhum embarque em 48 h'], ['planilha', 'sem grupo com saída'], 'nenhuma', 'nenhuma linha para nela, ela não embarcou nas últimas 48 h e o plano de docas não diz o grupo', 'Informe o grupo de embarque desta base no plano de docas.'); continue; }
       if (q.f === 'embarque' && q.g && q.n >= 20 && q.pct >= 80) { const alvo = q.g.split('|').map(lugar); if (!alvo.includes(q.para[0]) && !r.js.some((j) => j.lugar === q.para[0] && j.serve.some((s) => alvo.includes(s)))) por(3, 'Grupo diferente', x.b, ['planilha', q.g], ['embarque real', `${q.para[0]} (${q.pct}% de ${milhar(q.n)})`], 'JMS (embarque real)', 'a base mudou de caminhão e o plano de docas não acompanhou', `Já usamos a saída real. Corrija o grupo de ${x.b} no plano de docas.`); }
     }
-    // carga do JMS x QTD PREVISTA da planilha
-    for (const t of [...r.patio, ...r.doca, ...r.caminho]) if (t.lida && t.total && !t.v.fora && Math.abs(t.total - t.v.prev) > Math.max(50, t.v.prev * 0.02)) por(t.v.prev ? 3 : 2, 'Quantidade diferente', `${t.v.origem || t.v.rota} · ${t.v.id}`, ['planilha', t.v.prev ? milhar(t.v.prev) : 'vazia'], ['carga no JMS', milhar(t.total)], 'JMS', t.v.prev > t.total ? 'a planilha conta pacotes que seguem para outra base, desceram antes ou não foram carregados' : 'foi carregado mais do que estava lançado', 'A ordem usa a carga do JMS. Corrija a QTD PREVISTA na planilha.');
+    for (const t of [...r.patio, ...r.doca, ...r.caminho, ...r.feitos]) for (const x of R.cruzar(t.v, agora, t.total)) out.push(Object.assign({ onde: `${t.v.origem || t.v.rota || 'Caminhão'} · ${t.v.id}` }, x));
     return out.sort((a, b) => a.sev - b.sev || a.tipo.localeCompare(b.tipo) || a.onde.localeCompare(b.onde));
   }
   /** quanto leva uma descarga de verdade: mediana entre INÍCIO e TÉRMINO das finalizadas que a planilha ainda mostra */

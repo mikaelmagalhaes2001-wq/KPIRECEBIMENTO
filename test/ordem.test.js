@@ -3,7 +3,7 @@ const { test, before, after } = require('node:test'), assert = require('node:ass
 const { criarServidor } = require('../servidor/app.js'), { cifrar, decifrar, horas, montar } = require('../servidor/docas.js'), { subirTv, TOKEN } = require('./falsotv.js');
 const R = require('../public/tv-q7m4xk/regras.js'), O = require('../public/ordem-descarga/regras.js'), PUB = path.join(__dirname, '..', 'public');
 const AG = '2026-12-23 12:00:00', em = (m) => R.soma(AG, m), linha = (para, h, mais) => Object.assign({ nome: 'CGE-' + para, tipo: 'S', hora: h, para, serve: [para], dias: '1,2,3,4,5,6,7', ini: '', fim: '' }, mais), viagem = (id, para, t, mais) => Object.assign({ id, nome: 'CGE-' + para, tipo: 'S', para, serve: [para], t, saiu: '', cancel: false, qtd: 0 }, mais);
-const cam = (id, mais) => Object.assign({ id, sit: 'patio', naFila: true, partiu: true, plan: em(-60), chegou: em(-50), esperada: '', eta: { h: '', f: '' }, placas: [], origem: 'SP BRE', rota: 'BRE-CGE', prev: 100, fim: '', ini: '', desl: '', receb: { q: 0 } }, mais);
+const cam = (id, mais) => Object.assign({ id, sit: 'patio', naFila: true, partiu: true, plan: em(-60), chegou: em(-50), esperada: '', eta: { h: '', f: '' }, placas: [], origem: 'SP BRE', rota: 'BRE-CGE', prev: 100, fim: '', ini: '', desl: '', receb: { q: 0 }, cru: { lido: false, techis: '', jms: '', deslP: '', deslJ: '', fimJ: '', etaT: '', etaJ: '', placasT: [], placasJ: [] } }, mais);
 
 test('nomes: junta o mesmo lugar escrito diferente e não mistura bases diferentes', () => {
   assert.equal(O.norm('DC TFL- MG'), O.norm('DC TFL -MG')); for (const [a, b] of [['DC TFL- MG', 'DC TFL 001'], ['IPN -MG', 'DC IPN 001-MG'], ['DC NSR-MG', 'DC NSR 001-MG'], ['DC VAG', 'VAG -MG'], ['MG CHV', 'DC CHV 001']]) assert.equal(O.lugar(a), O.lugar(b), a + ' = ' + b);
@@ -40,7 +40,7 @@ test('conferência: diz qual fonte vale e o que fazer; tudo igual não gera avis
   const o = { linhas: [linha('DC AAA', '14:00'), linha('DC BBB', '15:00')], saidas: [viagem('V1', 'DC AAA', '2026-12-23 14:00:00'), viagem('V2', 'DC BBB', '2026-12-23 15:00:00')], docas: { bases: {}, grupos: { 'DC AAA': { doca: '1', h: ['14:00'] }, 'DC BBB': { doca: '2', h: ['15:00'] } } } };
   const conf = (x) => O.conferir(O.calcular([], x, AG), x, AG, (s) => s.slice(11, 16)); assert.deepEqual(conf(o), []);
   o.docas.grupos['DC AAA'].h = ['13:00']; o.docas.grupos['DC ZZZ'] = { doca: '9', h: ['10:00'] }; o.saidas[1].t = '2026-12-23 15:40:00'; const l = conf(o), de = (t) => l.find((x) => x.tipo === t);
-  assert.match(de('Planilha diferente').acao, /Atualize o H EXPED de DC AAA para 14:00/); assert.equal(de('Só na planilha').vale, 'JMS'); assert.deepEqual([de('Horário mudou').a[1], de('Horário mudou').b[1]], ['15:00', '15:40']); for (const x of l) assert.ok(x.vale && x.causa && x.acao);
+  assert.match(de('Planilha diferente').acao, /Atualize o H EXPED de DC AAA para 14:00/); assert.equal(de('Só na planilha').vale, 'JMS'); assert.deepEqual(de('Horário mudou').vs.map((x) => x[1]), ['15:00', '15:40']); for (const x of l) assert.ok(x.vale && x.causa && x.acao);
 });
 
 test('leitura incompleta não vira acusação: sem as viagens não diz que falta viagem, sem o cadastro não diz que falta linha', () => {

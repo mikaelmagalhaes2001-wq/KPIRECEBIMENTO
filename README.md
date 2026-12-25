@@ -21,7 +21,7 @@ Os tempos de cada viagem que chega ao MG CGE (as que terminam aqui e as que para
 | Espera no pátio | chegada real → deslacre | sem limite, só mede |
 | Descarga | deslacre → fim da descarga da operação | máximo de 3 h |
 
-Quando o JMS não tem a chegada, o deslacre ou o fim da descarga, valem o CHECK-IN, o DESLACRE e o TÉRMINO DESCARGA da planilha CGE Controle de Pátio do Feishu (aba REC), com a marca "Feishu". Sem um dos horários a viagem aparece como "sem registro" e fica fora do percentual. Nada é estimado.
+Quando o JMS não tem a chegada, o deslacre ou o fim da descarga, valem o CHECK-IN, o DESLACRE e o TÉRMINO DESCARGA da planilha CGE Controle de Pátio do Feishu (aba REC), com a marca "Feishu". Sem um dos horários a viagem aparece como "sem registro" e fica fora do percentual. Nada é estimado. Quando os dois têm o horário e a diferença passa de 15 min, vale o do JMS e a tabela mostra também o da planilha; a página Expedido e Não Chegou faz igual.
 
 ## Visões
 
@@ -76,7 +76,8 @@ Tela para a TV da operação, que também funciona no celular. Ela mostra motori
 - **Previsto, pátio e fila:** planilha CGE Controle de Pátio. Previsto = recebido + pendente + o que não veio nas viagens já descarregadas. O dia vai das 22:00 da véspera às 22:00 (T3 22h às 06h, T1 06h às 14h, T2 14h às 22h).
 - **Chegada e previsão:** a chegada é a da Techis; sem ela, o check-in; sem ele, o GPS dentro do pátio. A previsão é a da Techis, depois a do JMS e por último o plano com o atraso que a viagem já tem, sempre com a fonte ao lado.
 - **Mapa de veículos:** lista do mais perto ao mais longe com rota, ID, placas, motorista e o botão que abre o WhatsApp dele (o telefone é o do JMS). O mapa tem ruas, trânsito, satélite e escuro, anéis de 100, 250 e 500 km e rastros; tocando num caminhão aparecem o caminho que falta pela estrada, as paradas e a cidade onde ele está. `?mapa` no endereço abre direto nele.
-- **Fila do pátio:** prioridade (vale em todas as telas) e etiquetas A4 com QR da viagem e do WhatsApp do motorista.
+- **Fila do pátio:** prioridade (vale em todas as telas) e etiquetas A4 com QR da viagem e do WhatsApp do motorista. Embaixo de cada caminhão, o cruzamento das fontes.
+- **Cruzamento das fontes:** cada caminhão é casado pelo ID entre planilha, JMS e Techis. Chegada, check-in, deslacre, término, quantidade, placa, previsão e situação que não batem aparecem com os valores de cada fonte, qual vale, a causa provável e o que corrigir (`cruzar`, em `regras.js`). A mesma conta serve a Fila, a Conferência da Ordem de descarga, a TV e a página principal. Fonte que ainda não foi lida não acusa nada.
 - **Token do JMS:** ele vence, então não é um acesso fixo. Só entra colado à mão, em ⚙ ou no botão que aparece no aviso; quando vence, a tela pede o novo. Diferente das outras páginas, o da TV fica na memória do servidor enquanto ele está ligado, para todas as telas; não é gravado nem devolvido.
 - **Fonte parada:** a tela mostra a hora da última leitura e o motivo, e não passa número velho por atual.
 

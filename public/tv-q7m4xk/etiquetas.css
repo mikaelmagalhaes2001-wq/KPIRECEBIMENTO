@@ -10,10 +10,11 @@ input:not([type=checkbox]){height:34px;padding:0 10px;border:1px solid #CBD0D6;b
 .erro{margin:12px 16px 0;padding:10px 14px;border-radius:8px;background:#FFF6CC;color:#3A2A00;font-weight:600}.erro a{color:#B5121B}
 #vazio{padding:40px;text-align:center;color:#5F656D}
 #quadro{margin:14px 18px 0;overflow-x:auto;border:1px solid #E1E4E8;border-radius:12px;background:#fff}#quadro:empty{display:none}
-table{width:100%;border-collapse:collapse;font-size:13.500px}tbody tr:last-child td{border-bottom:0}th{padding:8px;background:#F4F5F7;color:#5F656D;font-size:12.500px;text-align:left;white-space:nowrap}td{padding:7px 8px;border-bottom:1px solid #E9ECEF}td small{color:#5F656D}td.n>span{font-weight:650}td.h{white-space:nowrap}td.n{white-space:nowrap}tr.pri td{background:#FDECEC}
+table{width:100%;border-collapse:collapse;font-size:13.500px}tbody tr:last-child td{border-bottom:0}th{padding:8px;background:#F4F5F7;color:#5F656D;font-size:12.500px;text-align:left;white-space:nowrap}td{padding:7px 8px;border-bottom:1px solid #E9ECEF}td small{color:#5F656D}td.n>span{font-weight:650}td.h{white-space:nowrap}td.n{white-space:nowrap}tr.pri td,tr.pri+tr.cf td{background:#FDECEC}
 .tag{display:inline-block;padding:3px 9px;border-radius:10px;color:#fff;font-size:12px;font-weight:700;white-space:nowrap}.p{background:#C43A3A}.c{background:#1B7F4B}.s{background:#9A5A12}
 td.cel{white-space:nowrap}td input,td .wa{vertical-align:middle}td input{width:146px}.wa{--acento:currentColor;display:inline-flex;align-items:center;min-height:34px;padding:0 12px;border-radius:8px;background:#0B7A4B;color:#fff;font-weight:700;text-decoration:none}
 .acoes{white-space:nowrap}.acoes button{margin:0 4px 0 0;padding:0 10px}.acoes small{margin-right:8px}
+tr:has(+tr.cf) td{border-bottom:0}tr.cf td{padding:0 8px 10px}tr.cf.ok span{display:inline-flex;align-items:center;gap:6px;color:#5F656D;font-size:12.5px}.cf ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:6px;list-style:none}.cf li{padding:7px 11px;border:1px solid #E1E4E8;border-left:4px solid #5F6B7A;border-radius:8px;background:#FAFBFC;font-size:13px}.cf li>b,.cf li span{display:block}.cf .s1{border-left-color:#C43A3A}.cf .s2{border-left-color:#D9A21B}
 .tit{padding:18px 16px 0;font-size:15px;color:#5F656D}
 main{display:flex;flex-wrap:wrap;gap:16px;padding:12px 16px 24px}.item.nova .folha{outline:8px solid #EE3238}
 .folha{position:relative;width:210mm;height:297mm;overflow:hidden;background:#fff;zoom:.34;font-family:Helvetica,Arial,sans-serif;color:#000}
@@ -29,8 +30,9 @@ main{display:flex;flex-wrap:wrap;gap:16px;padding:12px 16px 24px}.item.nova .fol
 /* celular: cada veículo vira um cartão */
 @media screen and (max-width:899px){
   .barra{position:static;padding:10px}.barra p{flex-basis:100%;order:5}.barra form{flex:1 1 100%}#idPrio{flex:1;width:auto;min-width:0}.barra button{min-height:44px}#novas,#todas{flex:1}
-  #quadro{margin:10px 10px 0;border:0;border-radius:0;background:none}table,tbody,tr,td{display:block;width:100%}thead{display:none}tr{margin-bottom:10px;padding:8px 12px;border:1px solid #E7E2E2;border-radius:12px;background:#fff}tr.pri{border-color:#C4141C}tr.pri td{background:none}
-  td{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:4px 0;border:0;overflow-wrap:anywhere}td>span:first-child{flex:1 1 0;min-width:0}td::before{content:attr(data-r);flex:0 0 88px;font-size:13px;color:#5F656D}td input{flex:1;min-width:0;height:44px}.wa{padding:0 9px}.wa,.acoes button{min-height:44px}.acoes{white-space:normal}td.acoes::before{display:none}
+  #quadro{margin:10px 10px 0;border:0;border-radius:0;background:none}table,tbody,tr,td{display:block;width:100%}thead{display:none}tr{margin-bottom:10px;padding:8px 12px;border:1px solid #E7E2E2;border-radius:12px;background:#fff}tr.pri{border-color:#C4141C}tr.pri td,tr.pri+tr.cf td{background:none}
+  td{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:4px 0;border:0;overflow-wrap:anywhere}td>span:first-child{flex:1 1 0;min-width:0}td::before{content:attr(data-r);flex:0 0 104px;font-size:13px;color:#5F656D}td input{flex:1;min-width:0;height:44px}.wa{padding:0 9px}.wa,.acoes button{min-height:44px}.acoes{white-space:normal}td.acoes::before{display:none}
+  tr:has(+tr.cf){margin-bottom:0;border-bottom:0;border-radius:12px 12px 0 0}tr.cf{border-top:0;border-radius:0 0 12px 12px}tr.pri+tr.cf{border-color:#C4141C}tr.cf td{display:block;padding:4px 0}tr.cf td::before{display:none}
   main{gap:10px;padding:10px}.folha{zoom:.2}
 }
 @media print{

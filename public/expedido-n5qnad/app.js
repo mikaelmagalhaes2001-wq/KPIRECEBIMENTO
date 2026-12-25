@@ -235,13 +235,15 @@
   /** ENC lançado: marcação feita aqui na tela (não grava no JMS); para o cronômetro e o alerta */
   const atrasoEnc = (t, d) => Math.floor((t.enc - E.msBR(d)) / 60000) - E.PRAZO_MIN;
   const quandoEnc = (t, c) => hora(E.agoraBR(t.enc)) + (atrasoEnc(t, c.deslacre) <= 0 ? ' · no prazo' : ' · ' + dur(atrasoEnc(t, c.deslacre)) + ' depois do prazo');
+  /** hora da planilha quando ela e o JMS não batem (mais de 15 min): vale o JMS, e a tela mostra os dois */
+  const difere = (jms, plan, doFeishu) => (jms && plan && !doFeishu && Math.abs(E.msBR(jms) - E.msBR(plan)) > 15 * 6e4 ? `<small class="dif" title="JMS e planilha não batem: vale o do JMS">planilha ${hora(plan)}</small>` : '');
   /** a mesma linha de veículo em todas as listas */
   function linhaVeic(v) {
     const { t, p, c, sit } = v, resta = E.PRAZO_MIN - sit.min, relogio5 = ['prazo', 'alerta', 'vencido'].includes(sit.chave) || !!sit.fase, varios = v.ls.filter((x) => x.pend).length > 1;
     const quase = v.dir === 'chega' && c.falta > 0.9 * p.carregado;
-    return `<tr class="${sit.chave}"><td><span class="tag ${sit.chave}">${rotulo(sit.chave, v.dir)}</span>${relogio5 ? `<small>${resta > 0 ? (sit.fim ? 'prazo de 5 h acaba em ' : 'faltam ') + dur(resta) : (sit.fim ? 'passou das 5 h ' : '') + 'há ' + dur(-resta)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>` : ''}</td>
+    return `<tr class="${sit.chave}"><td><span class="tag ${sit.chave}">${rotulo(sit.chave, v.dir)}</span>${relogio5 ? `<small>${resta > 0 ? (sit.fim ? 'prazo de 5 h acaba em ' : 'faltam ') + dur(resta) : (sit.fim ? 'passou das 5 h ' : '') + 'há ' + dur(-resta)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(sit.fim, t.fimPlan, sit.planilha) : ''}` : ''}</td>
       <td><b class="pl">${esc(t.placa || '—')}</b><small>${esc(t.id)}</small></td><td>${esc(p.origem)} → <b>${esc(v.destinos.join(', '))}</b><small>${esc(t.nome)}</small></td>
-      <td data-l="Deslacre">${c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}${c.deslPlanilha ? ' · Feishu' : ''}</small>` : '—'}</td><td class="q" data-l="Planejado">${nf(p.carregado)}</td>
+      <td data-l="Deslacre">${c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}${c.deslPlanilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(c.deslacre, t.deslPlan, c.deslPlanilha) : ''}` : '—'}</td><td class="q" data-l="Planejado">${nf(p.carregado)}</td>
       <td class="q rec" data-l="Recebido">${c.desl ? nf(c.recebido) : '—'}${!c.desl && p.carregado > c.sem ? `<small>${nf(p.carregado - c.sem)} já bipadas, falta o deslacre</small>` : ''}</td>
       <td class="q abe" data-l="Em descarga">${c.desl ? nf(c.aberto) : '—'}</td><td class="q nao" data-l="Não chegou">${c.desl ? nf(c.falta) : '—'}${quase ? '<small>quase nada bipado na descarga</small>' : ''}${varios ? `<small>${v.ls.filter((x) => x.pend).map((x) => esc(x.destino) + ' ' + nf(x.pend)).join(' · ')}</small>` : ''}</td>
       <td>${c.desl ? medidor(c.recebido, c.carregado) : '—'}</td>

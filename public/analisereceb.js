@@ -241,12 +241,12 @@
   const etiquetaDe = (v, k) => (k === 'p' && v.chegPlanilha && v.p.sit === 'sem' ? `<span title="${COPIA}">${etiqueta(v.p)}</span>` : v[k].sit === 'inv' ? `<span class="tg inv" title="${esc(origemHoras(v, k))}"><span class="ic inv">${SIT.inv[0]}</span><span>${INVERTIDO[k]}</span></span>` : etiqueta(v[k]));
   const etiqueta = (x) => (x.sit === 'med' ? `<span class="tg">${dur(x.min)}</span>` : `<span class="tg ${x.sit}"><span class="ic ${x.sit}">${SIT[x.sit][0]}</span>${x.sit === 'ok' || x.sit === 'fora' ? dur(x.min) : SIT[x.sit][1]}</span>`);
   const doFs = (s, col) => `<td title="Não achado no JMS: ${col} da planilha CGE Controle de Pátio">${hora(s)} <span class="fsh">Feishu</span><small>não achado no JMS</small></td>`;
-  const quando = (s) => (s ? `<td>${hora(s)}</td>` : '<td class="q">—</td>');
+  const quando = (s, plan) => (s ? `<td${plan ? ' title="JMS e planilha não batem: vale o do JMS"' : ''}>${hora(s)}${plan ? `<small class="dif">planilha ${hora(plan)}</small>` : ''}</td>` : '<td class="q">—</td>');
   const etiquetaPlano = (x) => (x.sit === 'sem' ? etiqueta(x) : `<span class="tg ${x.sit}"><span class="ic ${x.sit}">${SIT[x.sit][0]}</span>${difPlano(x.min)}</span>`);
   const tira = (v) => `<button type="button" class="tira" data-exp="${esc(v.id)}" title="Desconsiderar esta viagem" aria-label="Desconsiderar a viagem ${esc(v.id)}">${window.Icone('tirar')}<span>Desconsiderar</span></button>`;
-  const linha = (v) => `<tr><td><b>${esc(v.id)}</b>${tira(v)}<small>${esc(v.linha)}</small><small>${esc([v.placa, v.carreta].filter(Boolean).join(' + ') || 'sem placa')}</small></td>
+  const linha = (v, d = A.diferente(v, S.fs.mapa) || {}) => `<tr><td><b>${esc(v.id)}</b>${tira(v)}<small>${esc(v.linha)}</small><small>${esc([v.placa, v.carreta].filter(Boolean).join(' + ') || 'sem placa')}</small></td>
     <td title="${esc(v.rota)}">${esc(v.origem)}${v.segue ? `<small>para no CGE, segue p/ ${esc(v.segue)}</small>` : ''}<small>${v.fimCarga ? 'fim da carga ' + hora(v.fimCarga) : 'fim da carga sem registro'}</small></td>
-    ${quando(v.lacre)}${quando(v.saida)}<td class="i">${etiquetaDe(v, 's')}</td>${quando(v.plano)}${v.chegPlanilha ? doFs(v.chegada, 'CHECK-IN') : quando(v.chegada)}<td class="i">${etiquetaPlano(v.c)}</td>${v.deslPlanilha ? doFs(v.deslacre, 'DESLACRE') : quando(v.deslacre)}<td class="i">${etiquetaDe(v, 'p')}</td>${v.fimPlanilha ? doFs(v.fim, 'TÉRMINO DESCARGA') : quando(v.fim)}<td class="i">${etiquetaDe(v, 'd')}</td></tr>`;
+    ${quando(v.lacre)}${quando(v.saida)}<td class="i">${etiquetaDe(v, 's')}</td>${quando(v.plano)}${v.chegPlanilha ? doFs(v.chegada, 'CHECK-IN') : quando(v.chegada, d.chegada)}<td class="i">${etiquetaPlano(v.c)}</td>${v.deslPlanilha ? doFs(v.deslacre, 'DESLACRE') : quando(v.deslacre, d.deslacre)}<td class="i">${etiquetaDe(v, 'p')}</td>${v.fimPlanilha ? doFs(v.fim, 'TÉRMINO DESCARGA') : quando(v.fim, d.fim)}<td class="i">${etiquetaDe(v, 'd')}</td></tr>`;
 
   function planilhaTxt() {
     const f = S.fs; if (f.erro) return `<span class="erro">Planilha do Feishu não lida: ${esc(f.erro)}${f.mapa ? ' (valendo a leitura das ' + A.agoraBR(f.em).slice(11, 16) + ')' : ''}</span>`;
@@ -285,8 +285,8 @@
     $('cards').innerHTML = CAMPOS.map((k) => cartao(k, l, dias)).join('');
     $('cab').innerHTML = COLS.map((c) => `<th data-o="${c.k}"${c.i ? ' class="i"' : ''} aria-sort="${S.ord === c.k ? (S.desc ? 'descending' : 'ascending') : 'none'}">${c.t}${S.ord === c.k ? (S.desc ? ' ↓' : ' ↑') : ''}</th>`).join('');
     $('tTit').textContent = S.f ? tituloF(S.f) : 'Viagens';
-    $('tSub').textContent = nf(t.length) + (t.length === 1 ? ' viagem' : ' viagens'); $('limpar').hidden = !S.f; $('legFs').hidden = !t.some((v) => doFeishu(v));
-    $('corpo').innerHTML = t.slice(0, S.mostra).map(linha).join('') || `<tr><td colspan="${COLS.length}" class="vazio">${S.lendo ? 'lendo o JMS…' : S.erro ? esc(S.erro) : 'Nenhuma viagem com esses filtros.'}</td></tr>`;
+    const nDif = t.filter((v) => A.diferente(v, S.fs.mapa)).length; $('tSub').textContent = nf(t.length) + (t.length === 1 ? ' viagem' : ' viagens') + (nDif ? ` · ${nf(nDif)} com horário diferente na planilha (vale o JMS)` : ''); $('limpar').hidden = !S.f; $('legFs').hidden = !t.some((v) => doFeishu(v));
+    $('corpo').innerHTML = t.slice(0, S.mostra).map((v) => linha(v)).join('') || `<tr><td colspan="${COLS.length}" class="vazio">${S.lendo ? 'lendo o JMS…' : S.erro ? esc(S.erro) : 'Nenhuma viagem com esses filtros.'}</td></tr>`;
     for (const tr of $('corpo').rows) if (tr.cells.length > 1) COLS.forEach((c, i) => { tr.cells[i].dataset.l = c.t; });   // no celular, cada horário mostra o nome da coluna
     $('mais').hidden = t.length <= S.mostra; $('mais').textContent = 'Mostrar mais ' + nf(Math.min(PAGINA, t.length - S.mostra));
     $('excel').disabled = !t.length || ocupado();

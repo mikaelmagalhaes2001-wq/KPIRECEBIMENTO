@@ -84,3 +84,9 @@ test('Techis: os três nomes do mesmo pátio valem, os outros locais e viagem ca
   assert.deepEqual(h(um('MG CHV'), um('CHECKPOINT ACÁCIAS (SENTIDO CGE)'), um('MG CGE', { status: { descricao: 'Cancelado' } }), um('MG CGE', { dataChegadaNoDestino: '' })), []);
   assert.deepEqual(h(um('MG CGE', { dataChegadaNoDestino: '', checkpointsExecutados: [{ tipo: 'Origem', local: 'MG CGE', chegadaExecutada: '10/01/2026 01:00' }, { tipo: 'Destino', local: 'MG CGE', chegadaExecutada: '10/01/2026 08:00' }] })), ['2026-01-10 08:00:00']);
 });
+
+test('fontes: horário que JMS e planilha têm e não batem é mostrado, e continua valendo o do JMS', () => {
+  const v = { id: 'AB1', chegada: '2026-12-23 09:00:00', deslacre: '2026-12-23 10:00:00', fim: '2026-12-23 11:00:00' }, m = (x) => new Map([['AB1', Object.assign({ chegada: '', deslacre: '', fim: '' }, x)]]);
+  assert.equal(A.diferente(v, m({ chegada: '2026-12-23 09:10:00', deslacre: '2026-12-23 10:00:00' })), null); assert.deepEqual(A.diferente(v, m({ deslacre: '2026-12-23 10:40:00' })), { deslacre: '2026-12-23 10:40:00' });
+  assert.equal(A.diferente(Object.assign({}, v, { fimPlanilha: true }), m({ fim: '2026-12-23 14:00:00' })), null, 'o que veio da planilha não difere dela'); assert.equal(A.diferente(v, null), null);
+});

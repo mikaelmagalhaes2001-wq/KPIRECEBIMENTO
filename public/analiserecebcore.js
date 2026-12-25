@@ -155,6 +155,13 @@
     n.dia = (n.chegada || n.deslacre).slice(0, 10); n.c = chegada(n); n.p = patio(n); n.d = descarga(n); return n;
   }
 
+  /** horário que o JMS e a planilha têm e não batem (mais de 15 min): { chegada?, deslacre?, fim? } com a hora da planilha, ou null. Vale o do JMS; a tela só mostra os dois */
+  const DIF_FONTES = 15;
+  function diferente(v, m) {
+    const x = m && m.get(v.id.toUpperCase()); if (!x) return null; const d = {};
+    for (const [k, veio] of [['chegada', 'chegPlanilha'], ['deslacre', 'deslPlanilha'], ['fim', 'fimPlanilha']]) if (v[k] && x[k] && !v[veio] && Math.abs(ms(v[k]) - ms(x[k])) > DIF_FONTES * 6e4) d[k] = x[k];
+    return Object.keys(d).length ? d : null;
+  }
   /** nada mais muda nesta viagem: não precisa reler */
   const completa = (v) => !!(v.lacre && v.saida && v.chegada && v.deslacre && v.fim);
 
@@ -232,7 +239,7 @@
     return montar(r, (d.shipmentDetail || {}).tmsShipmentStopVOList, d);
   }
 
-  const API = { VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, checkin, mesmoNome, conferir, chegadaTechis, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, completa, resumo, porDia, listar, ler };
+  const API = { VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, checkin, mesmoNome, conferir, chegadaTechis, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, diferente, completa, resumo, porDia, listar, ler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ANREC = API;
 })(typeof window !== 'undefined' ? window : globalThis);
