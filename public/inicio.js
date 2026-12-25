@@ -143,9 +143,10 @@
       (forcar || (Date.now() - S.exp.em > DEPOIS.exp && Date.now() - S.exp.lendoEm > 2 * MIN && descansou(S.exp))) && sozinho('exp', lerExp)
     ]);
   }
+  const primeira = () => !!S.tv.est && Object.values(S.tv.est.fontes).some((f) => !f.em && !f.erro && f.lendo);   // o servidor acabou de subir: pergunta mais vezes até a primeira leitura chegar
   async function ciclo() {
     if (document.hidden && !forcar) return;
-    if (forcar || Date.now() - S.tv.em > (S.tv.status === 200 ? DEPOIS.tv : S.tv.status === -1 ? 0 : MIN)) lerTv().then(desenhar);
+    if (forcar || Date.now() - S.tv.em > (S.tv.status === 200 ? (primeira() ? 3e3 : DEPOIS.tv) : S.tv.status === -1 ? 0 : MIN)) lerTv().then(desenhar);
     if (rodando) return; rodando = true; $('atualizar').disabled = true; try { await ler(); } catch (_) { /* o quadro e o menu já dizem que falta o token */ } finally { rodando = forcar = false; $('atualizar').disabled = false; desenhar(); }
   }
   $('atualizar').onclick = () => { forcar = true; ciclo(); };

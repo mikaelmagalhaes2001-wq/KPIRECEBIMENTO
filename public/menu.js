@@ -22,7 +22,7 @@ a:hover,.tk:hover{background:#343A40;color:#fff}a[aria-current]{background:#E600
 .tk{margin-top:auto}.tk small{display:block;font-size:12px;font-weight:700}.tk.ok small{color:#69DB7C}.tk.falta,.tk.vencido{background:#FFD400;color:#212529}.tk.falta:hover,.tk.vencido:hover{background:#FFE359;color:#212529}
 .fundo{display:none}
 @media (max-width:899px){
-  .barra{height:100%;display:flex;align-items:center;gap:6px;padding:0 8px 0 4px;background:#212529}.barra b{flex:1;min-width:0;overflow:hidden;font-size:16px;text-overflow:ellipsis;white-space:nowrap}
+  .barra{height:var(--menu-topo);display:flex;align-items:center;gap:6px;padding:0 8px 0 4px;background:#212529}.barra b{flex:1;min-width:0;overflow:hidden;font-size:16px;text-overflow:ellipsis;white-space:nowrap}
   .barra button{display:flex;align-items:center;justify-content:center;min-width:44px;height:44px;border-radius:10px}.barra .av{padding:0 14px;background:#FFD400;color:#212529;font-size:14px;font-weight:700}
   .gaveta{position:fixed;inset:0 auto 0 0;width:min(300px,84vw);height:auto;gap:4px;padding:12px 10px;background:#212529;visibility:hidden;transform:translateX(-100%);transition:transform .18s ease,visibility 0s .18s}
   .aberto .gaveta{visibility:visible;transform:none;transition:transform .18s ease}.aberto .fundo{display:block;position:fixed;inset:0;width:100%;background:#0009}

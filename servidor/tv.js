@@ -119,8 +119,8 @@ function criarTv(op, Falha) {
     if (rota === 'rastros') return s.json(200, JSON.stringify(Object.fromEntries([...rastros].map(([id, l]) => [id, l.map((p) => [p.lat, p.lng])]))));
     if (rota !== 'estado') throw new Falha(404, 'consulta não permitida');
     if (op.lerPlanilha) manter('planilha', lerPlanilha); else fontes.planilha.erro = 'planilha do Feishu desligada no servidor';
-    if (fontes.planilha.em || !op.lerPlanilha) { if (op.techis) manter('techis', lerTechis); if (token && token.ok) { manter('jms', lerJms); manter('bipes', lerBipes); } }   // quem são os veículos vem da planilha: ela é lida primeiro
     if (!fontes.planilha.em && fontes.planilha.lendo) await fontes.planilha.lendo;
+    if (fontes.planilha.em || !op.lerPlanilha) { if (op.techis) manter('techis', lerTechis); if (token && token.ok) { manter('jms', lerJms); manter('bipes', lerBipes); } }   // quem são os veículos vem da planilha: ela é lida primeiro, e o mesmo pedido já põe as outras para ler
     const f = { planilha: estadoDe(fontes.planilha), techis: op.techis ? estadoDe(fontes.techis) : { em: 0, erro: 'Techis desligada no servidor' }, jms: Object.assign(estadoDe(fontes.jms), { token: !token ? 'falta' : token.ok ? 'ok' : 'vencido', venceu: (token && token.venceu) || 0 }), bipes: estadoDe(fontes.bipes) };
     const igualV = u.searchParams.get('v') === versao && versao; if (!versao) montar();
     s.json(200, `{"agora":${agoraMs()},"app":${JSON.stringify(op.versaoApp || '')},"versao":"${versao}","mapa":${mapbox.ligado},"prior":${JSON.stringify(prior)},"fontes":${JSON.stringify(f)}${igualV ? '' : ',"dados":' + texto}}`);

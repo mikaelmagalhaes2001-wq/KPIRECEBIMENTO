@@ -106,4 +106,8 @@ test('TV: prioridade marcada vale em todas as telas; vence a mais nova', async (
   assert.deepEqual(R.fila(R.juntar(cheio.dados, R.agoraBR()), ids).slice(0, 3).map((x) => x.id.slice(-3)), ['007', '006', '005'], 'a da planilha primeiro, depois as marcadas na ordem');
 });
 
+test('TV: servidor recém-ligado: um pedido só já põe a planilha e a Techis para ler', async () => {
+  const s = await abrir(), e = (await s.tv('estado')).j; assert.ok(e.fontes.planilha.em > 0); assert.ok(e.fontes.techis.em > 0 || e.fontes.techis.lendo, 'a Techis não espera o segundo pedido');
+});
+
 test('TV: o estado só repete os dados quando mudaram', async () => { const e = (await a.tv('estado')).j, r = (await a.tv('estado?v=' + e.versao)).j; assert.equal(r.versao, e.versao); assert.equal(r.dados, undefined); assert.ok(r.fontes.planilha.em); });
