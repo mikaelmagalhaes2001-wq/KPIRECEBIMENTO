@@ -5,26 +5,31 @@ const { subirTv, TOKEN, SEGREDO, MAPA } = require('./falsotv.js'), R = require('
 const CHAVE = 'chave-de-teste-da-tv-1234', RAIZ = path.join(__dirname, '..');
 
 const abertos = [];
-async function abrir(mais) {
+async function abrir(mais, semToken) {
   const falso = await subirTv(), s = criarServidor(Object.assign({ chaveTv: CHAVE }, falso.op, mais)); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); abertos.push(() => { falso.fechar(); s.closeAllConnections(); s.close(); });
-  const base = 'http://127.0.0.1:' + s.address().port, tv = async (rota, corpo, cab = { 'x-tv-chave': CHAVE }) => { const r = await fetch(base + '/api/tv/' + rota, corpo ? { method: 'POST', headers: cab, body: JSON.stringify(corpo) } : { headers: cab }), t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (_) { /* imagem */ } return { status: r.status, h: r.headers, t, j }; };
+  const base = 'http://127.0.0.1:' + s.address().port, eu = {}, tv = async (rota, corpo, cab = eu) => { const r = await fetch(base + '/api/tv/' + rota, corpo ? { method: 'POST', headers: cab, body: JSON.stringify(corpo) } : { headers: cab }), t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (_) { /* imagem */ } return { status: r.status, h: r.headers, t, j }; };
   /** pergunta até a condição valer; cada leitura do servidor roda por trás do pedido */
   const ate = async (f) => { for (let i = 0; i < 100; i++) { const r = await tv('estado'); if (f(r.j)) return r.j; await new Promise((ok) => setTimeout(ok, 50)); } throw new Error('a leitura não chegou a tempo'); };
-  return { falso, base, tv, ate };
+  if (semToken) return { falso, base, tv, ate, eu };
+  const l = await fetch(base + '/api/tv/token', { method: 'POST', body: JSON.stringify({ token: TOKEN }) }); eu.cookie = (l.headers.get('set-cookie') || '').split(';')[0];   // como quem cola o token na entrada
+  return { falso, base, tv, ate, eu };
 }
 let a, cheio;
 before(async () => { a = await abrir(); assert.equal((await a.tv('token', { token: TOKEN })).status, 200); cheio = await a.ate((e) => e.fontes.jms.em && e.fontes.bipes.em && e.fontes.techis.em && Object.keys(e.dados.techis).length > 8); });
 after(() => abertos.forEach((f) => f()));
 const v = (d, n) => R.juntar(d, R.agoraBR()).find((x) => x.id.endsWith(String(n).padStart(3, '0')));
 
-test('TV: nada sai sem um token aceito pelo JMS ou o link com a chave, e sem TV_CHAVE a TV fica desligada', async () => {
-  for (const r of ['estado', 'caminho?id=TSTX26000000009', 'rastros', 'mapa/ruas/5/11/17']) assert.equal((await a.tv(r, null, {})).status, 401, r);
-  assert.equal((await a.tv('token', { token: 'inventado' }, {})).status, 401); assert.equal((await a.tv('token', { token: 'inventado' }, {})).h.get('set-cookie'), null, 'token recusado não libera');
-  const l = await a.tv('token', { token: TOKEN }, {}), ck = l.h.get('set-cookie'); assert.equal(l.status, 200); assert.match(ck, /HttpOnly; SameSite=Strict/); assert.ok(!ck.includes(TOKEN)); assert.equal((await a.tv('estado', null, { cookie: ck.split(';')[0] })).status, 200, 'o token do JMS libera o aparelho');
-  assert.equal((await a.tv('entrar', { chave: 'errada' }, {})).status, 403); assert.equal((await a.tv('estado', null, { 'x-tv-chave': 'errada' })).status, 401);
-  const e = await a.tv('entrar', { chave: CHAVE }, { 'x-forwarded-proto': 'https' }), c = e.h.get('set-cookie'); assert.equal(e.status, 200); assert.match(c, /HttpOnly; SameSite=Strict/); assert.match(c, /Secure/); assert.doesNotMatch(c, new RegExp(CHAVE));
-  assert.equal((await a.tv('estado', null, { cookie: c.split(';')[0] })).status, 200); assert.equal((await a.tv('estado', { x: 1 })).status, 405);
-  const s = await abrir({ chaveTv: '' }); assert.equal((await s.tv('estado')).status, 503);
+test('TV: o token do JMS é a senha: sem um que valha não sai nada, nem com a chave do servidor', async () => {
+  for (const cab of [{}, { 'x-tv-chave': CHAVE }, { cookie: 'tv=' + CHAVE }, { cookie: 'tv=' + 'a'.repeat(64) }, { cookie: `tv=9999999999.${'a'.repeat(64)}` }]) for (const r of ['estado', 'jms', 'caminho?id=TSTX26000000009', 'rastros', 'mapa/ruas/5/11/17']) assert.equal((await a.tv(r, null, cab)).status, 401, r);
+  assert.equal((await a.tv('entrar', { chave: CHAVE }, {})).status, 405, 'a chave não abre mais'); const ruim = await a.tv('token', { token: 'inventado' }, {}); assert.equal(ruim.status, 401); assert.equal(ruim.h.get('set-cookie'), null, 'token recusado não libera');
+  const l = await a.tv('token', { token: TOKEN }, { 'x-forwarded-proto': 'https' }), ck = l.h.get('set-cookie'); assert.equal(l.status, 200); assert.match(ck, /HttpOnly; SameSite=Strict; Max-Age=2592000; Secure/); assert.ok(!ck.includes(TOKEN) && !ck.includes(CHAVE)); assert.equal((await a.tv('estado', null, { cookie: ck.split(';')[0] })).status, 200);
+  const [ate, sinal] = ck.split(';')[0].slice(3).split('.'); assert.equal((await a.tv('jms', null, { cookie: `tv=${Number(ate) + 1}.${sinal}` })).status, 401, 'não dá para esticar o prazo');
+  const sai = await a.tv('sair', {}, {}); assert.match(sai.h.get('set-cookie'), /^tv=; .*Max-Age=0/); assert.equal((await a.tv('estado', { x: 1 })).status, 405); const s = await abrir({ chaveTv: '' }); assert.equal((await s.tv('estado')).status, 503);
+});
+
+test('TV: a liberação do aparelho vale 30 dias, e só com o servidor tendo um token bom', async () => {
+  let adianta = 0; const s = await abrir({ relogio: () => Date.now() + adianta }); assert.equal((await s.tv('jms')).status, 200); adianta = 31 * 864e5; assert.equal((await s.tv('jms')).status, 401); adianta = 0; assert.equal((await s.tv('jms')).status, 200);
+  const outro = await abrir(null, true); assert.equal((await outro.tv('jms', null, s.eu)).status, 401, 'servidor que reiniciou não tem token: nem aparelho liberado entra'); await outro.tv('token', { token: TOKEN }, {}); assert.equal((await outro.tv('jms', null, s.eu)).status, 200, 'alguém colou: o aparelho liberado volta sozinho');
 });
 
 test('TV: nenhum segredo nem documento de motorista chega à tela, e a chave não está em arquivo nenhum', async () => {
@@ -88,12 +93,11 @@ test('TV: mapa e caminho pelo servidor, sem o token do Mapbox, só para caminhã
   const s = await abrir({ mapbox: '' }); assert.equal((await s.tv('mapa/ruas/5/11/17')).status, 404); assert.equal((await s.tv('estado')).j.mapa, false);
 });
 
-test('TV: token recusado não troca o bom; token vencido avisa e guarda a última leitura', async () => {
-  let adianta = 0; const s = await abrir({ relogio: () => Date.now() + adianta }); let e = (await s.tv('estado')).j; assert.equal(e.fontes.jms.token, 'falta'); assert.equal((await s.tv('token', { token: 'outro' })).status, 401); assert.equal((await s.tv('token', { token: '' })).status, 400);
-  await s.tv('token', { token: TOKEN }); e = await s.ate((x) => x.fontes.jms.em && x.fontes.bipes.em); assert.equal((await s.tv('token', { token: 'outro' })).status, 401); assert.equal((await s.tv('estado')).j.fontes.jms.token, 'ok');
-  const antes = e.dados, q = (d) => d.bipes['TSTX26000000003'].q; s.falso.estado.token = 'novo'; adianta = 2 * 60e3; e = await s.ate((x) => x.fontes.jms.token === 'vencido'); adianta = 0;
-  assert.ok(e.fontes.jms.venceu); assert.equal(q(e.dados), q(antes), 'a última contagem fica'); assert.equal(Object.keys(e.dados.jms).length, Object.keys(antes.jms).length);
-  const r = await s.tv('token', { token: TOKEN }); assert.equal(r.status, 401, 'o token vencido não volta'); assert.ok(!r.t.includes(TOKEN)); assert.equal((await s.tv('token', { token: 'novo' })).status, 200); await s.ate((x) => x.fontes.jms.token === 'ok');
+test('TV: token recusado não troca o bom; quando ele vence não sai mais nada até colarem outro', async () => {
+  let adianta = 0; const s = await abrir({ relogio: () => Date.now() + adianta }); assert.equal((await s.tv('token', { token: '' })).status, 400); let e = await s.ate((x) => x.fontes.jms.em && x.fontes.bipes.em); assert.equal((await s.tv('token', { token: 'outro' })).status, 401); assert.equal((await s.tv('estado')).status, 200);
+  const q = (d) => d.bipes['TSTX26000000003'].q, antes = q(e.dados); s.falso.estado.token = 'novo'; adianta = 2 * 60e3; let r; for (let i = 0; i < 100 && (r = await s.tv('estado')).status === 200; i++) await new Promise((ok) => setTimeout(ok, 50)); adianta = 0;
+  assert.equal(r.status, 401); assert.match(r.t, /venceu/); assert.ok(!/planilha|TSTX/.test(r.t)); for (const x of ['jms', 'rastros', 'caminho?id=TSTX26000000010']) assert.equal((await s.tv(x)).status, 401, x);
+  r = await s.tv('token', { token: TOKEN }); assert.equal(r.status, 401, 'o token vencido não volta'); assert.ok(!r.t.includes(TOKEN)); assert.equal((await s.tv('token', { token: 'novo' })).status, 200); assert.equal(q((await s.tv('estado')).j.dados), antes, 'a última contagem volta junto');
 });
 
 test('TV: fonte fora do ar aparece com o motivo e o resto continua', async () => {

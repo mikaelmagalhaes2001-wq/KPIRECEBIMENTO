@@ -11,6 +11,6 @@ async function simular({ porta, viagens = 1150, passo = 20, semTechis = false } 
   }), url = 'http://localhost:' + await ouvir(frente, porta);
   return { url, falso: f, falsoTv: t, fechar() { f.fechar(); t.fechar(); for (const s of [kpi, tv, frente]) { s.closeAllConnections(); s.close(); } } };
 }
-module.exports = { simular, CHAVE, TOKEN };
+module.exports = { simular, TOKEN };
 if (require.main === module) simular({ porta: Number(process.env.PORT) || 3000, viagens: Number(process.env.VIAGENS) || undefined, passo: Number(process.env.PASSO) || undefined, semTechis: !!process.env.SEM_TECHIS })
-  .then(({ url }) => console.log(`Dados inventados em ${url} · token: ${TOKEN} · chave da TV: ${CHAVE}`));
+  .then(({ url }) => console.log(`Dados inventados em ${url} · token: ${TOKEN}`));

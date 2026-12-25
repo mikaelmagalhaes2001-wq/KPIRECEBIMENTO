@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="palco">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -18,11 +18,11 @@
     <div class="fim">
     <div class="rel"><b id="clock">--:--:--</b><div class="dia" id="dia"><button id="dPrev" aria-label="Dia anterior">‹</button><span id="diaTxt"></span><button id="dNext" aria-label="Dia seguinte">›</button></div></div>
     <div class="tools">
-      <button id="btnSom" title="Ligar o som">🔇</button>
-      <button id="btnMapa" title="Mapa de veículos em tela cheia">🗺 <span>Mapa</span></button>
-      <a id="btnEtiq" href="etiquetas.html" target="filaPatioCGE" title="Fila de pátio: prioridade e etiquetas">🏷</a>
-      <button id="btnTv" title="Tela cheia">⛶</button>
-      <button id="btnCfg" title="Token do JMS e fontes">⚙</button>
+      <button id="btnSom" title="Ligar o som"><i data-ico="mudo"></i></button>
+      <button id="btnMapa" title="Mapa de veículos em tela cheia"><i data-ico="mapa"></i><span>Mapa</span></button>
+      <a id="btnEtiq" href="etiquetas.html" target="filaPatioCGE" title="Fila de pátio: prioridade e etiquetas"><i data-ico="imprimir"></i></a>
+      <button id="btnTv" title="Tela cheia"><i data-ico="cheia"></i></button>
+      <button id="btnCfg" title="Token do JMS e fontes"><i data-ico="ajustes"></i></button>
     </div>
     </div>
   </header>
@@ -31,14 +31,14 @@
   <section id="kpis" aria-label="Indicadores"></section>
   <main>
     <article class="painel" id="pVivo"><div class="cab"><h2>Fila do pátio</h2><span id="vivoPag"></span></div><div class="corpo" id="vivoCorpo"></div></article>
-    <article class="painel" id="pMapa"><div class="cab"><h2>Onde estão os caminhões</h2><button id="mapaAmplia">⤢ ampliar</button></div><div class="mapa"><div id="map"></div><div id="noMap" hidden></div></div></article>
+    <article class="painel" id="pMapa"><div class="cab"><h2>Onde estão os caminhões</h2><button id="mapaAmplia"><i data-ico="ampliar"></i>ampliar</button></div><div class="mapa"><div id="map"></div><div id="noMap" hidden></div></div></article>
     <article class="painel" id="pVeic"><div class="cab"><h2>Vindo para cá</h2><span id="veicPag"></span></div><div class="corpo" id="veicCorpo"></div></article>
     <article class="painel" id="pHoras"><div class="cab"><h2>Recebido por turno</h2></div><div class="corpo" id="horas"></div></article>
     <article class="painel" id="pAl"><div class="cab"><h2>Precisa de atenção</h2><span id="alResumo"></span></div><div class="corpo" id="alCorpo"></div></article>
   </main>
 </div>
 <section id="mapao" aria-label="Mapa de veículos" hidden>
-  <div class="mtopo"><button id="mapaoFecha">← <span>Voltar para a TV</span></button><h2>Mapa de veículos</h2><button id="mapaoTodos">Ver todos</button></div>
+  <div class="mtopo"><button id="mapaoFecha"><i data-ico="volta"></i><span>Voltar para a TV</span></button><h2>Mapa de veículos</h2><button id="mapaoTodos">Ver todos</button></div>
   <div class="mquadro">
     <div id="mapaoMapa"></div>
     <div class="mbotoes" role="group" aria-label="Fundo e linhas do mapa">
@@ -47,7 +47,7 @@
     </div>
     <ul class="leg" id="mapaoLinhas" hidden><li class="l1">falta pela estrada</li><li class="l2">caminho provável desde a origem</li><li class="l3">por onde o GPS passou</li></ul>
   </div>
-  <aside><ul class="leg"><li class="ok">no horário</li><li class="atr">atrasado</li><li class="velho">sem sinal recente</li><li class="fora">fora da planilha</li></ul><p id="mapaoAviso"></p><button type="button" id="mapaoToken" hidden>Colar o token do JMS</button><div id="mapaoLista"></div></aside>
+  <aside><ul class="leg"><li class="ok">no horário</li><li class="atr">atrasado</li><li class="velho">sem sinal recente</li><li class="fora">fora da planilha</li></ul><p id="mapaoAviso"></p><div id="mapaoLista"></div></aside>
 </section>
 <div id="chamada" role="alertdialog" hidden></div>
 
@@ -73,6 +73,7 @@
 <script src="voz.js"></script>
 <script src="mapa.js"></script>
 <script src="/memoria.js"></script>
+<script src="/icones.js"></script>
 <script src="/menu.js"></script>
 <script src="app.js"></script>
 </body>

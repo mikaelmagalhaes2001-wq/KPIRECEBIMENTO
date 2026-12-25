@@ -1,7 +1,7 @@
 'use strict';
 /* Mapa de veículos em tela cheia. À direita, a lista do mais perto ao mais longe, com rota, ID, placas, motorista e o botão do WhatsApp; no mapa, ruas, trânsito, satélite ou
    escuro, anéis de distância e rastros. Tocando num caminhão aparecem o caminho que falta pela estrada, o provável desde a origem, as paradas e a cidade onde ele está.
-   Abre pelo botão 🗺, tocando no mapa da TV ou pelo endereço com ?mapa. */
+   Abre pelo botão Mapa, tocando no mapa da TV ou pelo endereço com ?mapa. */
 (function (root) {
   const R = root.TV, C = root.TVC, { $, esc, fmtN, span, ler, gravar } = C, CGE = [R.CGE.lat, R.CGE.lng], ANEIS = [100, 250, 500], RELER = 5 * 60e3, EM_USO = 2 * 60e3;
   let mapa = null, camadas = null, fundo = null, estilo = '', sel = '', chave = '', d = null, linhas = '', cam = null, pedido = '', rastros = {}, rastrosEm = 0, fundoEm = 0, mexeu = false, toque = 0, vistos = '';
@@ -16,8 +16,8 @@
   // ---------- lista ----------
   /** motorista e contato. O telefone vem do JMS; sem ele a tela diz por quê */
   function contato(v) {
-    const z = R.zap(v.fone), falta = v.fone === '*' ? 'o JMS mostra o telefone com asteriscos' : d.semToken ? 'contato: falta o token do JMS' : !v.naJms ? 'viagem não achada no JMS' : v.fone ? 'telefone incompleto no JMS' : 'sem telefone no JMS';
-    return `<div class="cont"><span><b>${esc(v.motorista || 'motorista não informado')}</b>${z ? `<a href="tel:+${z}">${esc(R.foneBonito(v.fone))}</a>` : `<small>${falta}</small>`}</span>${z ? `<a class="zap" href="https://wa.me/${z}" target="_blank" rel="noopener noreferrer" aria-label="Abrir o WhatsApp de ${esc(v.motorista || 'motorista')}">💬 WhatsApp</a>` : ''}</div>`;
+    const z = R.zap(v.fone), falta = v.fone === '*' ? 'o JMS mostra o telefone com asteriscos' : !v.naJms ? 'viagem não achada no JMS' : v.fone ? 'telefone incompleto no JMS' : 'sem telefone no JMS';
+    return `<div class="cont"><span><b>${esc(v.motorista || 'motorista não informado')}</b>${z ? `<a href="tel:+${z}">${esc(R.foneBonito(v.fone))}</a>` : `<small>${falta}</small>`}</span>${z ? `<a class="zap" href="https://wa.me/${z}" target="_blank" rel="noopener noreferrer" aria-label="Abrir o WhatsApp de ${esc(v.motorista || 'motorista')}">${Icone('conversa')}WhatsApp</a>` : ''}</div>`;
   }
   const placas = (v) => (v.placas.length ? `<span class="placas">${v.placas.map(esc).join(' · ')}</span>` : 'sem placa');
   function detalhe(v) {
@@ -48,7 +48,7 @@
   /** cada caminhão leva o número da lista; a etiqueta com a distância só entra onde não cobre outra */
   function pinos() {
     if (!d || !mapa) return; camadas.pinos.clearLayers(); const ocupa = [], q0 = mapa.latLngToContainerPoint(CGE); ocupa.push([q0.x - 75, q0.y - 26, q0.x + 75, q0.y + 34]);
-    L().marker(CGE, { interactive: false, zIndexOffset: -500, icon: L().divIcon({ className: 'pinwrap', iconSize: [150, 60], iconAnchor: [75, 24], html: `<div class="destpin"><i>🏭</i><b>CGE</b><small>${d.fila.length} no pátio · ${d.doca.length} descarregando</small></div>` }) }).addTo(camadas.pinos);
+    L().marker(CGE, { interactive: false, zIndexOffset: -500, icon: L().divIcon({ className: 'pinwrap', iconSize: [150, 60], iconAnchor: [75, 24], html: `<div class="destpin">${Icone('patio')}<b>CGE</b><small>${d.fila.length} no pátio · ${d.doca.length} descarregando</small></div>` }) }).addTo(camadas.pinos);
     const com = d.vem.map((v, i) => ({ v, n: i + 1 })).filter((x) => x.v.pos); for (const x of com) { x.q = mapa.latLngToContainerPoint([x.v.pos.lat, x.v.pos.lng]); ocupa.push([x.q.x - 14, x.q.y - 14, x.q.x + 14, x.q.y + 14]); }
     for (const { v, n, q } of com.sort((a, b) => (b.v.id === sel) - (a.v.id === sel) || a.n - b.n)) {
       const w = 150, esq = q.x + 15 + w > mapa.getSize().x, r = esq ? [q.x - 15 - w, q.y - 14, q.x - 15, q.y + 14] : [q.x + 15, q.y - 14, q.x + 15 + w, q.y + 14], livre = v.id === sel || !ocupa.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]); if (livre) ocupa.push(r);
@@ -84,10 +84,10 @@
   }
   function soltar() { sel = ''; cam = null; pedido = ''; $('mapaoLinhas').hidden = true; if (camadas) camadas.foco.clearLayers(); lista(); pinos(); }
 
-  /** x = { vem, fila, doca, agora, nome(v), kmDe(v), fundo: há mapa de fundo?, aviso, pedeToken, semToken } */
+  /** x = { vem, fila, doca, agora, nome(v), kmDe(v), fundo: há mapa de fundo?, aviso } */
   function desenhar(x) {
     d = x; if (!aberto() || !L()) return; if (!mapa) criar(); vestir();
-    $('mapaoAviso').textContent = [x.aviso, x.fundo ? '' : 'Mapa sem fundo e sem caminho pela estrada: falta MAPBOX_TOKEN no servidor.'].filter(Boolean).join(' '); $('mapaoToken').hidden = !x.pedeToken; if (sel && !achar(sel)) soltar(); lista();
+    $('mapaoAviso').textContent = [x.aviso, x.fundo ? '' : 'Mapa sem fundo e sem caminho pela estrada: falta MAPBOX_TOKEN no servidor.'].filter(Boolean).join(' '); if (sel && !achar(sel)) soltar(); lista();
     const ids = x.vem.filter((v) => v.pos).map((v) => v.id).sort().join(); if (ids !== vistos && !mexeu && !sel) { vistos = ids; mapa.invalidateSize(); enquadrar(); }   // até alguém mexer, o mapa mostra todos
     const k = JSON.stringify([x.fila.length, x.doca.length, x.vem.map((v) => [v.id, v.pos, x.kmDe(v), v.atrasado, v.fora])]); if (k !== chave) { chave = k; pinos(); desenharRastros(); if (sel) foco(achar(sel), false); }
     lerRastros(); if (sel) { const v = achar(sel); if (v.pos) buscarCaminho(v, false); }

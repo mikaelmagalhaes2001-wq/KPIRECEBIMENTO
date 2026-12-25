@@ -1,5 +1,5 @@
 'use strict';
-/* TV de Recebimento: conversa com o servidor e formatação, comum à tela e às etiquetas. Quem libera o aparelho é o token do JMS, o mesmo das outras páginas. O link com a chave (…/#chave) também libera: ela vira cookie e some da barra. */
+/* TV de Recebimento: conversa com o servidor e formatação, comum à tela e às etiquetas. Quem libera o aparelho é o token do JMS, o mesmo das outras páginas. */
 (function (root) {
   const R = root.TV, $ = (i) => document.getElementById(i), API = '../api/tv/';
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,18 +15,11 @@
     if (!r.ok || !j) throw Object.assign(new Error((j && j.erro) || 'o servidor da página respondeu ' + r.status), { status: r.status });
     return j;
   }
-  const entrar = (chave) => pedir('entrar', { chave: String(chave).trim() });
   /** aparelho ainda não liberado: manda o token do JMS guardado aqui; aceito, o servidor libera. true = pode perguntar de novo */
   async function liberar() {
     const T = root.TokenJms, t = T.ler(); if (!t || T.estado() !== 'ok') return false;
     try { await pedir('token', { token: t.valor }); return true; } catch (e) { if (e.status !== 401) throw e; T.recusado(t.valor); return false; }
   }
-  /** chave no endereço: usa e tira da barra, para não ficar no histórico nem em foto da tela */
-  async function chaveDoEndereco() {
-    const c = decodeURIComponent(location.hash.slice(1)); if (!c) return; history.replaceState(null, '', location.pathname + location.search);
-    await entrar(c);
-  }
-
   let versao = '', dados = null, delta = 0;
   /** hora de Brasília pelo relógio do servidor: relógio errado no computador da TV não muda conta nenhuma */
   const agora = () => R.agoraBR(Date.now() + delta);
@@ -48,5 +41,5 @@
     for (const [id, t] of Object.entries(ts)) if (t.dentro) { const h = g[id]; if (h && h.h > lim && h.h < t.dentro.h) t.dentro = h; else if (!h || h.h !== t.dentro.h) { g[id] = t.dentro; mudou = true; } }
     if (mudou) gravar('dentro', Object.fromEntries(Object.entries(g).filter(([, v]) => v.h > lim)));
   }
-  root.TVC = { $, esc, fmtN, span, ler, gravar, pedir, entrar, chaveDoEndereco, atualizar, agora, dados: () => dados, prioridades: () => prior().l, priorizar, agoraMs: () => Date.now() + delta };
+  root.TVC = { $, esc, fmtN, span, ler, gravar, pedir, atualizar, agora, dados: () => dados, prioridades: () => prior().l, priorizar, agoraMs: () => Date.now() + delta };
 })(window);

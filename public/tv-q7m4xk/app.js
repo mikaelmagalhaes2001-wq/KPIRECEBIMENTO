@@ -20,13 +20,11 @@
   const parada = (k) => { const f = est && est.fontes[k]; return !f || !f.em || C.agoraMs() - f.em > LIMITE[k]; };
   function situacaoDa(k) {
     const f = est.fontes[k], idade = C.agoraMs() - f.em;
-    if (k === 'jms' && f.token === 'falta' && !f.em) return 'falta o token';
     if (!f.em) return f.erro ? 'não lida' : 'lendo…';
     return idade > LIMITE[k] ? 'parada desde ' + horaMs(f.em) : idade < 90e3 ? 'agora' : 'há ' + span(idade / 6e4);
   }
   /** o token do JMS só entra colado à mão: sem ele, ou vencido, os avisos trazem o botão que abre a janela */
   const lendoTechis = () => !!est && !est.fontes.techis.em && !est.fontes.techis.erro;   // primeira leitura depois de o servidor subir
-  const pedeToken = () => !!est && /^(falta|vencido)$/.test(est.fontes.jms.token);
   function fontes() {
     if (!est) return;
     const espera = (k) => !est.fontes[k].em && !est.fontes[k].erro;   // a primeira leitura ainda não acabou: não é falha
@@ -35,21 +33,19 @@
     if (semServidor) m.push(`Sem resposta do servidor desde ${horaMs(semServidor)}: a tela mostra a última leitura.`);
     if (parada('planilha') && !espera('planilha')) m.push(f.planilha.em ? `Planilha parada desde ${horaMs(f.planilha.em)}${erro('planilha')}: os volumes são dessa hora.` : `Planilha não lida${erro('planilha')}.`);
     if (parada('techis') && !espera('techis')) m.push(f.techis.em ? `Techis parada desde ${horaMs(f.techis.em)}${erro('techis')}: posição e previsão dos caminhões são dessa hora.` : `Techis não lida${erro('techis')}: sem posição nem previsão dos caminhões.`);
-    if (f.jms.token === 'falta') m.push('JMS sem token: o recebido vem da QTD RECEBIDA da planilha, só no fim de cada descarga, e faltam o contato dos motoristas e os caminhões fora da planilha.');
-    else if (f.jms.token === 'vencido') m.push(`O token do JMS venceu às ${horaMs(f.jms.venceu)}${f.bipes.em ? `: a contagem de descarga é das ${horaMs(f.bipes.em)}` : ''}.`);
-    else {
-      if (parada('jms') && !espera('jms')) m.push(`JMS parado${f.jms.em ? ' desde ' + horaMs(f.jms.em) : ''}${erro('jms')}.`);
-      if (parada('bipes') && !espera('bipes') && (f.bipes.em || f.bipes.erro)) m.push(`Contagem de descarga parada${f.bipes.em ? ' desde ' + horaMs(f.bipes.em) : ''}${erro('bipes')}: o que falta vem da planilha.`);
-    }
-    const el = $('msg'); el.hidden = !m.length; el.className = semServidor || (parada('planilha') && !espera('planilha')) ? 'erro' : ''; por(el, esc(m.join(' ')) + (pedeToken() ? ' <button type="button">Colar o token do JMS</button>' : ''));
+    if (parada('jms') && !espera('jms')) m.push(`JMS parado${f.jms.em ? ' desde ' + horaMs(f.jms.em) : ''}${erro('jms')}.`);
+    if (parada('bipes') && !espera('bipes') && (f.bipes.em || f.bipes.erro)) m.push(`Contagem de descarga parada${f.bipes.em ? ' desde ' + horaMs(f.bipes.em) : ''}${erro('bipes')}: o que falta vem da planilha.`);
+    const el = $('msg'); el.hidden = !m.length; el.className = semServidor || (parada('planilha') && !espera('planilha')) ? 'erro' : ''; por(el, esc(m.join(' ')));
     $('kpis').classList.toggle('velho', parada('planilha'));
   }
 
   // ---------- encaixe ----------
+  const PALCO = 2080, BAIXO = 1120;   // largura e altura do painel antes de caber na tela: números maiores deixam tudo menor
   function encaixar() {
-    const p = $('palco'); if (celular()) { p.style.height = p.style.transform = ''; } else {
-      const W = 1920, larg = innerWidth - (parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0), H = Math.round(Math.max(1040, Math.min(1320, W * innerHeight / larg))), k = Math.min(larg / W, innerHeight / H);   // sem o menu lateral
-      p.style.height = H + 'px'; p.style.transform = `translate(${Math.max(0, (larg - W * k) / 2)}px,${Math.max(0, (innerHeight - H * k) / 2)}px) scale(${k})`;
+    const p = $('palco'); if (celular()) { p.style.width = p.style.height = p.style.transform = ''; } else {
+      const larg = innerWidth - (parseFloat(getComputedStyle(document.documentElement).paddingLeft) || 0), forma = larg / innerHeight;   // sem o menu lateral
+      const W = Math.max(PALCO, Math.min(2500, Math.round(BAIXO * forma))), H = Math.round(Math.max(BAIXO, Math.min(1420, W / forma))), k = Math.min(larg / W, innerHeight / H);
+      p.style.width = W + 'px'; p.style.height = H + 'px'; p.style.transform = `translate(${Math.max(0, (larg - W * k) / 2)}px,${Math.max(0, (innerHeight - H * k) / 2)}px) scale(${k})`;
     }
     if (mapa) { mapa.invalidateSize(); enquadrado = ''; }
   }
@@ -71,7 +67,7 @@
     const px = vem.find((v) => v.eta.h && !v.eta.vencida), antigo = fila.map((v) => v.chegou).filter(Boolean).sort()[0], doca = l.filter((v) => v.sit === 'descg'), mostra = doca.length > 6 ? doca.slice(0, 5) : doca;
     // na doca: o que já foi bipado, de quanto se espera; sem a contagem do JMS, só o previsto, dito como previsto
     const linha = (v) => { const d = v.ini || v.chegou, r = v.receb.f; return `<div class="rlin ${d && R.entre(d, agora) > R.RECEB_MAX_MIN ? 'tarde' : ''}"><strong>${esc(nome(v))}</strong><b>${r ? fmtN(v.receb.q) : v.prev ? fmtN(v.prev) : '—'}</b><small><span>${esc(v.id)}</span><span>${r ? (v.prev ? `de ${fmtN(v.prev)} · ${Math.floor(100 * v.receb.q / v.prev)}%` : 'sem previsto') : 'previstos'}</span></small></div>`; };
-    const nota = c.faltou > 0 ? `não vieram <b>${n(c.faltou)}</b>${c.semQtd.length ? ` · ⚠ ${c.semQtd.length} sem QTD` : ' nos já descarregados'}` : c.semQtd.length ? `⚠ ${c.semQtd.length} sem quantidade na planilha` : '';
+    const nota = c.faltou > 0 ? `não vieram <b>${n(c.faltou)}</b>${c.semQtd.length ? ` · ${Icone('alerta')} ${c.semQtd.length} sem QTD` : ' nos já descarregados'}` : c.semQtd.length ? `${Icone('alerta')} ${c.semQtd.length} sem quantidade na planilha` : '';
     const fonte = c.peloJms && c.pelaPlanilha ? `bipes do JMS em ${c.peloJms}, planilha em ${c.pelaPlanilha}` : c.peloJms ? 'contado pelos bipes do JMS' : c.pelaPlanilha ? 'pela QTD RECEBIDA da planilha' : '';
     por($('kpis'), [
       cartao('vol', dia === hoje ? 'Previsão do dia' : 'Previsão de ' + dm(dia), n(c.previsto), 'pacotes', nota),
@@ -88,7 +84,7 @@
   function patio() {
     const q = R.fila(l, C.prioridades()), pr = new Set(C.prioridades()), el = $('vivoCorpo'); $('vivoPag').textContent = q.length ? `${q.length} na fila` : '';
     const chegou = (v) => (v.chegou ? `${v.ate ? 'no pátio às' : 'chegou'} ${dmhm(v.chegou)} · ${v.fonte}${v.semCheckin ? ', sem check-in' : ''}` : 'sem hora de chegada');
-    por(el, q.length ? `<div class="cabe ${q.length > 4 ? 'col2' : ''}">` + q.map((v, i) => `<div class="fila ${i ? '' : 'prox1'} ${v.chegou && R.entre(v.chegou, agora) > R.SLA_MIN ? 'atr' : ''}"><i>${i ? i + 1 + 'º' : 'PRÓXIMO'}</i><b>${v.prio || pr.has(v.id) ? '★ ' : ''}${esc(v.origem || v.id)}</b><em>${v.chegou ? (v.ate ? '≥ ' : '') + ha(v.chegou) : ''}</em><small>${placas(v)}<b>${v.prev ? fmtN(v.prev) + ' pacotes' : 'sem quantidade'}</b></small><small><span>${esc(v.id)}</span><span>${esc(chegou(v))}</span></small></div>`).join('') + '</div>' : `<p class="vazio">${lendoTechis() ? 'Lendo quem já chegou…' : 'Ninguém na fila.'}</p>`);
+    por(el, q.length ? `<div class="cabe ${q.length > 4 ? 'col2' : ''}">` + q.map((v, i) => `<div class="fila ${i ? '' : 'prox1'} ${v.chegou && R.entre(v.chegou, agora) > R.SLA_MIN ? 'atr' : ''}"><i>${i ? i + 1 + 'º' : 'PRÓXIMO'}</i><b>${v.prio || pr.has(v.id) ? Icone('prioridade') : ''}${esc(v.origem || v.id)}</b><em>${v.chegou ? (v.ate ? '≥ ' : '') + ha(v.chegou) : ''}</em><small>${placas(v)}<b>${v.prev ? fmtN(v.prev) + ' pacotes' : 'sem quantidade'}</b></small><small><span>${esc(v.id)}</span><span>${esc(chegou(v))}</span></small></div>`).join('') + '</div>' : `<p class="vazio">${lendoTechis() ? 'Lendo quem já chegou…' : 'Ninguém na fila.'}</p>`);
     caber(el, 0.6);
   }
   let abrirNoMapa = M.pedido(); const viagemNoMapa = M.viagemPedida();
@@ -97,13 +93,13 @@
     const dist = (x) => { const k = kmDe(x); return k !== null ? `<em>${x.kmAprox ? '≈ ' : ''}${fmtN(k)} km</em>` : `<em class="sem">${x.sinal === null ? (lendoTechis() ? 'lendo…' : 'sem posição') : 'sem sinal há ' + span(x.sinal)}</em>`; };
     const quando = (x) => (!x.eta.h ? '' : x.eta.vencida ? `era para ${dmhm(x.eta.h)}` : `chega ${dmhm(x.eta.h)}${/^plano/.test(x.eta.f) ? ' (plano)' : ''}`);
     por(el, v.length ? `<div class="cabe ${v.length > 5 ? 'col2' : ''}">` + v.map((x) => `<div class="lv ${x.atrasado ? 'atr' : ''}"><b>${esc(nome(x))}</b>${dist(x)}<small><span>${esc(x.id)}</span><span>${quando(x)}</span>${placas(x)}</small></div>`).join('') + '</div>' : '<p class="vazio">Nenhum caminhão a caminho.</p>');
-    caber(el, 0.6); pinos(v); M.desenhar({ vem: v, fila: R.fila(l, C.prioridades()), doca: l.filter((x) => x.sit === 'descg'), agora, nome, kmDe, fundo: est.mapa, aviso: $('msg').hidden ? '' : ($('msg').firstChild || {}).textContent || '', pedeToken: pedeToken(), semToken: est.fontes.jms.token !== 'ok' && !est.fontes.jms.em });
+    caber(el, 0.6); pinos(v); M.desenhar({ vem: v, fila: R.fila(l, C.prioridades()), doca: l.filter((x) => x.sit === 'descg'), agora, nome, kmDe, fundo: est.mapa, aviso: $('msg').hidden ? '' : ($('msg').firstChild || {}).textContent || '' });
     if (abrirNoMapa) { abrirNoMapa = false; M.abrir(); if (viagemNoMapa) M.escolher(viagemNoMapa); }
   }
   function alertas() {
     const todos = R.alertas(l, hoje, hoje, agora); let v = R.porVeiculo(todos); const el = $('alCorpo'), crit = v.filter((a) => a.sev === 1).length;
     por($('alResumo'), v.length ? `${crit ? `<b class="c1">${crit} urgente${crit === 1 ? '' : 's'}</b>` : ''}<b>${v.length}</b>` : '');
-    por(el, v.length ? '<div class="cabe">' + v.map((a) => `<div class="al s${a.sev}"><span>${a.ic}</span><div><b>${esc(a.ti)}</b><small>${esc(duracoes(a.d))}</small></div></div>`).join('') + '</div>' : est.fontes.planilha.em ? '<p class="vazio ok">✔ Nenhum alerta agora.</p>' : '<p class="vazio">aguardando a planilha</p>');
+    por(el, v.length ? '<div class="cabe">' + v.map((a) => `<div class="al s${a.sev}">${Icone.de(a.ic)}<div><b>${esc(a.ti)}</b><small>${esc(duracoes(a.d))}</small></div></div>`).join('') + '</div>' : est.fontes.planilha.em ? `<p class="vazio ok">${Icone('certo')} Nenhum alerta agora.</p>` : '<p class="vazio">aguardando a planilha</p>');
     caber(el, 0.85); falarAlertas(todos);
   }
 
@@ -140,7 +136,7 @@
     const naFila = l.filter((v) => v.naFila).length, doca = l.filter((v) => v.sit === 'descg').length, chave = [naFila, doca, mapa.getZoom(), enquadreEm, com.map((v) => [v.id, v.pos.lat, v.pos.lng, kmDe(v), v.atrasado, v.eta.h].join()).join(';')].join('|'); if (chave === pinosDe) return; pinosDe = chave;
     camada.clearLayers(); const tam = mapa.getSize(), w = 158, h = 42, ocupa = [], cor = (v) => (kmDe(v) === null ? '#7A8594' : v.atrasado ? '#FF3B52' : '#F59E0B');
     const q0 = mapa.latLngToContainerPoint(cge); ocupa.push({ x: q0.x, y: q0.y, w: 130, h: 64 });
-    L.marker(cge, { interactive: false, zIndexOffset: 2000, icon: L.divIcon({ className: 'pinwrap', iconSize: [150, 60], iconAnchor: [75, 24], html: `<div class="destpin"><i>🏭</i><b>CGE</b><small>${naFila} no pátio · ${doca} descarregando</small></div>` }) }).addTo(camada);
+    L.marker(cge, { interactive: false, zIndexOffset: 2000, icon: L.divIcon({ className: 'pinwrap', iconSize: [150, 60], iconAnchor: [75, 24], html: `<div class="destpin">${Icone('patio')}<b>CGE</b><small>${naFila} no pátio · ${doca} descarregando</small></div>` }) }).addTo(camada);
     const bate = (a) => a.x - w / 2 < 2 || a.x + w / 2 > tam.x - 2 || a.y - h / 2 < 2 || a.y + h / 2 > tam.y - 14 || ocupa.some((o) => Math.abs(a.x - o.x) < (w + o.w) / 2 && Math.abs(a.y - o.y) < (h + o.h) / 2);
     const LUGAR = [[0, -36], [0, 36], [92, 0], [-92, 0], [84, -44], [-84, -44], [84, 44], [-84, 44], [0, -84], [0, 84], [165, -20], [-165, -20], [165, 48], [-165, 48], [0, -130], [0, 130], [235, 0], [-235, 0]];
     com.forEach((v, i) => {
@@ -171,7 +167,7 @@
   }
   function foraDaPlanilha() {
     const f = R.foraDaPlanilha(l), el = $('fora'); el.hidden = !f.length; if (!f.length) return;
-    por(el, `<b>🔔 Lançar na planilha:</b> ${f.slice(0, 5).map((v) => `${esc(nome(v))} · ${esc(v.id)} · ${v.naFila ? '<b>já chegou</b>' : v.eta.h ? 'chega ' + dmhm(v.eta.h) : 'a caminho'}`).join(' &nbsp;|&nbsp; ')}${f.length > 5 ? ` e mais ${f.length - 5}` : ''}`);
+    por(el, `<b>${Icone('lancar')} Lançar na planilha:</b> ${f.slice(0, 5).map((v) => `${esc(nome(v))} · ${esc(v.id)} · ${v.naFila ? '<b>já chegou</b>' : v.eta.h ? 'chega ' + dmhm(v.eta.h) : 'a caminho'}`).join(' &nbsp;|&nbsp; ')}${f.length > 5 ? ` e mais ${f.length - 5}` : ''}`);
     const chave = (v) => v.id + (v.naFila ? ' chegou' : '');   // avisado a caminho: avisa de novo quando chega
     if (!V.ligado() || !(f.some((v) => !avisados.has(chave(v))) || C.agoraMs() - lembrado > LEMBRAR)) return;
     const la = f.filter((v) => v.naFila), vem = f.filter((v) => !v.naFila), ainda = (vs) => () => vs.some((v) => { const x = existe(v.id); return x && x.fora; });
@@ -215,21 +211,15 @@
     $('diaTxt').textContent = `${dia === hoje ? 'hoje' : 'dia'} ${dm(dia)}`; $('dia').classList.toggle('outro', dia !== hoje); $('dPrev').disabled = dia < hoje; $('dNext').disabled = dia > hoje;
     fontes(); concluidos(); foraDaPlanilha(); kpis(); patio(); aCaminho(); alertas(); turnos();
   }
-  let enviado = '', recusado = '', enviadoEm = 0;
-  /** o servidor perdeu o token (reiniciou) ou ele venceu: manda o que este aparelho tem. Token recusado ou que venceu lá não é mandado de novo */
-  async function renovarToken() {
-    const t = (window.TokenJms.ler() || {}).valor, f = est.fontes.jms; if (!t || f.token === 'ok' || t === recusado || (f.token === 'vencido' && t === enviado) || C.agoraMs() - enviadoEm < 60e3) return;
-    enviadoEm = C.agoraMs(); try { await C.pedir('token', { token: t }); enviado = t; } catch (e) { if (e.status === 401 || e.status === 400) { recusado = t; if (e.status === 401 && /JMS/.test(e.message)) window.TokenJms.recusado(t); } }
-  }
-  window.TokenJms.aoMudar(() => { enviadoEm = 0; recusado = ''; (est ? renovarToken() : Promise.resolve()).then(perguntar); });   // colado pelo menu ou em outra aba
+  window.TokenJms.aoMudar(() => perguntar());   // colado pelo menu ou em outra aba
   let rodando = false;
   async function perguntar() {
     if (rodando) return; rodando = true;
     try {
-      const r = await C.atualizar(); est = r; semServidor = 0; ultimo = C.agoraMs(); if (!app) app = r.app; else if (r.app !== app && quadroLivre() && !$('cfg').open && !window.Menu.aberto()) { window.Menu.semPedir(); return location.reload(); }
-      mostrar(true); desenhar(); renovarToken();
+      const r = await C.atualizar(); est = r; semServidor = 0; ultimo = C.agoraMs(); if (!app) app = r.app; else if (r.app !== app && quadroLivre() && !$('cfg').open && !window.Menu.aberto()) return location.reload();
+      window.Menu.deixou(true); mostrar(true); desenhar();
     } catch (e) {
-      if (e.status === 401 || e.status === 403) return pedirAcesso(e.status === 401 ? '' : e.message); if (e.status === 503) return pedirAcesso(e.message);
+      if (e.status === 401) { pedirAcesso(''); return window.Menu.deixou(false); } if (e.status === 503) return pedirAcesso(e.message);
       if (!semServidor) semServidor = ultimo || Date.now(); if (est) desenhar(); else pedirAcesso(e.message, true);
     } finally { rodando = false; }
   }
@@ -241,19 +231,19 @@
   for (const i of ['btnMapa', 'mapaAmplia', 'map']) $(i).onclick = () => M.abrir();
   $('btnTv').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen());
   $('chamada').onclick = () => { $('chamada').hidden = true; vez++; };
-  const somNoBotao = () => { const s = V.ligado(), b = $('btnSom'); b.textContent = s ? '🔊' : '🔇'; b.title = s ? 'Som ligado' : 'Toque na tela para ligar o som'; };
+  const somNoBotao = () => { const s = V.ligado(), b = $('btnSom'); b.innerHTML = Icone(s ? 'som' : 'mudo'); b.title = s ? 'Som ligado' : 'Toque na tela para ligar o som'; };
   document.addEventListener('click', async () => { if (V.ligado()) return; if (await V.ligar()) V.falar('Som ligado.'); somNoBotao(); });
   const abrirCfg = () => {
     por($('cfgFontes'), Object.keys(NOME).map((k) => `<li class="${parada(k) ? 'ruim' : ''}"><b>${NOME[k]}</b>: ${esc(situacaoDa(k))}${est.fontes[k].erro ? ' · ' + esc(est.fontes[k].erro) : ''}</li>`).join(''));
     $('cfg').showModal();
   };
   const abrirToken = () => { $('cfg').close(); window.Menu.abrirToken(); };   // a janela de colar é a do menu, a mesma em todas as páginas
-  $('btnCfg').onclick = abrirCfg; $('cfgOk').onclick = $('mapaoToken').onclick = abrirToken; $('msg').onclick = (e) => { if (e.target.closest('button')) abrirToken(); };
+  $('btnCfg').onclick = abrirCfg; $('cfgOk').onclick = abrirToken;
   $('cfgVoz').onclick = async () => { await V.ligar(); V.campainha(); V.falar(['Teste de voz da TV de recebimento.', 'Origem ' + V.soletrar('CHV') + '. Destino CGE.']); somNoBotao(); };
   // a TV não apaga; ao voltar para a aba, lê na hora
   let trava = null; const acesa = async () => { if (!navigator.wakeLock || document.hidden || (trava && !trava.released)) return; try { trava = await navigator.wakeLock.request('screen'); } catch (_) { /* sem permissão: segue */ } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { acesa(); perguntar(); } });
   for (const [onde, e] of [[window, 'resize'], [document, 'fullscreenchange']]) onde.addEventListener(e, () => { encaixar(); if (est) desenhar(); });   // em tela cheia o menu some e o painel ocupa o lugar dele
   let seg = 0; setInterval(() => { const h = C.agora(); $('clock').textContent = h.slice(11, 19); if (++seg % 2 === 0 && est && !$('palco').hidden) desenhar(); if (seg % 3 === 0) somNoBotao(); }, 1000);
-  (async () => { try { await C.chaveDoEndereco(); } catch (e) { pedirAcesso(e.message); return; } finally { setInterval(perguntar, DE_NOVO); } acesa(); V.ligar(); perguntar(); })();
+  setInterval(perguntar, DE_NOVO); acesa(); V.ligar(); perguntar();
 })();

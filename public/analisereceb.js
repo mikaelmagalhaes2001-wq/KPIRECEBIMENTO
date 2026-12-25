@@ -243,7 +243,7 @@
   const doFs = (s, col) => `<td title="Não achado no JMS: ${col} da planilha CGE Controle de Pátio">${hora(s)} <span class="fsh">Feishu</span><small>não achado no JMS</small></td>`;
   const quando = (s) => (s ? `<td>${hora(s)}</td>` : '<td class="q">—</td>');
   const etiquetaPlano = (x) => (x.sit === 'sem' ? etiqueta(x) : `<span class="tg ${x.sit}"><span class="ic ${x.sit}">${SIT[x.sit][0]}</span>${difPlano(x.min)}</span>`);
-  const tira = (v) => `<button type="button" class="tira" data-exp="${esc(v.id)}" title="Desconsiderar esta viagem" aria-label="Desconsiderar a viagem ${esc(v.id)}"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M3.800 3.800l8.400 8.400"/></svg><span>Desconsiderar</span></button>`;
+  const tira = (v) => `<button type="button" class="tira" data-exp="${esc(v.id)}" title="Desconsiderar esta viagem" aria-label="Desconsiderar a viagem ${esc(v.id)}">${window.Icone('tirar')}<span>Desconsiderar</span></button>`;
   const linha = (v) => `<tr><td><b>${esc(v.id)}</b>${tira(v)}<small>${esc(v.linha)}</small><small>${esc([v.placa, v.carreta].filter(Boolean).join(' + ') || 'sem placa')}</small></td>
     <td title="${esc(v.rota)}">${esc(v.origem)}${v.segue ? `<small>para no CGE, segue p/ ${esc(v.segue)}</small>` : ''}<small>${v.fimCarga ? 'fim da carga ' + hora(v.fimCarga) : 'fim da carga sem registro'}</small></td>
     ${quando(v.lacre)}${quando(v.saida)}<td class="i">${etiquetaDe(v, 's')}</td>${quando(v.plano)}${v.chegPlanilha ? doFs(v.chegada, 'CHECK-IN') : quando(v.chegada)}<td class="i">${etiquetaPlano(v.c)}</td>${v.deslPlanilha ? doFs(v.deslacre, 'DESLACRE') : quando(v.deslacre)}<td class="i">${etiquetaDe(v, 'p')}</td>${v.fimPlanilha ? doFs(v.fim, 'TÉRMINO DESCARGA') : quando(v.fim)}<td class="i">${etiquetaDe(v, 'd')}</td></tr>`;
@@ -367,7 +367,7 @@
   window.TokenJms.aoMudar(() => { if (!tkSalvo()) esquecer(); S.lidoEm = 0; ler(false); });   // colado, trocado ou apagado pelo menu ou em outra aba
   $('atualizar').addEventListener('click', () => ler(true));
   $('excel').addEventListener('click', () => exportar().catch((e) => alert('Não exportou\n' + ((e && e.message) || e))));
-  const dica = (b) => { const d = $('dica'); if (!b) { d.hidden = true; return; } d.innerHTML = b.dataset.d; d.hidden = false; const r = b.getBoundingClientRect(); d.style.left = Math.max(8, Math.min(innerWidth - d.offsetWidth - 8, r.left + r.width / 2 - d.offsetWidth / 2)) + 'px'; d.style.top = Math.max(8, r.top - d.offsetHeight - 6) + 'px'; };
+  const dica = (b) => { const d = $('dica'); if (!b) { d.hidden = true; return; } d.innerHTML = b.dataset.d; d.hidden = false; const r = b.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1; d.style.left = Math.max(8, Math.min(innerWidth / z - d.offsetWidth - 8, (r.left + r.width / 2) / z - d.offsetWidth / 2)) + 'px'; d.style.top = Math.max(8, r.top / z - d.offsetHeight - 6) + 'px'; };
   for (const q of [$('cards'), $('visao')]) {
     q.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') dica(e.target.closest('.b')); }); q.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') dica(null); });
     q.addEventListener('focusin', (e) => dica(e.target.closest('.b'))); q.addEventListener('focusout', () => dica(null));

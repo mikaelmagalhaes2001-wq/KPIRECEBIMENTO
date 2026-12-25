@@ -1,8 +1,13 @@
-/* Lugar do menu lateral (menu.js): à esquerda no computador, barra no topo no celular. O resto do visual fica dentro do próprio menu. */
-:root{--menu:96px;--menu-topo:0px}
+/* O que vale para todas as páginas: o lugar do menu lateral (menu.js), a escala e os ícones (icones.js). O visual do menu fica dentro do próprio menu.
+   Para tudo ficar maior ou menor de uma vez, mude só --escala (o painel da TV tem a dele em app.js, encaixar). */
+:root{--menu:64px;--menu-topo:0px;--escala:.85}
 html{padding-left:var(--menu);padding-top:var(--menu-topo)}
+body{zoom:var(--escala)}
 menu-lateral{position:fixed;z-index:2100;left:0;top:0;bottom:0;width:var(--menu);display:block;background:#212529}
-@media (max-width:899px){:root{--menu:0px;--menu-topo:52px}menu-lateral{right:0;bottom:auto;width:auto;height:var(--menu-topo)}}
-/* tela cheia, Painel de TV do Expedido e impressão: sem menu */
-html:fullscreen,html:has(body.tv){--menu:0px;--menu-topo:0px}html:fullscreen menu-lateral,html:has(body.tv) menu-lateral{visibility:hidden}
-@media print{:root{--menu:0px;--menu-topo:0px}menu-lateral{display:none}}
+@media (max-width:899px){:root{--menu:0px;--menu-topo:48px;--escala:.93}menu-lateral{right:0;bottom:auto;width:auto;height:var(--menu-topo)}}
+html.palco{--escala:1}
+/* tela cheia, Painel de TV do Expedido e impressão: sem menu e no tamanho cheio */
+html:fullscreen,html:has(body.tv){--menu:0px;--menu-topo:0px;--escala:1}html:fullscreen menu-lateral,html:has(body.tv) menu-lateral{visibility:hidden}
+@media print{:root{--menu:0px;--menu-topo:0px;--escala:1}menu-lateral{display:none}}
+.ico{width:1.35em;height:1.35em;flex:none;vertical-align:-.3em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.ico .f{fill:currentColor;fill-opacity:.13}.ico .a{stroke:var(--acento,currentColor)}
+button:has(>.ico),a:has(>.ico){display:inline-flex;align-items:center;justify-content:center;gap:.45em}[hidden]:has(>.ico){display:none!important}

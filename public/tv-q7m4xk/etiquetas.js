@@ -24,15 +24,15 @@
     const np = fila.filter(marcada).length, td = (r, x, cls) => `<td data-r="${r}" class="${cls || ''}">${/cel|acoes/.test(cls || '') ? x : `<span>${x || '—'}</span>`}</td>`;
     return `<table><thead><tr>${['Ordem', 'Situação', 'Viagem', 'Origem', 'Motorista', 'Transportadora', 'Placas', 'Pacotes', 'Chegada', 'Contato', 'Fila'].map((t) => `<th>${t}</th>`).join('')}</tr></thead><tbody>` + fila.map((v, i) => {
       const p = marcada(v), z = foneDe(v);
-      return `<tr data-id="${esc(v.id)}" class="${pri(v) ? 'pri' : ''}">${td('Ordem', i + 1 + 'º', 'n')}${td('Situação', `<span class="tag ${pri(v) ? 'p' : temCheckin(v) ? 'c' : 's'}">${pri(v) ? 'Prioridade' : rotulo(v)}</span>${v.fora ? ' <b>falta na planilha</b>' : ''}`)}${td('Viagem', `${esc(v.id)}<br><small>${esc(v.rota)}</small>`)}${td('Origem', esc(v.origem))}${td('Motorista', esc(v.motorista))}${td('Transportadora', esc([v.transp, v.veiculo].filter(Boolean).join(' · ')))}${td('Placas', v.placas.map(esc).join(' · '), 'n')}${td('Pacotes', v.prev ? fmtN(v.prev) : '', 'n')}${td('Chegada', esc(hora(v)))}
-        ${td('Contato', `<input inputmode="tel" aria-label="Telefone do motorista" placeholder="telefone com DDD" value="${esc((fones[v.id] || {}).v || R.foneBonito(v.fone))}">${z ? ` <a class="wa" href="https://wa.me/${z}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ''}`, 'cel')}
-        ${td('Fila', `${v.prio ? '<small>prioridade da planilha</small>' : `<button data-a="prio">${p ? 'Tirar ★' : '★ Priorizar'}</button>${p && np > 1 ? '<button data-a="sobe" aria-label="Subir na fila">▲</button><button data-a="desce" aria-label="Descer na fila">▼</button>' : ''}`}<button data-a="uma">Imprimir</button>`, 'acoes')}</tr>`;
+      return `<tr data-id="${esc(v.id)}" class="${pri(v) ? 'pri' : ''}">${td('Ordem', i + 1 + 'º', 'n')}${td('Situação', `<span class="tag ${pri(v) ? 'p' : temCheckin(v) ? 'c' : 's'}">${pri(v) ? 'Prioridade' : rotulo(v)}</span>${v.fora ? ' <b>falta na planilha</b>' : ''}`)}${td('Viagem', `${esc(v.id)}<br><small>${esc(v.rota)}</small>`)}${td('Origem', esc(v.origem))}${td('Motorista', esc(v.motorista))}${td('Transportadora', esc([v.transp, v.veiculo].filter(Boolean).join(' · ')))}${td('Placas', v.placas.map(esc).join(' · '), 'n')}${td('Pacotes', v.prev ? fmtN(v.prev) : '', 'n')}${td('Chegada', esc(hora(v)).replace(/ \(([^)]*)\)$/, '<br><small>$1</small>'), 'h')}
+        ${td('Contato', `<input inputmode="tel" aria-label="Telefone do motorista" placeholder="telefone com DDD" value="${esc((fones[v.id] || {}).v || R.foneBonito(v.fone))}">${z ? ` <a class="wa" href="https://wa.me/${z}" target="_blank" rel="noopener noreferrer">${Icone('conversa')}WhatsApp</a>` : ''}`, 'cel')}
+        ${td('Fila', `${v.prio ? '<small>prioridade da planilha</small>' : `<button data-a="prio">${p ? 'Tirar prioridade' : Icone('prioridade') + 'Priorizar'}</button>${p && np > 1 ? `<button data-a="sobe" aria-label="Subir na fila">${Icone('sobe')}</button><button data-a="desce" aria-label="Descer na fila">${Icone('desce')}</button>` : ''}`}<button data-a="uma">${Icone('imprimir')}Imprimir</button>`, 'acoes')}</tr>`;
     }).join('') + '</tbody></table>';
   }
   const por = (el, h) => { if (el.__h !== h) { el.innerHTML = h; el.__h = h; } };
   function desenhar() {
     if (!est) return; agora = C.agora(); fila = R.fila(R.juntar(C.dados(), agora), C.prioridades()); const q = fila.filter(nova).length, em = est.fontes.planilha.em, faltam = C.prioridades().filter((i) => !fila.some((v) => v.id === R.up(i)));
-    $('vazio').hidden = !!fila.length || !em; $('tit').hidden = !fila.length; $('novas').textContent = `Imprimir novas (${q})`; $('novas').disabled = !q; $('todas').disabled = !fila.length;
+    $('vazio').hidden = !!fila.length || !em; $('tit').hidden = !fila.length; $('novas').lastElementChild.textContent = `Imprimir novas (${q})`; $('novas').disabled = !q; $('todas').disabled = !fila.length;
     $('info').textContent = `${fila.length} na fila · planilha lida às ${em ? R.agoraBR(em).slice(11, 16) : '—'}${faltam.length ? ` · prioridade esperando o caminhão chegar: ${faltam.join(', ')}` : ''}`;
     const digitando = document.activeElement && document.activeElement.closest('#quadro input'); if (!digitando) por($('quadro'), fila.length ? quadro() : '');   // não apaga o que está sendo digitado
     por($('folhas'), fila.map((v, i) => `<section class="item ${nova(v) ? 'nova' : ''}" data-id="${esc(v.id)}">${folha(v, i + 1, fila.length)}</section>`).join(''));
@@ -53,9 +53,9 @@
   addEventListener('storage', (e) => { if (/^tv\./.test(e.key || '')) { impressas = lembrar('impressas'); fones = lembrar('fones'); desenhar(); } });
   function erro(m, falta) { const el = $('erro'); el.hidden = !m; el.textContent = m; if (falta) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Colar o token do JMS'; b.onclick = () => window.Menu.abrirToken(); el.append(' ', b); } }
   async function perguntar() {
-    try { est = await C.atualizar(); ultimo = Date.now(); const f = est.fontes.planilha; erro(f.erro ? `Planilha não lida (${f.erro})${f.em ? `: a fila é das ${R.agoraBR(f.em).slice(11, 16)}` : ''}.` : ''); }
-    catch (e) { if (e.status === 401 || e.status === 403) { est = null; erro('Cole o token do JMS para ver a fila.', true); return; } erro(`${e.message[0].toUpperCase() + e.message.slice(1)}${ultimo ? `: a fila é das ${R.agoraBR(ultimo).slice(11, 16)}` : ''}.`); }
+    try { est = await C.atualizar(); ultimo = Date.now(); window.Menu.deixou(true); const f = est.fontes.planilha; erro(f.erro ? `Planilha não lida (${f.erro})${f.em ? `: a fila é das ${R.agoraBR(f.em).slice(11, 16)}` : ''}.` : ''); }
+    catch (e) { if (e.status === 401) { est = null; erro('Cole o token do JMS para ver a fila.', true); $('quadro').replaceChildren(); window.Menu.deixou(false); return; } erro(`${e.message[0].toUpperCase() + e.message.slice(1)}${ultimo ? `: a fila é das ${R.agoraBR(ultimo).slice(11, 16)}` : ''}.`); }
     desenhar();
   }
-  (async () => { try { await C.chaveDoEndereco(); } catch (_) { /* cai no pedido do token */ } window.TokenJms.aoMudar(perguntar); perguntar(); setInterval(perguntar, 15e3); })();
+  window.TokenJms.aoMudar(perguntar); perguntar(); setInterval(perguntar, 15e3);
 })();

@@ -7,19 +7,19 @@
   <div><h1>Expedido e Não Chegou</h1><p>Planejado, recebido e expedido que não chegou, por remessa e por veículo</p></div>
   <span id="vivo" class="vivo">…</span>
   <div class="bt">
-    <button id="voz" type="button" title="Sirene e voz com a rota e o ID, só no Painel de TV: no pré-alerta (4h30) e quando o tempo esgota">🔊 Som da TV ligado</button>
-    <button id="token" type="button">🔑 Inserir token JMS</button>
-    <button id="tudo" type="button">Excel de todos os veículos</button>
-    <button id="atualizar" type="button" class="p">Atualizar</button>
+    <button id="voz" type="button" title="Sirene e voz com a rota e o ID, só no Painel de TV: no pré-alerta (4h30) e quando o tempo esgota"><i data-ico="som"></i>Som da TV ligado</button>
+    <button id="token" type="button"><i data-ico="token"></i>Inserir token JMS</button>
+    <button id="tudo" type="button"><i data-ico="planilha"></i><span>Excel de todos os veículos</span></button>
+    <button id="atualizar" type="button" class="p"><i data-ico="atualizar"></i>Atualizar</button>
   </div>
   <div class="st"><span id="status"></span><span id="erro"></span></div>
   <div class="prog"><i id="prog"></i></div>
 </header>
 <nav id="abas">
-  <button type="button" data-a="chega" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0l-4.500-4.500M12 14l4.500-4.500M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></svg><span>Recebimento</span><b id="nChega"></b></button>
-  <button type="button" data-a="sai"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3m0 0L7.500 7.500M12 3l4.500 4.500M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></svg><span>Expedição</span></button>
-  <button type="button" data-a="painel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-11"/></svg><span>Painel do dia</span></button>
-  <button type="button" data-a="tv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1zM8 21h8"/></svg><span>Painel de TV</span></button>
+  <button type="button" data-a="chega" class="on"><i data-ico="chegando"></i><span>Recebimento</span><b id="nChega"></b></button>
+  <button type="button" data-a="sai"><i data-ico="saindo"></i><span>Expedição</span></button>
+  <button type="button" data-a="painel"><i data-ico="kpi"></i><span>Painel do dia</span></button>
+  <button type="button" data-a="tv"><i data-ico="tv"></i><span>Painel de TV</span></button>
 </nav>
 <main>
   <div id="periodo"><div id="atalhos"><button type="button" data-p="hoje">Hoje</button><button type="button" data-p="ontem">Ontem</button><button type="button" data-p="7">7 dias</button><button type="button" data-p="15">15 dias</button></div>
@@ -42,5 +42,5 @@
   </section>
 </main>
 <dialog id="ver"><div class="vh"><h3 id="verT"></h3><button type="button" id="verX">Excel deste veículo</button><button type="button" id="verF">Fechar</button></div><div class="tbl"><table class="rems"><thead><tr><th>Remessa</th><th>Saca / lote</th><th>Bipe de carregamento</th><th>Próxima parada</th><th>Destino final</th></tr></thead><tbody id="verC"></tbody></table></div><p id="verN"></p></dialog>
-<script src="/ignorar.js"></script><script src="/excel.js"></script><script src="/tokenjms.js"></script><script src="/expurgo.js"></script><script src="navegador.js"></script><script src="/analiserecebcore.js"></script><script src="core.js"></script><script src="/memoria.js"></script><script src="/menu.js"></script><script src="app.js"></script>
+<script src="/ignorar.js"></script><script src="/excel.js"></script><script src="/tokenjms.js"></script><script src="/expurgo.js"></script><script src="navegador.js"></script><script src="/analiserecebcore.js"></script><script src="core.js"></script><script src="/memoria.js"></script><script src="/icones.js"></script><script src="/menu.js"></script><script src="app.js"></script>
 </body></html>

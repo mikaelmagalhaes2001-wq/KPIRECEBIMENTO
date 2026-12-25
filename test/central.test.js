@@ -1,6 +1,6 @@
 'use strict';
 const { test, before, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-const { simular, CHAVE, TOKEN } = require('./simulado.js'), PUB = path.join(__dirname, '..', 'public'), ler = (n) => fs.readFileSync(path.join(PUB, n), 'utf8');
+const { simular, TOKEN } = require('./simulado.js'), PUB = path.join(__dirname, '..', 'public'), ler = (n) => fs.readFileSync(path.join(PUB, n), 'utf8');
 let sim; before(async () => { sim = await simular({ viagens: 40 }); }); after(() => sim.fechar());
 const links = () => [...ler('menu.js').matchAll(/^ {4}\[(TV(?: \+ '([^']*)')?|'([^']+)'), '([^']+)'/gm)].map((m) => [m[3] || '/tv-q7m4xk/' + (m[2] || ''), m[4]]);
 
@@ -26,10 +26,9 @@ test('token: estado, aviso entre abas e recusa valem só para o token guardado',
   b.recusado('um'); a.guardar('dois'); assert.equal(b.estado(), 'ok', 'token novo limpa a recusa'); a.apagar(); assert.equal(b.estado(), 'falta'); assert.equal(a.limpa(' "authtoken: abc" '), 'abc');
 });
 
-test('entrada: quem pede o token é só o menu, e a TV pergunta antes se o servidor já tem', async () => {
-  assert.match(ler('menu.js'), /situacao\(\); entrada\(\);/); for (const n of ['kpi/index.html', 'analisereceb.js', 'expedido-n5qnad/index.html', 'expedido-n5qnad/app.js', 'tv-q7m4xk/index.html', 'tv-q7m4xk/app.js', 'tv-q7m4xk/etiquetas.html', 'inicio.js']) assert.doesNotMatch(ler(n), /YL_TOKEN|TokenJms\.guardar\(/, n + ': a janela de colar é uma só, a do menu');
-  assert.equal((await fetch(sim.url + '/api/tv/jms')).status, 401); const cab = { 'x-tv-chave': CHAVE }, q = async () => (await (await fetch(sim.url + '/api/tv/jms', { headers: cab })).json()).token;
-  assert.equal(await q(), 'falta'); assert.equal((await fetch(sim.url + '/api/tv/token', { method: 'POST', headers: cab, body: JSON.stringify({ token: TOKEN }) })).status, 200); assert.equal(await q(), 'ok');
+test('entrada: quem pede o token é só o menu, e sem ele não se passa', async () => {
+  assert.match(ler('menu.js'), /mandarTv\(\); entrada\(\);/); for (const n of ['kpi/index.html', 'analisereceb.js', 'expedido-n5qnad/index.html', 'expedido-n5qnad/app.js', 'tv-q7m4xk/index.html', 'tv-q7m4xk/app.js', 'tv-q7m4xk/etiquetas.html', 'inicio.js']) assert.doesNotMatch(ler(n), /YL_TOKEN|TokenJms\.guardar\(/, n + ': a janela de colar é uma só, a do menu');
+  assert.match(ler('menu.js'), /\.entrada \.apaga,\.entrada \.fecha\{display:none\}/, 'a entrada não tem saída sem o token'); assert.equal((await fetch(sim.url + '/api/tv/jms')).status, 401);
 });
 
 test('ninguém precisa digitar a chave da TV: nenhuma página pede', () => {
@@ -38,5 +37,15 @@ test('ninguém precisa digitar a chave da TV: nenhuma página pede', () => {
 
 test('simulado: um endereço só para tudo, como no ar', async () => {
   const p = await fetch(sim.url + '/api/planilha', { headers: { authToken: TOKEN } }); assert.equal(p.status, 200); assert.equal((await fetch(sim.url + '/api/tv/estado')).status, 401);
-  const e = await fetch(sim.url + '/api/tv/entrar', { method: 'POST', body: JSON.stringify({ chave: CHAVE }) }); assert.equal(e.status, 200); assert.equal((await fetch(sim.url + '/api/tv/estado', { headers: { cookie: e.headers.get('set-cookie').split(';')[0] } })).status, 200);
+  const e = await fetch(sim.url + '/api/tv/token', { method: 'POST', body: JSON.stringify({ token: TOKEN }) }); assert.equal(e.status, 200); assert.equal((await fetch(sim.url + '/api/tv/estado', { headers: { cookie: e.headers.get('set-cookie').split(';')[0] } })).status, 200);
+});
+
+test('ícones: um conjunto só, sem emoji nas páginas do menu, e cada sinal das regras tem desenho', () => {
+  const I = require('../public/icones.js'), arqs = ['index.html', 'inicio.js', 'menu.js', 'gestao.js', 'analisereceb.js', 'kpi/index.html', 'expedido-n5qnad/index.html', 'expedido-n5qnad/app.js', 'tv-q7m4xk/index.html', 'tv-q7m4xk/mapa.js', 'tv-q7m4xk/etiquetas.html', 'tv-q7m4xk/etiquetas.js'];
+  for (const n of arqs) { const h = ler(n).replace(/©/g, ''), semSinal = n === 'inicio.js' ? h.replace(/'[⏰📦]'/gu, '') : h; assert.doesNotMatch(semSinal, /\p{Extended_Pictographic}/u, n + ' com emoji'); for (const m of h.matchAll(/data-ico="([^"]*)"|\bIcone\('([^']*)'\)/g)) assert.ok(I.nomes.includes(m[1] || m[2]), n + ': ícone que não existe: ' + (m[1] || m[2])); }
+  for (const m of ler('tv-q7m4xk/regras.js').matchAll(/por\(v, [^']*?'([^']+)', /g)) assert.ok(I.sinais.includes(m[1]), 'sinal sem desenho: ' + m[1]);
+});
+
+test('escala: a mesma em todas as páginas do menu, e a impressão no tamanho cheio', () => {
+  const m = ler('menu.css'); assert.match(m, /--escala:\.85/); assert.match(m, /@media print\{:root\{[^}]*--escala:1\}/); for (const n of ['index.html', 'kpi/index.html', 'expedido-n5qnad/index.html', 'tv-q7m4xk/index.html', 'tv-q7m4xk/etiquetas.html']) assert.match(ler(n), /\/menu\.css[\s\S]*\/icones\.js[\s\S]*\/menu\.js/, n);
 });

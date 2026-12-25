@@ -131,7 +131,7 @@
   const soletra = (s) => String(s).split('').join(' ');
   const fraseDe = (x, k) => (k === 'alerta' ? 'Atenção. Faltam ' + Math.max(1, E.PRAZO_MIN - x.sit.min) + ' minutos para vencer o prazo. ' : 'Prazo vencido. Expedido e não chegou. ') +
     'Rota ' + (x.t.nome || x.origem + ' para C G E').replace(/[-_>→]+/g, ' ') + '. I D ' + soletra(x.t.id) + '. ' + x.pend + ' remessas sem descarga.';
-  function botaoVoz() { $('voz').textContent = S.voz ? '🔊 Som da TV ligado' : '🔇 Som da TV desligado'; }
+  function botaoVoz() { $('voz').innerHTML = S.voz ? Icone('som') + 'Som da TV ligado' : Icone('mudo') + 'Som da TV desligado'; }
   // sirene gerada no próprio navegador (sem arquivo de áudio)
   let audio = null;
   function sirene(vencido) {
@@ -196,11 +196,11 @@
   function quadroAlertas() {
     const l = noAr();
     $('alertas').className = l.length ? 'soando' : '';
-    $('alertas').innerHTML = !l.length ? '' : `<div class="alT"><b>⚠ ${nf(l.length)} ${l.length === 1 ? 'veículo pede' : 'veículos pedem'} ação no recebimento</b><button type="button" data-ciente="*">${l.length > 1 ? 'Ciente de todos' : 'Ciente'}</button></div>` +
+    $('alertas').innerHTML = !l.length ? '' : `<div class="alT"><b>${Icone('alerta')} ${nf(l.length)} ${l.length === 1 ? 'veículo pede' : 'veículos pedem'} ação no recebimento</b><button type="button" data-ciente="*">${l.length > 1 ? 'Ciente de todos' : 'Ciente'}</button></div>` +
       l.slice(0, 6).map((x) => `<div class="al ${x.sit.fase}"><span class="alF">${x.sit.fase === 'alerta' ? 'PRÉ-ALERTA' : 'TEMPO ESGOTADO'}</span><span class="alC" data-fim="${fimDoPrazo(x)}"></span>
         <span class="alI"><b>${esc(x.t.placa || '—')}</b> · ${esc(x.origem)} → CGE · ID ${esc(x.t.id)} · <b>${nf(x.pend)}</b> remessas</span>${l.length > 1 ? `<button type="button" data-ciente="${esc(idAlerta(x))}">Ciente</button>` : '<span></span>'}</div>`).join('') +
       (l.length > 6 ? `<div>e mais ${nf(l.length - 6)} na lista</div>` : '');
-    document.title = (l.length ? '⚠ (' + l.length + ') ' : '') + 'Expedido e Não Chegou · CGE';
+    document.title = (l.length ? '(' + l.length + ') ' : '') + 'Expedido e Não Chegou · CGE';
     tique();
   }
 
@@ -472,9 +472,9 @@
     if (!todos.length) return alert('Nenhum veículo no período.');
     const partes = [[]]; let n = 0;
     for (const x of l) { if (n && n + x.c.falta > POR_ARQUIVO) { partes.push([]); n = 0; } partes[partes.length - 1].push(x); n += x.c.falta; }
-    const quando = carimbo(), botao = $('tudo'); botao.disabled = true;
+    const quando = carimbo(), botao = $('tudo'), diz = botao.querySelector('span'); botao.disabled = true;
     try {
-      botao.textContent = 'Preparando…'; await comExcel();
+      diz.textContent = 'Preparando…'; await comExcel();
       for (let p = 0; p < partes.length; p++) {
         botao.textContent = 'Gerando ' + (p + 1) + ' de ' + partes.length + '…';
         await new Promise((r) => setTimeout(r, 50));
@@ -490,7 +490,7 @@
         partes[p].forEach((v, i) => folha(wb, abas[i], COLS, v.ls.filter((x) => x.falta && x.g.deslacre).flatMap(remessas)));
         await salvar(`Expedido_nao_chegou_CGE_${quando}${partes.length > 1 ? '_parte' + (p + 1) : ''}.xlsx`, wb);
       }
-    } finally { botao.disabled = false; botao.textContent = 'Excel de todos os veículos'; }
+    } finally { botao.disabled = false; diz.textContent = 'Excel de todos os veículos'; }
   }
   function ver(k) {
     const v = achar(k); if (!v) return; S.vendo = k;

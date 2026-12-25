@@ -12,8 +12,8 @@
 <body>
 <header class="barra">
   <h1>Fila do pátio</h1><p id="info" role="status"></p>
-  <form id="fPrio"><input id="idPrio" placeholder="ID para priorizar" aria-label="ID da viagem para priorizar" autocomplete="off" spellcheck="false"><button>★ Priorizar</button></form>
-  <button id="novas" disabled>Imprimir novas</button><button id="todas" disabled>Imprimir todas</button>
+  <form id="fPrio"><input id="idPrio" placeholder="ID para priorizar" aria-label="ID da viagem para priorizar" autocomplete="off" spellcheck="false"><button><i data-ico="prioridade"></i>Priorizar</button></form>
+  <button id="novas" disabled><i data-ico="imprimir"></i><span>Imprimir novas</span></button><button id="todas" disabled><i data-ico="imprimir"></i>Imprimir todas</button>
   <label><input type="checkbox" id="auto"> Abrir a impressão quando chegar veículo</label>
 </header>
 <p id="erro" class="erro" role="alert" hidden></p>
@@ -23,6 +23,7 @@
 <main id="folhas"></main>
 <script src="/tokenjms.js"></script>
 <script src="/memoria.js"></script>
+<script src="/icones.js"></script>
 <script src="/menu.js"></script>
 <script src="regras.js"></script>
 <script src="comum.js"></script>

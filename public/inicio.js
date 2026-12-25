@@ -82,10 +82,9 @@
   }
 
   // ---------- TV ----------
-  let mandado = 0;
   async function lerTv() {
     const V = S.tv; V.em = Date.now();
-    try { V.est = await C.atualizar(); V.erro = ''; V.status = 200; if (V.est.fontes.jms.token !== 'ok' && temToken() && Date.now() - mandado > MIN) { mandado = Date.now(); window.Menu.mandarTv(); } }   // o servidor reiniciou e esqueceu o token: manda o deste navegador
+    try { V.est = await C.atualizar(); V.erro = ''; V.status = 200; }
     catch (e) { V.status = e.status; V.erro = e.message; if (e.status === 401 || e.status === 403 || e.status === 503) V.est = null; }
   }
 
@@ -121,7 +120,7 @@
     if (r) for (const x of [...r.alerta, ...r.vencido]) out.push({ sev: 1, ic: x.sit.fase === 'alerta' ? '⏰' : '📦', id: x.t.id, ti: `${x.origem} · ${x.t.id}`, d: `${plural(x.pend, 'remessa', 'remessas')} sem descarga: ${x.sit.fase === 'alerta' ? `faltam ${span(Math.max(1, E.PRAZO_MIN - x.sit.min))} para as 5 h` : 'passou das 5 h'}`, h: '/expedido-n5qnad/?busca=' + encodeURIComponent(x.t.id) });
     if (l) for (const a of R.porVeiculo(R.alertas(l, hoje, hoje, agora))) { const v = l.find((x) => x.id === a.id), j = out.find((x) => x.id === a.id), h = v && v.pos ? '/tv-q7m4xk/?mapa=' + encodeURIComponent(a.id) : '/tv-q7m4xk/'; if (j) j.d += ' · ' + duracoes(a.d); else out.push({ sev: a.sev, ic: a.ic, id: a.id, ti: a.ti, d: duracoes(a.d), h }); }
     out.sort((a, b) => a.sev - b.sev); const u = out.filter((x) => x.sev === 1).length; $('atN').hidden = !out.length; $('atN').textContent = out.length; $('atN').title = u ? plural(u, 'urgente', 'urgentes') : '';
-    const pode = l || r, max = todosAl ? out.length : estreita.matches ? 3 : 12; por(document.querySelector('#atencao .c'), out.length ? `<ul class="al">${out.slice(0, max).map((a) => `<li class="s${a.sev}"><a href="${a.h}"><i>${a.ic}</i><span><b>${esc(a.ti)}</b><small>${esc(a.d)}</small></span></a></li>`).join('')}</ul>${out.length > max ? `<button type="button" class="bt" data-al>Mostrar os ${out.length}</button>` : ''}` : nada(pode ? 'Nada pedindo atenção agora.' : 'Aparece quando o JMS ou a TV estiverem ligados.'));
+    const pode = l || r, max = todosAl ? out.length : estreita.matches ? 3 : 12; por(document.querySelector('#atencao .c'), out.length ? `<ul class="al">${out.slice(0, max).map((a) => `<li class="s${a.sev}"><a href="${a.h}">${Icone.de(a.ic)}<span><b>${esc(a.ti)}</b><small>${esc(a.d)}</small></span></a></li>`).join('')}</ul>${out.length > max ? `<button type="button" class="bt" data-al>Mostrar os ${out.length}</button>` : ''}` : nada(pode ? 'Nada pedindo atenção agora.' : 'Aparece quando o JMS ou a TV estiverem ligados.'));
   }
   function desenhar() {
     const V = S.tv, agora = C.agora(), hoje = R.diaOp(agora), l = V.est && C.dados() ? R.juntar(C.dados(), agora) : null, r = temToken() && S.exp.v.size ? resumoExp() : null, F = V.est && V.est.fontes;
@@ -158,7 +157,6 @@
   G.ouvir((c) => { if ('lendoEm' in c) S.exp.lendoEm = c.lendoEm; if (c.enc) { S.exp.enc = c.enc; desenhar(); } if (c.lidoEm && !S.exp.lendo) guardadosExp().then(desenhar, () => {}); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ciclo(); });
   (async () => {
-    try { await C.chaveDoEndereco(); } catch (e) { S.tv.erro = e.message; }
     desenhar(); ciclo(); setInterval(ciclo, 5e3); setInterval(() => { if (!document.hidden) desenhar(); }, 15e3);
   })();
 })();
