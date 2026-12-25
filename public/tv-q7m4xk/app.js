@@ -25,6 +25,7 @@
     return idade > LIMITE[k] ? 'parada desde ' + horaMs(f.em) : idade < 90e3 ? 'agora' : 'há ' + span(idade / 6e4);
   }
   /** o token do JMS só entra colado à mão: sem ele, ou vencido, os avisos trazem o botão que abre a janela */
+  const lendoTechis = () => !!est && !est.fontes.techis.em && !est.fontes.techis.erro;   // primeira leitura depois de o servidor subir
   const pedeToken = () => !!est && /^(falta|vencido)$/.test(est.fontes.jms.token);
   function fontes() {
     if (!est) return;
@@ -87,13 +88,13 @@
   function patio() {
     const q = R.fila(l, C.prioridades()), pr = new Set(C.prioridades()), el = $('vivoCorpo'); $('vivoPag').textContent = q.length ? `${q.length} na fila` : '';
     const chegou = (v) => (v.chegou ? `${v.ate ? 'no pátio às' : 'chegou'} ${dmhm(v.chegou)} · ${v.fonte}${v.semCheckin ? ', sem check-in' : ''}` : 'sem hora de chegada');
-    por(el, q.length ? `<div class="cabe ${q.length > 4 ? 'col2' : ''}">` + q.map((v, i) => `<div class="fila ${i ? '' : 'prox1'} ${v.chegou && R.entre(v.chegou, agora) > R.SLA_MIN ? 'atr' : ''}"><i>${i ? i + 1 + 'º' : 'PRÓXIMO'}</i><b>${v.prio || pr.has(v.id) ? '★ ' : ''}${esc(v.origem || v.id)}</b><em>${v.chegou ? (v.ate ? '≥ ' : '') + ha(v.chegou) : ''}</em><small>${placas(v)}<b>${v.prev ? fmtN(v.prev) + ' pacotes' : 'sem quantidade'}</b></small><small><span>${esc(v.id)}</span><span>${esc(chegou(v))}</span></small></div>`).join('') + '</div>' : '<p class="vazio">Ninguém na fila.</p>');
+    por(el, q.length ? `<div class="cabe ${q.length > 4 ? 'col2' : ''}">` + q.map((v, i) => `<div class="fila ${i ? '' : 'prox1'} ${v.chegou && R.entre(v.chegou, agora) > R.SLA_MIN ? 'atr' : ''}"><i>${i ? i + 1 + 'º' : 'PRÓXIMO'}</i><b>${v.prio || pr.has(v.id) ? '★ ' : ''}${esc(v.origem || v.id)}</b><em>${v.chegou ? (v.ate ? '≥ ' : '') + ha(v.chegou) : ''}</em><small>${placas(v)}<b>${v.prev ? fmtN(v.prev) + ' pacotes' : 'sem quantidade'}</b></small><small><span>${esc(v.id)}</span><span>${esc(chegou(v))}</span></small></div>`).join('') + '</div>' : `<p class="vazio">${lendoTechis() ? 'Lendo quem já chegou…' : 'Ninguém na fila.'}</p>`);
     caber(el, 0.6);
   }
   let abrirNoMapa = M.pedido(); const viagemNoMapa = M.viagemPedida();
   function aCaminho() {
     const v = vindo().sort((a, b) => (kmDe(a) === null ? 1e9 : kmDe(a)) - (kmDe(b) === null ? 1e9 : kmDe(b))), el = $('veicCorpo'); $('veicPag').textContent = v.length ? `${v.length} a caminho` : '';
-    const dist = (x) => { const k = kmDe(x); return k !== null ? `<em>${x.kmAprox ? '≈ ' : ''}${fmtN(k)} km</em>` : `<em class="sem">${x.sinal === null ? 'sem posição' : 'sem sinal há ' + span(x.sinal)}</em>`; };
+    const dist = (x) => { const k = kmDe(x); return k !== null ? `<em>${x.kmAprox ? '≈ ' : ''}${fmtN(k)} km</em>` : `<em class="sem">${x.sinal === null ? (lendoTechis() ? 'lendo…' : 'sem posição') : 'sem sinal há ' + span(x.sinal)}</em>`; };
     const quando = (x) => (!x.eta.h ? '' : x.eta.vencida ? `era para ${dmhm(x.eta.h)}` : `chega ${dmhm(x.eta.h)}${/^plano/.test(x.eta.f) ? ' (plano)' : ''}`);
     por(el, v.length ? `<div class="cabe ${v.length > 5 ? 'col2' : ''}">` + v.map((x) => `<div class="lv ${x.atrasado ? 'atr' : ''}"><b>${esc(nome(x))}</b>${dist(x)}<small><span>${esc(x.id)}</span><span>${quando(x)}</span>${placas(x)}</small></div>`).join('') + '</div>' : '<p class="vazio">Nenhum caminhão a caminho.</p>');
     caber(el, 0.6); pinos(v); M.desenhar({ vem: v, fila: R.fila(l, C.prioridades()), doca: l.filter((x) => x.sit === 'descg'), agora, nome, kmDe, fundo: est.mapa, aviso: $('msg').hidden ? '' : ($('msg').firstChild || {}).textContent || '', pedeToken: pedeToken(), semToken: est.fontes.jms.token !== 'ok' && !est.fontes.jms.em });
