@@ -18,11 +18,14 @@
   const up = (s) => txt(s).toUpperCase();
   const num = (x) => { if (typeof x === 'number') return Number.isFinite(x) ? x : 0; const n = Number(txt(x).replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
   // horários são texto 'AAAA-MM-DD HH:MM:SS' no horário de Brasília; ms() serve só para diferença
-  const ms = (s) => (s ? Date.parse(s.slice(0, 10) + 'T' + (s.slice(11, 19) || '00:00:00') + 'Z') : NaN);
-  const deMs = (n) => new Date(n).toISOString().slice(0, 19).replace('T', ' ');
+  // o servidor faz isto centenas de milhares de vezes por minuto: a data de cada dia é calculada uma vez só
+  const DOIS = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')), diaMs = new Map(), msDia = new Map(), guarda = (m, k, v) => { if (m.size > 3000) m.clear(); m.set(k, v); return v; };
+  const inicioDia = (d) => { const x = diaMs.get(d); return x === undefined ? guarda(diaMs, d, Date.parse(d + 'T00:00:00Z')) : x; };
+  const ms = (s) => { if (!s) return NaN; const d = inicioDia(s.slice(0, 10)); if (s.length <= 10) return d; if (s.length < 19) return Date.parse(s.slice(0, 10) + 'T' + s.slice(11, 19) + 'Z'); const n = (i) => (s.charCodeAt(i) - 48) * 10 + s.charCodeAt(i + 1) - 48; return d + (n(11) * 3600 + n(14) * 60 + n(17)) * 1e3; };
+  const deMs = (n) => { const t = Math.floor(n / 1e3), k = Math.floor(t / 86400); let d = msDia.get(k); if (d === undefined) d = guarda(msDia, k, new Date(k * 864e5).toISOString().slice(0, 10)); const r = t - k * 86400; return d + ' ' + DOIS[Math.floor(r / 3600)] + ':' + DOIS[Math.floor(r / 60) % 60] + ':' + DOIS[r % 60]; };
   const soma = (s, min) => (s ? deMs(ms(s) + min * 6e4) : '');
   const entre = (a, b) => Math.round((ms(b) - ms(a)) / 6e4);
-  const somaDia = (d, n) => deMs(Date.parse(d + 'T00:00:00Z') + n * 864e5).slice(0, 10);
+  const somaDia = (d, n) => deMs(inicioDia(d) + n * 864e5).slice(0, 10);
   const agoraBR = (t) => deMs((t === undefined ? Date.now() : t) - 3 * 3600e3);
   const total = (l, k) => l.reduce((s, x) => s + (x[k] || 0), 0);
   function km(a, b) { const r = (x) => (x * Math.PI) / 180, h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); }

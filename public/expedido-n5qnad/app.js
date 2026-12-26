@@ -301,7 +301,7 @@
     $('prog').style.width = Math.round(S.prog * 100) + '%';
     $('erro').textContent = S.erro;
     const fora = Expurgo.todos().size; $('exp').textContent = 'Desconsiderar' + (fora ? ' (' + nf(fora) + ')' : '');
-    $('status').textContent = [S.msg, S.planErro, fora && nf(fora) + (fora === 1 ? ' item desconsiderado' : ' itens desconsiderados'), !S.lendo && S.lidoEm && !S.erro && 'Lido às ' + E.agoraBR(S.lidoEm).slice(11, 16) + ' · relê sozinho a cada 2 min · deixe esta aba aberta'].filter(Boolean).join(' · ');
+    $('status').textContent = [S.msg, S.planErro, fora && nf(fora) + (fora === 1 ? ' item desconsiderado' : ' itens desconsiderados'), !S.lendo && S.lidoEm && !S.erro && 'Lido às ' + E.agoraBR(S.lidoEm).slice(11, 16) + ' · atualiza sozinho a cada 30 s'].filter(Boolean).join(' · ');
   }
   function cards(dir) {
     const l = veiculos(dir), f = $('fsit').value, n = (k) => l.filter((v) => v.sit.chave === k).length;
