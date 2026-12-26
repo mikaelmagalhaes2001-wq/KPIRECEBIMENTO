@@ -84,13 +84,22 @@
   /** o que ficou sem bipe na viagem e o veículo já fechou: cada remessa é procurada no histórico do JMS. Primeiro o período da tela, depois hoje */
   let conferencia = false;
   async function conferir() {
-    if (conferencia || !(await salvo())) return; conferencia = true; const tela = () => $('de').value + $('ate').value + TokenJms.estado(), era = tela(), h = hoje(), do1 = (de, ate) => lidas().map((t) => E.recorte(t, de, ate, h)).filter(Boolean); let pintou = Date.now();
+    if (conferencia || !(await salvo())) return; conferencia = true; const kTela = chaveTela(), inteira = !S.novos.size && S.leu === kTela; S.totRem = 0; const tela = () => $('de').value + $('ate').value + TokenJms.estado(), era = tela(), h = hoje(), do1 = (de, ate) => lidas().map((t) => E.recorte(t, de, ate, h)).filter(Boolean); let pintou = Date.now();
     try {
       for (const viagens of [do1($('de').value, $('ate').value), do1(h, h)]) await E.conferir({ viagens, sabe: S.sabe, vale: () => era === tela(), gravar: (id, c) => Guarda.gravar({ ['c:' + id]: c }), pedir: async (base, l) => {
         const r = await fetch('/api/chegou', { method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(120000), headers: { authToken: ((await salvo()) || {}).valor, 'Content-Type': 'application/json' }, body: JSON.stringify({ base, l }) }), j = await r.json();
         if (r.status === 401) throw Object.assign(new SemSessao('o JMS recusou o token'), { semSessao: true }); if (!r.ok) throw new Error(j.erro); return j.r;
-      }, avancou: (n) => { S.conferindo = n; if (Date.now() - pintou > 1500 || !n) { pintou = Date.now(); avisar(); desenhar(); } } });
-    } catch (_) { /* sem token: a leitura das viagens já avisa */ } finally { conferencia = false; S.conferindo = 0; avisar(); desenhar(); if (era !== tela()) conferir(); }
+      }, avancou: (n) => { S.conferindo = n; S.totRem = Math.max(S.totRem || 0, n); if (Date.now() - pintou > 1500 || !n) { pintou = Date.now(); avisar(); desenhar(); } } });
+    } catch (_) { /* sem token: a leitura das viagens já avisa */ } finally { conferencia = false; S.conferindo = 0; if (inteira && kTela === chaveTela()) S.conferiu = kTela; else if (!S.lendo && !S.novos.size && S.aberta !== chaveTela()) setTimeout(conferir, 300); avisar(); desenhar(); if (era !== tela()) conferir(); }
+  }
+  // ---------- tela de carregamento: só abre com a lista, os veículos do período e as remessas que faltam conferidas ----------
+  const chaveTela = () => $('de').value + '|' + $('ate').value;
+  function carga() {
+    const k = chaveTela(); if (S.aberta === k) return; const lista = S.leu === k, tot = lista ? S.totVeic : 1, faz = lista ? tot - S.novos.size : 0, n = S.totRem || 0, conf = S.conferiu === k && !conferencia;
+    const pronto = lista && !S.novos.size && conf && !S.erro, erro = S.erro && !$('token').classList.contains('falta') ? S.erro : '';
+    if (!pronto && window.Carga.aberta()) { const [a, b] = (S.aberta || k).split('|'); window.Carga.cobrir('exp'); if (S.aberta) window.Carga.voltar('Voltar para ' + (a === b ? a.split('-').reverse().join('/') : a.split('-').reverse().slice(0, 2).join('/') + ' a ' + b.split('-').reverse().slice(0, 2).join('/')), () => { $('de').value = a; $('ate').value = b; window.Carga.por('exp', [], true); desenhar(); ler(true); }); }   // já estava lido: abre na hora e confere por trás
+    window.Carga.por('exp', [{ n: 'Lista de veículos no JMS', feito: lista ? 1 : 0, de: 1, erro: erro }, { n: 'Remessas de cada veículo no JMS', feito: faz, de: Math.max(1, tot), nota: lista ? '' : 'na fila', erro: S.falhou ? nf(S.falhou) + ' não lidos: tentando de novo' : '' }, { n: 'Remessas que faltam, procuradas uma a uma no JMS', feito: conf ? 1 : n ? n - S.conferindo : 0, de: conf ? 1 : n || 1, nota: n ? '' : 'na fila' }], pronto);
+    if (pronto) S.aberta = k;
   }
   async function ler(tudo) {
     if (TokenJms.estado() === 'lendo') await TokenJms.conferir();   // primeira vez neste aparelho: o servidor diz se o sistema já tem token
@@ -101,6 +110,7 @@
     const cal = E.agoraBR().slice(0, 10), ateCal = E.somaDia($('ate').value, 1);   // o dia operacional termina às 06:00 do dia seguinte
     let faixas = [[E.somaDia($('de').value, -6), ateCal < cal ? ateCal : cal], [E.somaDia(cal, -6), cal]].sort();
     if (faixas[1][0] <= E.somaDia(faixas[0][1], 1)) faixas = [[faixas[0][0], faixas[0][1] > faixas[1][1] ? faixas[0][1] : faixas[1][1]]];
+    const kTela = chaveTela(); if (S.aberta !== kTela) { S.conferiu = ''; S.totRem = 0; }
     S.lendo = true; S.erro = ''; S.prog = 0.03; S.msg = 'lendo a lista de viagens…'; desenhar();
     if (tudo) S.forcar = Date.now();
     if (await salvo()) Guarda.gravar({ lendoEm: Date.now() }).catch(() => {});   // a página principal não lê junto
@@ -115,7 +125,7 @@
       const fila = lista.filter((v) => { if (ordem.get(v.id) === null) return false; const t = S.cache.get(v.id); return E.precisaReler(t && completar(t), v) || E.msBR(t.lidoEm) < S.forcar - 1000; });
       const limite = Date.now() + 100e3;   // lê em fatias: a cada 100 s volta à lista de viagens, com o prazo correndo na frente
       const total = fila.length; let feitas = 0, inteiro = false;
-      S.novos = new Set(fila.filter((v) => ordem.get(v.id) < 3 && !S.cache.has(v.id)).map((v) => v.id)); S.listou = true; desenhar();   // enquanto não zera, a tela avisa que o número é parcial
+      S.novos = new Set(fila.filter((v) => ordem.get(v.id) < 3 && !S.cache.has(v.id)).map((v) => v.id)); S.listou = true; if (S.leu !== kTela) { S.leu = kTela; S.totVeic = S.novos.size; } desenhar();   // enquanto não zera, a tela avisa que o número é parcial
       // primeiro o que corre o prazo e o que foi deslacrado no período; depois as viagens mais novas
       const peso = (v) => { const t = S.cache.get(v.id); return t && E.linhas([completar(t)]).some((x) => x.sit.fase === 'prazo' || x.sit.fase === 'alerta') ? 0 : ordem.get(v.id); };
       fila.sort((a, b) => peso(a) - peso(b) || String(b.r.actualDepartureTime || b.r.plannedDepartureTime).localeCompare(String(a.r.actualDepartureTime || a.r.plannedDepartureTime)));
@@ -132,7 +142,7 @@
         }
       }));
       if (!vale()) return;
-      resta = feitas > falhas ? fila.length : 0;
+      resta = feitas > falhas ? fila.length : 0; S.falhou = falhas; if (falhas && S.novos.size && !resta && (S.voltas = (S.voltas || 0) + 1) < 3) resta = falhas; else if (!resta) { S.voltas = 0; if (falhas) S.novos.clear(); }   // três tentativas; depois abre dizendo quantos faltaram
       S.lidoEm = Date.now(); S.msg = resta ? 'faltam ' + nf(resta) + ' veículos do período' : falhas ? falhas + (falhas === 1 ? ' veículo não lido; tento de novo' : ' veículos não lidos; tento de novo') : '';
       await Guarda.gravar({ ids: S.ids, prazo: S.prazo, lidoEm: Date.now() });
       avisar();
@@ -276,6 +286,7 @@
     }
   }
   function andamento() {
+    carga();
     $('vivo').className = 'vivo' + (S.lendo ? ' ler' : S.erro ? ' par' : '');
     $('vivo').textContent = S.lendo ? 'LENDO O JMS…' : S.erro ? 'SEM LEITURA' : 'AO VIVO';
     $('prog').style.width = Math.round(S.prog * 100) + '%';

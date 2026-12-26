@@ -12,7 +12,7 @@ async function inteira(api, caminho, id, codigo, total) {
 }
 
 function criarCargas(relogio = Date.now) {
-  const lidas = new Map(), saidas = new Map();   // id -> { sig, em, q, d: { base: pacotes }, erro } | id -> { para, t, n, d }
+  const lidas = new Map(), saidas = new Map(), vezes = new Map();   // id -> { sig, em, q, d: { base: pacotes }, erro } | id -> { para, t, n, d }
 
   /** a = { id, rota: [códigos das paradas antes do CGE], direto } */
   async function uma(api, a) {
@@ -37,7 +37,7 @@ function criarCargas(relogio = Date.now) {
     let falhas = 0, boas = 0, ultimo = null;
     for (const a of alvos) {
       const g = lidas.get(a.id); if (g && relogio() - g.em < (g.erro ? DESCANSO : VALE)) continue;
-      try { if (await uma(api, a)) avisar(); boas++; } catch (e) { if (e.status === 401) throw e; falhas++; ultimo = e; if (g) Object.assign(g, { erro: true, em: relogio() }); else lidas.set(a.id, { erro: true, em: relogio(), q: 0, d: null }); }
+      try { if (await uma(api, a)) avisar(); boas++; vezes.delete(a.id); } catch (e) { if (e.status === 401) throw e; falhas++; vezes.set(a.id, (vezes.get(a.id) || 0) + 1); ultimo = e; if (g) Object.assign(g, { erro: true, em: relogio() }); else lidas.set(a.id, { erro: true, em: relogio(), q: 0, d: null }); }
     }
     if (falhas && !boas) throw ultimo; return falhas;
   }
@@ -57,7 +57,7 @@ function criarCargas(relogio = Date.now) {
     }
     return alvos.filter((v) => !saidas.has(v.id)).length;
   }
-  return { ler, aprender, cargas: () => Object.fromEntries([...lidas].map(([id, g]) => [id, g.d ? { q: g.q, d: g.d } : { erro: true }])), embarques: () => [...saidas.values()].filter((x) => x.n) };
+  return { ler, aprender, falhou: (id) => vezes.get(id) || 0, cargas: () => Object.fromEntries([...lidas].map(([id, g]) => [id, g.d ? { q: g.q, d: g.d } : { erro: true }])), embarques: () => [...saidas.values()].filter((x) => x.n) };
 }
 
 module.exports = { criarCargas };

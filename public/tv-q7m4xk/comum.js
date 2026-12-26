@@ -15,16 +15,21 @@
     if (!r.ok || !j) throw Object.assign(new Error((j && j.erro) || 'o servidor da página respondeu ' + r.status), { status: r.status });
     return j;
   }
+  const SEGURA = 4 * 60e3; let pronta = false, presaEm = 0, ultimo = null; const Tela = root.Carga;
   let versao = '', dados = null, delta = 0, ordem = null, versaoOrdem = '';
   /** hora de Brasília pelo relógio do servidor: relógio errado no computador da TV não muda conta nenhuma */
   const agora = () => R.agoraBR(Date.now() + delta);
-  /** pergunta ao servidor; dados só vêm quando mudaram. rota 'ordem' traz também o que a Ordem de descarga usa */
+  /** pergunta ao servidor; dados só vêm quando mudaram. rota 'ordem' traz também o que a Ordem de descarga usa.
+      Só entram números de leitura completa: com caminhão novo ou servidor reiniciado, fica a última leitura inteira até a nova terminar (no máximo 4 min; depois a tela de carregamento volta) */
   async function atualizar(rota = 'estado') {
-    const onde = () => `${rota}?v=${versao}` + (rota === 'ordem' ? '&o=' + versaoOrdem : ''); const t0 = Date.now(), r = await pedir(onde()); delta = r.agora - (t0 + Date.now()) / 2;
-    acertarPrior(r.prior);
+    const onde = () => `${rota}?v=${versao}` + (rota === 'ordem' ? '&o=' + versaoOrdem : ''); const t0 = Date.now(), r = await pedir(onde()).catch((e) => { if (Tela && e.status === 401) { pronta = false; Tela.cobrir('tv'); Tela.motivo('O sistema está sem token do JMS.', true); } else if (Tela && !Tela.aberta()) Tela.motivo(e.message[0].toUpperCase() + e.message.slice(1) + '. Tentando de novo.'); throw e; }); delta = r.agora - (t0 + Date.now()) / 2;
+    acertarPrior(r.prior); const L = r.leitura || { passos: [], completa: true };
+    if (pronta && !L.completa) { presaEm = presaEm || Date.now(); if (Date.now() - presaEm < SEGURA) return Object.assign({}, ultimo, { novo: false, relendo: true }); if (Tela) Tela.cobrir('tv'); }
+    pronta = L.completa; presaEm = 0;
     if (r.dados) { dados = r.dados; versao = r.versao; primeiraVez(dados.techis); }
     if (r.ordem) { ordem = r.ordem; versaoOrdem = r.versaoOrdem; }
-    return { fontes: r.fontes, app: r.app, mapa: r.mapa, novo: !!r.dados || !!r.ordem };
+    if (Tela) { Tela.motivo(''); Tela.por('tv', L.passos, L.completa); }
+    return (ultimo = { fontes: r.fontes, app: r.app, mapa: r.mapa, novo: !!r.dados || !!r.ordem, completa: L.completa });
   }
   /** prioridades marcadas nas etiquetas: valem em todas as telas. Vale a lista mais nova; o servidor esquece a dele ao reiniciar e recebe a deste aparelho de volta */
   const prior = () => { const p = ler('prior', null); return p && Array.isArray(p.l) ? p : { l: [], em: 0 }; };

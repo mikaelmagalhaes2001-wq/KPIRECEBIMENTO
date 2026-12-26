@@ -22,7 +22,7 @@ Os tempos de cada viagem que chega ao MG CGE (as que terminam aqui e as que para
 | Espera no pátio | chegada real → deslacre | sem limite, só mede |
 | Descarga | deslacre → fim da descarga da operação | máximo de 3 h |
 
-Quando o JMS não tem a chegada, o deslacre ou o fim da descarga, valem o CHECK-IN, o DESLACRE e o TÉRMINO DESCARGA da planilha CGE Controle de Pátio do Feishu (aba REC), com a marca "Feishu". Sem um dos horários a viagem aparece como "sem registro" e fica fora do percentual. Nada é estimado. Quando os dois têm o horário e a diferença passa de 15 min, vale o do JMS e a tabela mostra também o da planilha; a página Expedido e Não Chegou faz igual.
+A chegada que vale é a da **Techis**; sem ela, o check-in do JMS; sem os dois, o CHECK-IN da planilha CGE Controle de Pátio do Feishu (aba REC). Deslacre e fim da descarga são os do JMS; o DESLACRE e o TÉRMINO DESCARGA da planilha só entram quando o JMS não tem o horário, com a marca "Feishu". Sem um dos horários a viagem aparece como "sem registro" e fica fora do percentual. Nada é estimado. O check-in do JMS aparece ao lado da chegada da Techis, em vermelho quando foi feito mais de 10 min antes de o caminhão chegar.
 
 ## Visões
 
@@ -50,6 +50,33 @@ O JMS só aceita pedidos vindos do site dele, e o App Secret do Feishu não pode
 - O token do JMS é colado à mão por alguém e fica no servidor (`servidor/cofre.js`), que lê o JMS com ele para todos. As páginas nunca recebem o valor: mandam só a palavra `sistema`. Ele não vai para arquivo nem para o log.
 - O App Secret fica só no servidor. A planilha só é entregue enquanto o sistema tem um token que o JMS aceita, e só com o ID da viagem, os três horários e a lista de desconsiderados.
 - O servidor só faz consultas. Não grava nada no JMS nem na planilha.
+
+## De onde vem cada dado
+
+O JMS é a fonte principal de todos os módulos. A planilha só entra quando o JMS não tem o dado, sempre com a marca de onde veio. Conferido em 25/12/2026 em 56 viagens, contra a resposta crua do JMS: tudo igual, com no máximo 1 segundo de diferença, que é do próprio JMS.
+
+| Dado | Tela do JMS | Campo | Sem ele no JMS |
+|---|---|---|---|
+| Viagens que vêm ao CGE | Gestão de transporte primário e secundário | `tmsShipment/page`, `tmsBranchTrackingDetail/page` | aba REC da planilha |
+| Chegada planejada | Detalhe da viagem, parada 53102 | `plannedArrivalTime` | CHEGADA PLANEJADA |
+| **Chegada real** | **Techis**, se couber entre a saída da origem e o deslacre | `dataChegadaNoDestino`, `chegadaExecutada` | check-in do JMS, depois CHECK-IN da planilha |
+| Check-in | Detalhe da viagem, evento 6 na 53102 | `eventDate` | CHECK-IN, dito "no pátio" |
+| Saída da origem e lacre | Detalhe da viagem, primeira parada | `actualDepartureTime`, `lockTime` | sem registro |
+| Deslacre | Detalhe da viagem, parada 53102 | `unlockTime` | DESLACRE |
+| Fim da descarga | Detalhe da viagem, parada 53102 | `optUnloadEndTime` | TÉRMINO DESCARGA, só no KPI e no Expedido |
+| Pacotes previstos | Monitoramento de carregamento do veículo | `loading/scan/page`, um por código, só o que desce no CGE | QTD PREVISTA |
+| Pacotes recebidos | Monitoramento de descarga do veículo | `unloading/scan/page`, um por código, no 1º bipe | QTD RECEBIDA |
+| Placas, motorista e telefone | Detalhe da viagem | `plateNumber`, `driverName`, `driverContact` | planilha |
+| Posição e previsão | Techis | última posição e previsão | previsão do JMS, depois o plano com o atraso |
+| Horário ideal de saída | Tempo de Distribuição | `goodsDisperseNew` | "sem saída confirmada" |
+| Saídas e linhas | Linhas primárias e secundárias, viagens do dia | `lineMainNew`, `lineBranchNew` | não há |
+| Grupo de embarque e doca | não existe no JMS | | regra da operação, em `servidor/docas.js` |
+| Recebido, produção e expedido por hora | Consulta de bipagens | `scanRecordQuery/listPage`: descarga, ensacamento, carregamento | não há |
+| Sorter oficial | Sistema Polar Dia | `CenterEquipmentSortingVolume`, `CenterAnomalyStatistics` | bipes ao vivo da conta EQUIPAMENTO CGE |
+| Piso | Histórico de cada remessa e Monitoramento de backlog | último bipe em qualquer base | não há |
+| Expedido e não chegou | Carregado mas não descarregado, conferido no histórico da remessa | `loading/scan/list` e `page` | não há |
+
+**Tela de carregamento** (`public/carga.js`): em todas as páginas, enquanto o JMS está sendo lido, ela cobre o conteúdo e mostra o andamento; os números só aparecem com a leitura completa. O menu continua funcionando por cima dela. Depois de aberta, as atualizações correm por trás, e uma leitura nova só entra inteira. Techis ou planilha fora do ar não prendem a tela: um aviso diz o que faltou.
 
 ## Produtividade
 
@@ -79,7 +106,8 @@ Mostra, por veículo, o que foi carregado e não foi descarregado, chegando no C
 
 Tela para a TV da operação, que também funciona no celular. Ela mostra motorista, placa, telefone e a posição dos caminhões. Abre em qualquer aparelho enquanto o sistema tiver um **token do JMS** que vale; quando ele vence, pode ser colado nela ou em qualquer outro aparelho.
 
-- **Recebido:** cada pacote conta uma vez, na hora do primeiro bipe de descarga da viagem no JMS ("Monitoramento de descarga do veículo"), por qualquer conta: sorter, coletor ou balança. Não conta a etiqueta de saca. O total de bipes de quem está na doca é conferido a cada 20 s. Sem o JMS vale a QTD RECEBIDA da planilha, na hora do término. A QTD PREVISTA nunca passa por recebido. A tela diz de onde veio a conta e avisa quando o JMS para.
+- **Recebendo:** começa no deslacre do JMS e só termina quando o JMS preenche a finalização da descarga da operação (`optUnloadEndTime`). Metade das viagens nunca recebe esse campo (27 de 54, de 21 a 24/12/2026): quem já parou de bipar continua em Recebendo, marcado "parou" e "falta finalizar no JMS", e o que não veio nele não fica pendente.
+- **Recebido:** cada pacote conta uma vez, na hora do primeiro bipe de descarga da viagem no JMS ("Monitoramento de descarga do veículo"), por qualquer conta: sorter, coletor ou balança. Pacote bipado na descarga de dois caminhões entra só pelo primeiro (772 em 343.883, de 22 a 24/12/2026). Não conta a etiqueta de saca. O total de bipes de quem está na doca é conferido a cada 20 s. Sem o JMS vale a QTD RECEBIDA da planilha, na hora do término. A QTD PREVISTA nunca passa por recebido. A tela diz de onde veio a conta e avisa quando o JMS para.
 - **Previsto, pátio e fila:** previsto é a carga bipada na origem que desce no CGE, no JMS; a QTD PREVISTA da planilha CGE Controle de Pátio só vale enquanto o JMS não tem a carga. O dia do veículo é o da chegada planejada no JMS. O dia vai das 22:00 da véspera às 22:00 (T3 22h às 06h, T1 06h às 14h, T2 14h às 22h).
 - **Chegada e previsão:** a chegada é a da Techis; sem ela, o check-in; sem ele, o GPS dentro do pátio. A previsão é a da Techis, depois a do JMS e por último o plano com o atraso que a viagem já tem, sempre com a fonte ao lado.
 - **Mapa de veículos:** lista do mais perto ao mais longe com rota, ID, placas, motorista e o botão que abre o WhatsApp dele (o telefone é o do JMS). O mapa tem ruas, trânsito, satélite e escuro, anéis de 100, 250 e 500 km e rastros; tocando num caminhão aparecem o caminho que falta pela estrada, as paradas e a cidade onde ele está. `?mapa` no endereço abre direto nele.
@@ -139,6 +167,6 @@ Qualquer hospedagem que rode Node serve, desde que use HTTPS: o token do JMS via
 ## Estrutura
 
 - Celular e tablet (até 900 px de largura): todas as páginas trocam as tabelas largas por cartões, sem rolar para o lado; no computador e na TV nada muda.
-- `public/`: as páginas. `inicio.js` é a principal, `menu.js` e `menu.css` o menu de todas e `kpi/` a página do KPI, que usa os arquivos da raiz. Na pasta da TV, `regras.js` tem as contas (as mesmas no servidor e na tela), `app.js` a tela, `mapa.js` o mapa, `voz.js` os avisos falados e `etiquetas.js` a fila do pátio. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `gestao.js` as visões de gestão, `memoria.js` guarda as viagens lidas, `expurgo.js` a lista e a janela de desconsiderados, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens fixas no código que nenhuma página lê. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `guarda.js` o que fica no navegador, `tela.js` o painel, `piso.js` a lista remessa por remessa, `excel-dia.js` o Excel do dia, `planilha.js` abre a planilha do sorter, e `docas.js` e `segmentos.js` os cadastros.
+- `public/`: as páginas. `inicio.js` é a principal, `menu.js` e `menu.css` o menu de todas e `kpi/` a página do KPI, que usa os arquivos da raiz. Na pasta da TV, `regras.js` tem as contas (as mesmas no servidor e na tela), `app.js` a tela, `mapa.js` o mapa, `voz.js` os avisos falados e `etiquetas.js` a fila do pátio. `analiserecebcore.js` tem as regras dos indicadores, `analisereceb.js` a tela, `gestao.js` as visões de gestão, `memoria.js` guarda as viagens lidas, `expurgo.js` a lista e a janela de desconsiderados, `chegada.js` a regra da chegada e do check-in e `carga.js` a tela de carregamento, em todas as páginas, `tokenjms.js` guarda o token no navegador, `excel.js` baixa a biblioteca do Excel só quando alguém pede uma planilha e `ignorar.js` lista as viagens fixas no código que nenhuma página lê. Na pasta da Produtividade, `calculo.js` tem as regras, `motor.js` a leitura, `guarda.js` o que fica no navegador, `tela.js` o painel, `piso.js` a lista remessa por remessa, `excel-dia.js` o Excel do dia, `planilha.js` abre a planilha do sorter, e `docas.js` e `segmentos.js` os cadastros.
 - `servidor/`: `app.js` entrega as páginas e repassa as consultas; `feishu.js` lê a planilha; `techis.js` lê a chegada no CGE e a posição dos caminhões pelo rastreamento; `tv.js` junta tudo para a TV, com `viagens.js` (viagens a caminho no JMS), `descargas.js` (bipes de descarga) e `mapbox.js` (mapa, caminho e cidade). Para a Ordem de descarga, `saidas.js` lê as linhas e as viagens que saem, `prazos.js` o Tempo de Distribuição, `cargas.js` o destino dos pacotes e `docas.js` a regra dos grupos de embarque; as contas estão em `public/ordem-descarga/regras.js`. Para a Produtividade, `bipes.js` lê os bipes, o histórico de cada remessa e o backlog oficial, e `sorter.js` os números do sorter.
 - `test/`: testes (`npm test`) e os dados inventados.

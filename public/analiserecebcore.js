@@ -13,10 +13,12 @@
    O unloadEndTime NÃO serve de fim: é o último bipe da viagem e aparece dias depois (medido em 23/12/2026).
    Sem o actualArrivalTime, o unlockTime ou o optUnloadEndTime no JMS valem o CHECK-IN, o DESLACRE e o TÉRMINO DESCARGA da planilha CGE Controle de Pátio do Feishu
    (aba REC, pelo ID da viagem), marcados como vindos dela (pedidos de 23/12/2026). Se o JMS tiver o horário, vale sempre o do JMS.
+   A CHEGADA vale a da Techis (rastreador), depois o check-in do JMS, depois a planilha; o check-in do JMS aparece sempre ao lado dela (pedidos de 25/12/2026; regra em chegada.js).
    Medido em 17 a 23/12/2026: nas 107 viagens com o deslacre nos dois, diferença mediana de 1 min.
    Sem o horário em nenhum dos dois o indicador fica "sem registro" e fora do percentual: nada é estimado.
    SOMENTE LEITURA no JMS. Só viagens principais: as secundárias que terminam no CGE vêm sem lacre, chegada e deslacre. */
 (function (root) {
+  const H = typeof module === 'object' && module.exports ? require('./chegada.js') : root.CHEGADA;
   const BASE = '53102', CANCELADA = 5, TOL_SAIDA = 10, MAX_DESCARGA = 180;
   const VERSAO = 1;   // muda quando muda o que se guarda de cada viagem: o que foi guardado antes é relido
   const ANTES = 10, DEPOIS = 2; // o JMS filtra pela saída PLANEJADA: lê 10 dias antes (já houve viagem que chegou 8 dias depois da planejada) e 2 depois (saiu adiantada)
@@ -80,9 +82,7 @@
     return x[0] === y[0] && x.every((p) => y.includes(p));
   }
   /** chegada no CGE pelo rastreamento (Techis): { hora, ruim }. Só vale hora possível: depois da saída da origem e até o deslacre. ruim = havia hora, mas impossível */
-  function chegadaTechis(v, t) {
-    const l = (t && t.chegadas) || [], h = l.find((c) => (!v.deslacre || c <= v.deslacre) && (!v.saida || c >= v.saida)) || ''; return { hora: h, ruim: !h && l.length > 0 };
-  }
+  function chegadaTechis(v, t) { const r = H.daTechis(t && t.chegadas, v.saida, v.deslacre); return { hora: r.hora, ruim: !!r.ruim }; }
   /** confere o check-in de uma viagem que chegou. x = linha da planilha; t = resposta da Techis; tol = minutos aceitos de diferença.
       quem: igual | outro | sem (o JMS não diz quem fez). hora: igual | dif | sem (não há chegada apurada).
       A chegada apurada é a do rastreamento da Techis (pedido de 25/12/2026); sem ela, o CHECK-IN da planilha do pátio. A chegada do JMS costuma ser o próprio
@@ -95,7 +95,7 @@
     const nomes = v.motoristas || [];
     if (k.nome && nomes.some((n) => mesmoNome(n, k.nome))) r.quem = 'igual';
     else if (nomes.length && palavras(k.nome).length > 1) r.quem = 'outro';   // um nome só ("JOSE") não basta para dizer que é outra pessoa
-    const jms = v.chegada && !v.chegPlanilha ? v.chegada : '';
+    const jms = v.chegTechis ? v.chegJms : v.chegada && !v.chegPlanilha ? v.chegada : '';
     if (!r.apurado && jms && Math.abs(minutos(jms, k.quando)) > tol) Object.assign(r, { apurado: jms, fonte: 'JMS' });
     if (r.apurado) { r.dif = minutos(r.apurado, k.quando); r.hora = Math.abs(r.dif) <= tol ? 'igual' : 'dif'; }
     return Object.assign(r, { anomalia: r.quem === 'outro' || r.hora === 'dif' });
@@ -155,11 +155,23 @@
     n.dia = (n.chegada || n.deslacre).slice(0, 10); n.c = chegada(n); n.p = patio(n); n.d = descarga(n); return n;
   }
 
+  /** a viagem como vale na tela: deslacre e fim do JMS (a planilha só completa) e CHEGADA da Techis; sem ela, o check-in do JMS; sem os dois, a planilha (pedido de 25/12/2026).
+      m = Map da planilha; t = resposta da Techis para a viagem. chegJms guarda a chegada do JMS e ponto compara o check-in com a chegada (chegada.js).
+      Sem dia no JMS a viagem só entra se a Techis tiver visto a chegada: horário só da planilha não prova que chegou */
+  function valer(v0, m, t) {
+    let v = v0.dia ? comPlanilha(v0, m) : v0; const c = chegadaTechis(v, t), chk = (v0.chk && v0.chk.quando) || v0.chegada || '', x = m && m.get(v0.id.toUpperCase());
+    if (!v.dia && !(c.hora && (v.saida || v.lacre))) return v;
+    if (c.hora) { v = Object.assign({}, v, { chegada: c.hora, chegTechis: true, chegPlanilha: false }); if (!v0.dia) v = Object.assign({}, comPlanilha(v, m)); v.dia = c.hora.slice(0, 10); v.c = chegada(v); v.p = patio(v); v.d = descarga(v); } else v = Object.assign({}, v);
+    v.chegJms = v0.chegada; v.ponto = H.controle({ checkin: chk, checkinP: !chk && x && x.chegada && x.chegada !== x.deslacre ? x.chegada : '', techis: c.hora, ruim: c.ruim ? 'sim' : '', pos: (t && t.pos) || null }); if (!chk && !v.ponto.h && !c.hora) v.ponto.sit = v.deslacre ? 'sem' : '';
+    if (v.ponto.sit === 'longe' && !v.deslacre && v.ponto.km > FORA_KM) v.dia = '';   // fez o check-in e o rastreador o mostra na estrada: ainda não chegou (a mesma regra da TV)
+    return v;
+  }
+
   /** horário que o JMS e a planilha têm e não batem (mais de 15 min): { chegada?, deslacre?, fim? } com a hora da planilha, ou null. Vale o do JMS; a tela só mostra os dois */
-  const DIF_FONTES = 15;
+  const DIF_FONTES = 15, FORA_KM = 50;
   function diferente(v, m) {
     const x = m && m.get(v.id.toUpperCase()); if (!x) return null; const d = {};
-    for (const [k, veio] of [['chegada', 'chegPlanilha'], ['deslacre', 'deslPlanilha'], ['fim', 'fimPlanilha']]) if (v[k] && x[k] && !v[veio] && Math.abs(ms(v[k]) - ms(x[k])) > DIF_FONTES * 6e4) d[k] = x[k];
+    for (const [k, veio] of [['chegada', 'chegPlanilha'], ['deslacre', 'deslPlanilha'], ['fim', 'fimPlanilha']]) { const j = k === 'chegada' && v.chegTechis ? v.chegJms : v[k]; if (j && x[k] && !v[veio] && Math.abs(ms(j) - ms(x[k])) > DIF_FONTES * 6e4) d[k] = x[k]; }
     return Object.keys(d).length ? d : null;
   }
   /** nada mais muda nesta viagem: não precisa reler */
@@ -239,7 +251,7 @@
     return montar(r, (d.shipmentDetail || {}).tmsShipmentStopVOList, d);
   }
 
-  const API = { VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, checkin, mesmoNome, conferir, chegadaTechis, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, diferente, completa, resumo, porDia, listar, ler };
+  const API = { valer, VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, checkin, mesmoNome, conferir, chegadaTechis, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, diferente, completa, resumo, porDia, listar, ler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ANREC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -105,7 +105,7 @@ const quadro = (a, icone, cor, nome, n, l) => `<button type="button" class="num"
 function numeros(s) {
   const p = s.prod, rj = rejeito(s), vr = caminhoes(s.rec.viagens).length, vc = caminhoes(s.car.viagens).length, velhos = piso ? piso.antigas + piso.porDia.filter((d) => d.idade).reduce((n, d) => n + d.n, 0) : 0;
   return quadro('rec', '', COR.rec, 'Recebido', fmt(s.rec.total), [ritmo(s.rec.total, s), comparar((d, h) => d.rec.horas[h].n)]) + quadro('pro', '', COR.pro, 'Produção', fmt(p.total), [ritmo(p.total, s), comparar((d, h) => d.prod.horas[h].total)]) + quadro('exp', '', COR.exp, 'Expedido', fmt(s.car.total), [ritmo(s.car.total, s), comparar((d, h) => d.car.horas[h].n)])
-    + quadro('piso', 'patio', '', 'Piso agora', piso ? fmt(piso.total) : '—', piso ? [piso.faltamDias.length ? 'incompleto: falta ler ' + plural(piso.faltamDias.length, 'dia', 'dias') : `conferido às ${hm(piso.at)}`, `${fmt(velhos)} de dias anteriores`] : ['lendo os 3 últimos dias'])
+    + quadro('piso', 'patio', '', 'Piso agora', pisoPronto() ? fmt(piso.total) : '—', !pisoPronto() ? [pisoFalta()] : piso ? [piso.faltamDias.length ? 'incompleto: falta ler ' + plural(piso.faltamDias.length, 'dia', 'dias') : `conferido às ${hm(piso.at)}`, `${fmt(velhos)} de dias anteriores`] : ['lendo os 3 últimos dias'])
     + quadro('pro', 'proibido', '', 'Rejeito do sorter', rj.tot ? pct(rj.abn, rj.tot) : '—', rj.tot ? [`${fmt(rj.abn)} de ${fmt(rj.tot)} triados`, `chute block: ${fmt(rj.blk)}${rj.sem ? ` · ${rj.sem} h sem fechar` : ''}`] : [rj.sem ? 'o JMS fecha este número no dia seguinte' : 'o sorter não rodou neste período'])
     + quadro('rec', 'tv', '', 'Veículos', fmt(vr), [vr === 1 ? 'descarregado' : 'descarregados', plural(vc, 'carregado', 'carregados')]).replace('aria-pressed="true"', 'aria-pressed="false"');
 }
@@ -123,7 +123,7 @@ function porTurno() {
 }
 const tres = (l) => `<div class="tres">${l.map(([n, t, d]) => `<div><b>${n}</b><small>${t}${d ? '<br>' + d : ''}</small></div>`).join('')}</div>`;
 function cardPiso(cls, grupos) {
-  if (!piso) return card(cls, 'Piso agora', '<p class="nota">Primeiro são lidos os três últimos dias; depois cada remessa parada é conferida no JMS.</p>');
+  if (!pisoPronto()) return card(cls, 'Piso agora', `<p class="nota"><b>${pisoFalta()[0].toUpperCase() + pisoFalta().slice(1)}.</b> O número aparece quando terminar: primeiro são lidos os três últimos dias, depois cada remessa parada é conferida no JMS.</p>`);
   const g = porGrupo(piso.porBase), N = { 0: 'hoje', 1: 'ontem', 2: 'anteontem' }, falta = piso.total - piso.conferidas;
   return card(cls, 'Piso agora', tres(piso.porDia.map((d) => [fmt(d.n), 'processado ' + N[d.idade]])) + (piso.antigas ? `<p class="nota">Mais ${plural(piso.antigas, 'parada', 'paradas')} há mais tempo que isso.</p>` : '') + (g.length ? deitadas(g.slice(0, grupos).map((x) => [x.g, x.n, x.d === '—' ? '' : 'doca ' + nomeDoca(x.d)]), piso.total, COR.piso) : '<p class="nota">Nada parado no piso.</p>') + (falta && !piso.faltamDias.length ? `<p class="nota">${fmt(falta)} ainda em conferência: o número tende a cair.</p>` : ''), 'processado e ainda não expedido', aba === 'piso' ? '' : ver('piso', 'ver uma a uma'));
 }
@@ -176,11 +176,11 @@ function tabelaBases(porBase, tot) { const l = Object.entries(porBase || {}).sor
 const FEITO = (t) => [['Em saca', t.saca], ['Sorter, ainda sem saca', t.sor], ['Manual (DWS 1 a 8)', t.dws], ['Rejeito manual', t.rej]].map(([n, v]) => [n, v || 0]);
 /** o piso de agora: o resumo, com um botão para cada lista */
 function pisoResumo() {
-  if (!piso) return cardPiso('s12', 10); const linha = (v, n, t) => `<button type="button" class="atalho" data-lista="${v}"><b>${fmt(n)}</b><span>${t}</span></button>`, conf = piso.total ? Math.floor(100 * piso.conferidas / piso.total) : 100;
+  if (!pisoPronto()) return cardPiso('s12', 10); const linha = (v, n, t) => `<button type="button" class="atalho" data-lista="${v}"><b>${fmt(n)}</b><span>${t}</span></button>`, conf = piso.total ? Math.floor(100 * piso.conferidas / piso.total) : 100;
   return cardPiso('s4', 6) + card('s4', 'Do que é o piso', deitadas(FEITO(piso.porTipo), piso.total, COR.piso) + `<p class="nota">${plural(piso.sacas, 'saca', 'sacas')} diferentes. ${conf < 100 ? `Conferido até agora: ${conf}%.` : 'Tudo conferido no JMS.'}</p>`) + card('s4', 'Olhe também', linha('piso', piso.problema, 'do piso com problema registrado no JMS') + linha('fora', piso.semBipe, 'saíram daqui sem bipe de carregamento') + linha('des', piso.semProc, 'chegaram e ainda não foram processadas'));
 }
 function pisoDoDia(s) {
-  let o = piso ? card('s12', 'Piso agora por base', tabelaBases(piso.porBase, piso.total)) : ''; if (!s) return o; const p = s.piso, t = p.tipo || {}, g = porGrupo(p.porBase);
+  let o = pisoPronto() ? card('s12', 'Piso agora por base', tabelaBases(piso.porBase, piso.total)) : ''; if (!s) return o; const p = s.piso, t = p.tipo || {}, g = porGrupo(p.porBase);
   return o + card('s8', 'Piso do dia escolhido, pela hora em que foi processado', grafico({ tipo: 'barra', horas: s.horas, alt: 215, series: [{ nome: 'Piso', cor: COR.piso, v: (h) => (p.horas[h] || {}).n }] }), `${fmt(p.total)} de ${fmt(p.processados)} processados`) + card('s4', 'Do que é o piso do dia', deitadas(FEITO(t), p.total, COR.piso) + `<h3>${plural(p.sacas, 'saca', 'sacas')}, por grupo de embarque</h3>` + deitadas(g.slice(0, 6).map((x) => [x.g, x.n, x.d === '—' ? '' : 'doca ' + nomeDoca(x.d)]), p.total, COR.piso))
     + card('s12', 'Piso do dia por base', tabelaBases(p.porBase, p.total)) + '<p class="nota s12">Piso = remessa processada (no sorter, em saca, nos DWS 1 a 8 ou no rejeito manual) sem bipe de carregamento depois disso, nem dela nem da saca em que está. O piso do dia é a foto do fim daquele dia; o piso agora junta os dias e tira o que saiu até este momento.</p>';
 }
@@ -229,8 +229,21 @@ function avisos(s) {
   }
   $('aviso').hidden = !l.length; por($('aviso'), l.join(' ')); const e = falhou || (s && s.jms.erro && !/token/i.test(s.jms.erro) ? 'O JMS falhou na última leitura: ' + s.jms.erro + '. Tento de novo sozinho.' : ''); $('erro').hidden = !e; $('erro').textContent = e;
 }
+/** a tela só abre com o dia escolhido lido inteiro: os três tipos de bipe e o recebido do dia anterior, que evita contar a mesma remessa duas vezes */
+let abertoDia = '', esperaAnt = 0;
+const cedo = () => janela(selDia, 'dia')[0] >= Date.now();   // o dia ainda não começou: não há o que ler
+function carga() {
+  if (abertoDia === selDia) return; const d = dia && dia.dia === selDia ? dia : null, lido = !!d && d.v === VERSAO && !d.jms.faltam, ant = lido && d.rec.semAnterior; if (!ant) esperaAnt = 0; else if (!esperaAnt) esperaAnt = Date.now();
+  const n = d && d.v === VERSAO ? d.jms.blocos || 1 : 1, erro = d && d.jms.erro && !/token/i.test(d.jms.erro) ? d.jms.erro : '', pronto = cedo() || (lido && (!ant || Date.now() - esperaAnt > 6 * 60e3)), P = prog && prog.fase && prog.total ? `${fmt(prog.feito)} de ${fmt(prog.total)}` : 'lendo';
+  if (!pronto && Carga.aberta()) { const de = abertoDia; Carga.cobrir('prod'); if (de) Carga.voltar('Voltar para ' + br(de), () => { selDia = de; selT = 'dia'; aplicar().then(() => Carga.por('prod', [], true)); }); }   // já estava lido: abre na hora
+  Carga.por('prod', [{ n: `Bipes de ${br(selDia)} no JMS: descarga, produção e carregamento`, feito: cedo() ? n : d && d.v === VERSAO ? n - d.jms.faltam : 0, de: n, erro }, { n: 'Recebido do dia anterior, para não contar duas vezes', feito: cedo() || (lido && !ant) ? 1 : 0, de: 1, nota: ant ? P : 'na fila' }], pronto); if (pronto) abertoDia = selDia;
+}
+/** o piso só aparece quando os três dias foram lidos e quase todas as remessas paradas foram conferidas no histórico do JMS */
+const pisoPronto = () => !!piso && !piso.faltamDias.length && (!piso.total || piso.conferidas / piso.total >= 0.95);
+const pisoFalta = () => (!piso || piso.faltamDias.length ? 'cruzando dados: lendo os três últimos dias' : `cruzando dados: ${fmt(piso.conferidas)} de ${fmt(piso.total)} conferidas no JMS`);
 /** fontes e andamento: muda a cada segundo sem redesenhar o resto */
 function situacao() {
+  carga();
   const e = TokenJms.estado(), s = e === 'ok' ? dia : null, li = (n, t, c = '') => `<li class="${c}"><span><b>${n}</b> ${t}</span></li>`, F = s && s.prod.sorterFontes;
   por($('fontes'), (e === 'ok' ? li('JMS', !s ? 'lendo…' : s.completo ? 'dia fechado' : s.jms.faltam ? 'lendo…' : hm(s.at) + ':' + p2(new Date(s.at).getSeconds()), s && !s.jms.faltam ? '' : 'ler') : li('JMS', e === 'lendo' ? 'lendo…' : e === 'falta' ? 'sem token' : 'token venceu', e === 'lendo' ? 'ler' : 'ruim')) + (F ? li('Sorter', F.vivo ? (F.jms ? 'oficial e ao vivo' : 'ao vivo') : F.jms ? 'oficial do JMS' : F.planilha ? 'pela planilha' : 'sem peças', F.vivo ? 'vivo' : '') : '') + (e === 'ok' && piso ? li('Piso', piso.faltamDias.length ? 'lendo…' : hm(piso.at), piso.faltamDias.length ? 'ler' : '') : ''));
   const p = prog, b = $('progresso'), on = e === 'ok' && !!(p && p.fase); b.hidden = !on; if (!on) return; const q = p.total ? Math.floor(100 * p.feito / p.total) : 0; b.className = p.total ? '' : 'sem'; b.querySelector('i').style.width = p.total ? q + '%' : '';

@@ -4,6 +4,7 @@
    para a TV de Recebimento (que tem chave própria), também a posição, a distância, a previsão, as placas e o nome do motorista.
    Medido em 96 viagens reais de 19 a 25/12/2026: "MG CGE", "PA MELI-CGE-MG" e "VIA VEREADOR JOAQUIM COSTA" são o mesmo ponto no mapa; 27 tinham chegada
    possível, 16 só com hora depois do deslacre e 53 sem chegada. O fim da viagem (dataFim) NÃO serve de chegada: costuma vir horas depois. */
+const { km, CGE } = require('../public/tv-q7m4xk/regras.js');
 const LOCAL_CGE = /^\s*(MG CGE|PA MELI-CGE-MG|VIA VEREADOR JOAQUIM COSTA)\s*$/i, ID = /^[A-Z0-9]{8,24}$/;
 const PARALELO = 5, VALE_LOGIN = 20 * 3600e3, VALE_FIM = 12 * 3600e3, VALE_ANDANDO = 90e3, VALE_TV = 40e3, MAX_GUARDADAS = 5000;
 
@@ -25,7 +26,9 @@ function resumir(viagens) {
     const h = LOCAL_CGE.test((v.rota && v.rota.destino) || '') ? data(v.dataChegadaNoDestino) : '';
     if (h) hs.add(h); else for (const p of v.checkpointsExecutados || []) if (/^destino$/i.test(p.tipo || '') && LOCAL_CGE.test(nomeDe(p.local)) && data(p.chegadaExecutada)) hs.add(data(p.chegadaExecutada));
   }
-  return { chegadas: [...hs].sort(), fim: l.length > 0 && l.every((v) => /finaliz/i.test((v.status && v.status.descricao) || '')), achou: l.length > 0 };
+  // ainda em viagem: a que distância do CGE está. É o que prova o check-in feito longe daqui
+  const anda = l.find((v) => situacao(v) === 'viagem' && paraCge(v)), p = (anda && anda.posicaoAtualVeiculo) || {}, lat = numero(p.latitude), lng = numero(p.longitude), pos = anda && noBrasil(lat, lng) && data(p.data) ? { pos: { em: data(p.data), km: Math.round(km({ lat, lng }, CGE)) } } : {};
+  return { ...pos, chegadas: [...hs].sort(), fim: l.length > 0 && l.every((v) => /finaliz/i.test((v.status && v.status.descricao) || '')), achou: l.length > 0 };
 }
 
 const paraCge = (v) => LOCAL_CGE.test((v.rota && v.rota.destino) || '') || (v.checkpointsExecutados || []).some((p) => LOCAL_CGE.test(nomeDe(p.local)));

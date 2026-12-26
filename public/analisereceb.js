@@ -89,32 +89,39 @@
   /** tudo o que já foi lido, com a planilha completando o que o JMS não tem; as desconsideradas ficam à parte */
   function juntar() {
     S.todas = []; S.fora = []; const X = window.Expurgo;
-    for (const v0 of S.cache.values()) { if (!v0 || !v0.dia) continue; const v = A.comPlanilha(v0, S.fs.mapa); (X.tem(v.id) ? S.fora : S.todas).push(v); }   // sem chegada nem deslacre no JMS a viagem ainda não chegou, mesmo que a planilha tenha horário
+    for (const v0 of S.cache.values()) { if (!v0) continue; const v = A.valer(v0, S.fs.mapa, S.tc.mapa.get(v0.id)); if (v.dia) (X.tem(v.id) ? S.fora : S.todas).push(v); }   // sem chegada nem deslacre no JMS nem chegada na Techis a viagem ainda não chegou, mesmo que a planilha tenha horário
     const quando = (v) => (v.chegada || v.deslacre) + v.id; for (const l of [S.todas, S.fora]) l.sort((a, b) => (quando(a) < quando(b) ? 1 : -1));   // mais novas primeiro: no empate do maior tempo aparece a mais recente, seja qual for a ordem da leitura
     const noPeriodo = (v) => v.dia >= S.de && v.dia <= S.ate; S.viagens = S.todas.filter(noPeriodo); S.viagensFora = S.fora.filter(noPeriodo);
   }
 
-  // ---------- rastreamento da Techis (somente leitura): chegada apurada do check-in ----------
+  // ---------- rastreamento da Techis (somente leitura): a hora de chegada que vale em todas as visões ----------
   /** viagem terminada na Techis não muda mais; as outras são relidas de tempos em tempos enquanto são recentes */
   function techisVencida(v) {
     const x = S.tc.mapa.get(v.id); if (!x) return true; const idade = Date.now() - x.em;
-    return v.dia >= A.somaDia(hoje(), -3) ? idade >= (x.fim && x.chegadas.length ? 6 * 60 : CICLO_MIN) * MIN : !x.fim && idade >= 24 * 60 * MIN;
+    return !v.dia || v.dia >= A.somaDia(hoje(), -3) ? idade >= (x.fim && x.chegadas.length ? 6 * 60 : CICLO_MIN) * MIN : !x.fim && idade >= 24 * 60 * MIN;
   }
-  /** só para as viagens da tela do check-in, das mais novas para as mais antigas, em lotes */
-  async function lerTechis() {
-    const T = S.tc, tk = (tkSalvo() || {}).valor; if (T.lendo || !tk || S.vista !== 'checkin' || (T.erro || T.sem) && Date.now() - T.em < CICLO_MIN * MIN) return;
-    let fila = S.viagens.filter(techisVencida).map((v) => v.id); if (!fila.length) return; T.lendo = true; T.erro = ''; T.falta = fila.length; desenhar();
+  /** as viagens que a visão aberta mostra ou pode mostrar: as que chegaram nela (com folga de um dia, porque a Techis pode mudar o dia da chegada) e as que saíram e o JMS ainda não dá como chegadas */
+  function daVisao() {
+    const f = doPeriodo() ? [[S.de, S.ate]] : G.meses().map((m) => [m + '-01', ateDe(m)]), h = hoje();
+    return [...S.cache.values()].filter((v) => v && f.some(([a, b]) => (v.dia ? v.dia >= A.somaDia(a, -1) && v.dia <= A.somaDia(b, 1) : (v.saida || v.lacre) && (v.saida || v.lacre).slice(0, 10) <= b && (v.saida || v.lacre).slice(0, 10) >= A.somaDia(a, -A.ANTES) && (v.saida || v.lacre).slice(0, 10) >= A.somaDia(h, -A.ANTES))))
+      .sort((a, b) => ((a.dia || a.saida) < (b.dia || b.saida) ? 1 : -1));
+  }
+  /** das mais novas para as mais antigas, em lotes */
+  const lerTechis = () => S.tc.indo || (S.tc.indo = lerTechis1().finally(() => { S.tc.indo = null; }));   // já em andamento: espera a mesma
+  async function lerTechis1() {
+    const T = S.tc, tk = (tkSalvo() || {}).valor; if (!tk || (T.erro || T.sem) && Date.now() - T.em < CICLO_MIN * MIN) return;
+    let fila = daVisao().filter(techisVencida).map((v) => v.id); if (!fila.length) return; T.lendo = true; T.erro = ''; T.falta = T.total = fila.length; desenhar();
     try {
-      while (fila.length && S.vista === 'checkin') {
+      while (fila.length) {
         const lote = fila.slice(0, 20), { status, json: j } = await buscar('/api/techis?ids=' + lote.map(encodeURIComponent).join(','), tk, 120);
         if (j.erro || !j.viagens) throw new Error(j.erro || 'o servidor da página respondeu ' + status);
         T.sem = !j.configurada; T.em = Date.now(); if (T.sem) break;
-        const pares = Object.entries(j.viagens).map(([id, x]) => [id, { chegadas: x.chegadas, fim: x.fim, achou: x.achou, em: Date.now() }]); for (const [id, x] of pares) T.mapa.set(id, x); guardar(pares.map(([id, x]) => ['t:' + id, x]));
-        const feitas = new Set(lote); fila = S.viagens.filter((v) => !feitas.has(v.id) && fila.includes(v.id)).map((v) => v.id); T.falta = fila.length; desenhar();
+        const pares = Object.entries(j.viagens).map(([id, x]) => [id, { chegadas: x.chegadas, fim: x.fim, achou: x.achou, pos: x.pos, em: Date.now() }]); for (const [id, x] of pares) T.mapa.set(id, x); guardar(pares.map(([id, x]) => ['t:' + id, x]));
+        fila = fila.slice(lote.length); T.falta = fila.length; if (window.Carga.aberta()) { juntar(); desenhar(); } else andamento();
         if (!pares.length) throw new Error('a Techis não devolveu nenhuma viagem');
       }
     } catch (e) { T.erro = String((e && e.message) || e); T.em = Date.now(); }
-    T.lendo = false; T.falta = 0; desenhar();
+    T.lendo = false; T.falta = 0; juntar(); desenhar();
   }
 
   // ---------- leitura: o que a visão mostra e, em segundo plano, os três últimos meses ----------
@@ -155,17 +162,17 @@
   /** lê uma faixa de dias de chegada (o período da tela ou um mês inteiro) */
   async function lerFaixa({ de, ate, mes, fundo }, forcar, vale) {
     const de_ = mes ? ' de ' + G.nomeMes(mes).toLowerCase() : ''; S.prog = 0.03; S.msg = 'lendo a lista de viagens' + de_ + '…'; andamento();
-    const lista = await A.listar(api, de, ate); if (!vale()) return;
+    const lista = await A.listar(api, de, ate); if (!vale()) return; const conta = !fundo || !doPeriodo(); if (conta) S.listou = true;
     // o que o JMS tirou da lista (viagem cancelada) sai também do que está guardado
     const tem = new Set(lista.map((r) => r.shipmentNo)), a = A.somaDia(de, 1 - A.ANTES), b = A.somaDia(ate, A.DEPOIS - 1), sumiram = [...S.cache].filter(([id, v]) => v && v.partida && v.partida.slice(0, 10) >= a && v.partida.slice(0, 10) <= b && !tem.has(id)).map(([id]) => id);
     if (sumiram.length) { sumiram.forEach((id) => S.cache.delete(id)); Mem.apagar(sumiram.map((id) => 'v:' + id)).catch(() => {}); }
-    const fila = lista.filter((r) => !guardada(r, forcar)), total = fila.length, lidas = []; let feitas = 0, falhas = 0;
+    const fila = lista.filter((r) => !guardada(r, forcar)), total = fila.length, lidas = [], antes = S.quantas || [0, 0]; let feitas = 0, falhas = 0; if (conta) S.quantas = [antes[0], antes[1] + total];
     const naTela = () => (mes ? !doPeriodo() && G.meses().includes(mes) : true); juntar();
     await Promise.all(Array.from({ length: fundo ? 3 : PARALELO }, async () => {
       while (fila.length && vale()) {
         const r = fila.shift();
         try { const v = await A.ler(api, r); if (v) v.em = Date.now(); S.cache.set(r.shipmentNo, v); lidas.push(['v:' + r.shipmentNo, v]); } catch (e) { if (e instanceof SemSessao) throw e; falhas++; }
-        feitas++; if (!vale()) return;
+        feitas++; if (!vale()) return; if (conta && S.quantas) S.quantas[0]++;
         S.prog = 0.1 + 0.9 * (feitas / total); S.msg = 'lendo as viagens' + de_ + ': ' + nf(feitas) + ' de ' + nf(total);
         if (feitas % 25 === 0) { guardar(lidas.splice(0)); if (naTela()) { juntar(); desenhar(); } else andamento(); } else andamento();
       }
@@ -178,13 +185,14 @@
 
   /** forcar = relê também as viagens antigas que ainda não têm todos os horários */
   async function ler(forcar) {
+    if (S.aberta !== alvo()) cobrir();
     if (window.TokenJms.estado() === 'lendo') await window.TokenJms.conferir();   // primeira vez neste aparelho: o servidor diz se o sistema já tem token
     const vez = ++S.vez, vale = () => vez === S.vez, token = !!tkSalvo();
     if (token && !S.carregou) { S.carregou = S.lendo = true; andamento(); await carregar(); if (!vale()) return; juntar(); }
     const fila = tarefas(forcar); S.naFila = new Set(fila.map((t) => t.mes).filter(Boolean)); S.lendoPeriodo = doPeriodo() ? S.de + S.ate : '';
-    S.lendo = fila.some((t) => !t.fundo); S.fundo = !S.lendo && !!fila.length; S.erro = S.acao = S.erroFundo = ''; S.falhas = 0; S.prog = 0.03; S.msg = ''; desenhar();
-    const planilha = atualizarPlanilha().catch(() => {}); if (!fila.length) { S.msg = ''; await planilha; lerTechis(); return; }   // tudo guardado e em dia: a planilha confirma o token
-    const frenteFeita = async () => { S.msg = 'lendo a planilha do Feishu…'; andamento(); await planilha; if (!vale()) return; S.lendo = false; S.lendoPeriodo = ''; S.fundo = true; S.msg = ''; juntar(); desenhar(); };
+    S.lendo = fila.some((t) => !t.fundo); S.fundo = !S.lendo && !!fila.length; S.erro = S.acao = S.erroFundo = ''; S.falhas = 0; S.prog = 0.03; S.msg = ''; S.listou = false; S.quantas = null; desenhar();
+    const planilha = atualizarPlanilha().catch(() => {}); if (!fila.length) { S.msg = ''; await planilha; await lerTechis(); abrir(); return; }   // tudo guardado e em dia: a planilha confirma o token
+    const frenteFeita = async () => { S.msg = 'lendo a planilha do Feishu…'; andamento(); await planilha; if (!vale()) return; S.msg = 'lendo a chegada na Techis…'; await lerTechis(); if (!vale()) return; S.lendo = false; S.lendoPeriodo = ''; S.fundo = true; S.msg = ''; juntar(); abrir(); desenhar(); };
     try {
       for (const t of fila) {
         if (t.fundo && S.lendo) { await frenteFeita(); if (!vale()) return; }
@@ -193,11 +201,30 @@
       }
       if (S.lendo) await frenteFeita(); if (!vale()) return;
     } catch (e) { if (!vale()) return; S.vez++; S.erro = String((e && e.message) || e); S.acao = e instanceof SemSessao ? 'token' : ''; juntar(); }
-    S.lendo = S.fundo = false; S.naFila = new Set(); S.lendoPeriodo = ''; S.msg = ''; S.prog = 0; desenhar(); if (!S.erro) lerTechis();
+    S.lendo = S.fundo = false; S.naFila = new Set(); S.lendoPeriodo = ''; S.msg = ''; S.prog = 0; desenhar(); if (!S.erro) { await lerTechis(); if (vale()) abrir(); } else if (S.aberta !== alvo()) { andamento(); if (S.acao !== 'token') setTimeout(() => { if (vale2()) ler(false); }, 20e3); }
+  }
+  /** o que a tela está mostrando: mudou para algo ainda não lido, a tela de carregamento volta */
+  const alvo = () => (doPeriodo() ? S.de + S.ate : G.meses().join());
+  /** período dentro de outro já lido inteiro nesta visita: os números já estão certos, não precisa cobrir. Senão cobre, com um botão para desistir e voltar ao período que estava aberto */
+  function cobrir() {
+    const [de, ate] = S.inteiro || []; if (doPeriodo() && de && de <= S.de && ate >= S.ate) { S.aberta = alvo(); juntar(); window.Carga.por('kpi', passos(true), true); return; }
+    window.Carga.cobrir('kpi'); if (de) window.Carga.voltar(`Voltar para ${de === ate ? ddmm(de) : ddmm(de) + ' a ' + ddmm(ate)}`, () => { S.vista = 'periodo'; history.replaceState(null, '', location.pathname); periodo(de, ate); });
+  }
+  const pronto = () => (doPeriodo() ? S.lidoPeriodo === S.de + S.ate : G.meses().every((m) => S.meses[m]));
+  const vale2 = () => !S.lendo && S.erro && S.acao !== 'token';
+  /** tudo lido? abre a tela. Viagem que o JMS não entregou é tentada de novo duas vezes; depois abre dizendo quantas faltaram */
+  function abrir() {
+    if (S.erro || S.lendo || S.aberta === alvo() || !pronto()) return; if (S.falhas && (S.voltas = (S.voltas || 0) + 1) < 3) { S.lidoPeriodo = ''; return void setTimeout(() => ler(false), 1500); }
+    S.voltas = 0; S.aberta = alvo(); if (doPeriodo() && !(S.inteiro && S.inteiro[0] <= S.de && S.inteiro[1] >= S.ate)) S.inteiro = [S.de, S.ate]; juntar(); desenhar(); window.Carga.por('kpi', passos(true), true);
+  }
+  function passos(fim) {
+    const T = S.tc, n = S.quantas || [0, 0], ms = doPeriodo() ? [] : G.meses(), p = (nome, feito, de, erro) => ({ n: nome, feito, de, erro: feito < de ? erro || '' : '', vai: S.lendo });
+    return [...(ms.length ? [p(ms.length === 1 ? 'Mês no JMS' : 'Meses no JMS', ms.filter((m) => S.meses[m]).length, ms.length)] : []), p('Lista de viagens no JMS', fim || S.listou ? 1 : 0, 1, S.erro), p('Viagens lidas uma a uma no JMS', fim ? n[1] - S.falhas : n[0], fim || S.listou ? n[1] : 1, S.falhas ? nf(S.falhas) + ' não lidas' : ''), p('Controle de pátio', S.fs.em || S.fs.sem ? 1 : 0, 1, S.fs.erro),
+      p('Chegada na Techis', fim && !T.erro && !T.sem ? 1 : T.total && !T.sem ? T.total - T.falta : 0, fim || !T.total ? 1 : T.total, T.erro || (T.sem ? 'Techis desligada no servidor' : ''))];
   }
   /** lê só se a visão aberta precisa de algo que não está sendo lido */
   function lerSePreciso() {
-    if (!S.lendo && !S.erro) lerTechis();
+    if (!S.lendo && !S.erro) lerTechis().then(() => { if (!S.lendo) abrir(); });
     const lendoIsso = doPeriodo() ? S.lendo && S.lendoPeriodo === S.de + S.ate : (S.lendo || S.fundo) && G.meses().every((m) => S.naFila.has(m) || !vencido(m));
     if (!lendoIsso && (doPeriodo() ? periodoVencido() : G.meses().some(vencido))) ler(false);
   }
@@ -230,9 +257,10 @@
     }).join('');
     const doJms = { c: [['chegPlanilha', 'a chegada']], p: [['chegPlanilha', 'a chegada'], ['deslPlanilha', 'o deslacre']], d: [['fimPlanilha', 'o fim da descarga'], ['deslPlanilha', 'o deslacre']] }[k] || [];
     const partes = doJms.map(([c, oque]) => [l.filter((v) => v[c]).length, oque]).filter(([n]) => n).map(([n, oque], i) => `<b>${nf(n)}</b> ${i ? '' : n === 1 ? 'viagem ' : 'viagens '}${n === 1 ? 'não tinha' : 'não tinham'} ${oque}`);
+    const nT = l.filter((v) => v.chegTechis).length, nJ = l.filter((v) => v.chegada && !v.chegTechis && !v.chegPlanilha).length, tec = (k === 'c' || k === 'p') && l.length ? `Chegada pela Techis em <b>${nf(nT)}</b> e pelo check-in do JMS em <b>${nf(nJ)}</b>. ` : '';
     return `<article class="cd${dias.length > 1 ? '' : ' sg'}"><h2>${I.nome}<small>${I.regra}</small></h2>
       <div class="gr"><b>${meta ? pc(r.pct) : dur(r.media)}</b><span>${I.dentro}</span></div>
-      <div class="fx">${meta ? bt('ok', rotulo(k, 'ok')) + bt('fora', rotulo(k, 'fora')) : `<span class="fb"><b>${nf(r.medidos)}</b> medidas</span>`}${bt('sem', 'sem registro')}${bt('inv', rotulo(k, 'inv'))}</div>${partes.length ? `<button type="button" class="fonte${S.f && S.f.fonte && S.f.campo === k ? ' on' : ''}" data-c="${k}" data-fonte="feishu"><span class="fsh">Feishu</span><span>${partes.join(' e ')} no JMS: ${partes.length > 1 ? 'os horários vieram' : 'o horário veio'} da planilha do Feishu</span></button>` : '<div class="fonte jms"><span class="fsh">JMS</span><span>horários lidos só do JMS</span></div>'}
+      <div class="fx">${meta ? bt('ok', rotulo(k, 'ok')) + bt('fora', rotulo(k, 'fora')) : `<span class="fb"><b>${nf(r.medidos)}</b> medidas</span>`}${bt('sem', 'sem registro')}${bt('inv', rotulo(k, 'inv'))}</div>${partes.length ? `<button type="button" class="fonte${S.f && S.f.fonte && S.f.campo === k ? ' on' : ''}" data-c="${k}" data-fonte="feishu"><span class="fsh">Feishu</span><span>${tec}${partes.join(' e ')} no JMS: ${partes.length > 1 ? 'vieram' : 'veio'} da planilha</span></button>` : `<div class="fonte jms"><span class="fsh">JMS</span><span>${tec || 'horários lidos só do JMS'}</span></div>`}
       <div class="st">${(k === 'c' ? [['Atraso médio', r.atraso, 'at'], [ADIANTADOS, r.adianto, 'ad', horas], ['Maior atraso', r.maior > 0 ? r.maior : null, 'mx']] : [['Média', r.media, 'me'], k === 's' ? ['Maior atraso', r.maior > 0 ? r.maior : null, 'mx'] : ['Maior tempo', r.maior, 'mx']]).map(([t, x, c, f]) => `<div class="kv ${c}${x == null ? ' nd' : ''}"><small>${t}</small><em>${SENTIDO[k][c]}</em><span><b>${(f || dur)(x)}</b>${c === 'mx' && x != null ? `<button type="button" class="mid" data-c="${k}" data-id="${esc(r.maiorId)}" title="Mostrar esta viagem na tabela">${esc(r.maiorId)}</button>` : ''}</span></div>`).join('')}</div>
       ${dias.length > 1 ? `<div class="gf"><small>${I.grafico}</small><div class="bs">${barras}</div><div class="ex">${dias.map((d, i) => `<span>${i % passo ? '' : ddmm(d.dia)}</span>`).join('')}</div></div>` : ''}</article>`;
   }
@@ -243,11 +271,13 @@
   const etiqueta = (x) => (x.sit === 'med' ? `<span class="tg">${dur(x.min)}</span>` : `<span class="tg ${x.sit}"><span class="ic ${x.sit}">${SIT[x.sit][0]}</span>${x.sit === 'ok' || x.sit === 'fora' ? dur(x.min) : SIT[x.sit][1]}</span>`);
   const doFs = (s, col) => `<td title="Não achado no JMS: ${col} da planilha CGE Controle de Pátio">${hora(s)} <span class="fsh">Feishu</span><small>não achado no JMS</small></td>`;
   const quando = (s, plan) => (s ? `<td${plan ? ' title="JMS e planilha não batem: vale o do JMS"' : ''}>${hora(s)}${plan ? `<small class="dif">planilha ${hora(plan)}</small>` : ''}</td>` : '<td class="q">—</td>');
+  /** a chegada que vale e, embaixo, o check-in do JMS e a Techis lado a lado */
+  const chegou = (v, d) => (v.ponto && v.ponto.sit ? `<td>${v.chegada ? `${hora(v.chegada)} <span class="fsh">${v.chegTechis ? 'Techis' : v.chegPlanilha ? 'Feishu' : 'JMS'}</span>` : ''}${window.CHEGADA.selo(v.ponto)}${d.chegada ? `<small class="dif">planilha ${hora(d.chegada)}</small>` : ''}</td>` : v.chegPlanilha ? doFs(v.chegada, 'CHECK-IN') : quando(v.chegada, d.chegada));
   const etiquetaPlano = (x) => (x.sit === 'sem' ? etiqueta(x) : `<span class="tg ${x.sit}"><span class="ic ${x.sit}">${SIT[x.sit][0]}</span>${difPlano(x.min)}</span>`);
   const tira = (v) => `<button type="button" class="tira" data-exp="${esc(v.id)}" title="Desconsiderar esta viagem" aria-label="Desconsiderar a viagem ${esc(v.id)}">${window.Icone('tirar')}<span>Desconsiderar</span></button>`;
   const linha = (v, d = A.diferente(v, S.fs.mapa) || {}) => `<tr><td><b>${esc(v.id)}</b>${tira(v)}<small>${esc(v.linha)}</small><small>${esc([v.placa, v.carreta].filter(Boolean).join(' + ') || 'sem placa')}</small></td>
     <td title="${esc(v.rota)}">${esc(v.origem)}${v.segue ? `<small>para no CGE, segue p/ ${esc(v.segue)}</small>` : ''}<small>${v.fimCarga ? 'fim da carga ' + hora(v.fimCarga) : 'fim da carga sem registro'}</small></td>
-    ${quando(v.lacre)}${quando(v.saida)}<td class="i">${etiquetaDe(v, 's')}</td>${quando(v.plano)}${v.chegPlanilha ? doFs(v.chegada, 'CHECK-IN') : quando(v.chegada, d.chegada)}<td class="i">${etiquetaPlano(v.c)}</td>${v.deslPlanilha ? doFs(v.deslacre, 'DESLACRE') : quando(v.deslacre, d.deslacre)}<td class="i">${etiquetaDe(v, 'p')}</td>${v.fimPlanilha ? doFs(v.fim, 'TÉRMINO DESCARGA') : quando(v.fim, d.fim)}<td class="i">${etiquetaDe(v, 'd')}</td></tr>`;
+    ${quando(v.lacre)}${quando(v.saida)}<td class="i">${etiquetaDe(v, 's')}</td>${quando(v.plano)}${chegou(v, d)}<td class="i">${etiquetaPlano(v.c)}</td>${v.deslPlanilha ? doFs(v.deslacre, 'DESLACRE') : quando(v.deslacre, d.deslacre)}<td class="i">${etiquetaDe(v, 'p')}</td>${v.fimPlanilha ? doFs(v.fim, 'TÉRMINO DESCARGA') : quando(v.fim, d.fim)}<td class="i">${etiquetaDe(v, 'd')}</td></tr>`;
 
   function planilhaTxt() {
     const f = S.fs; if (f.erro) return `<span class="erro">Planilha do Feishu não lida: ${esc(f.erro)}${f.mapa ? ' (valendo a leitura das ' + A.agoraBR(f.em).slice(11, 16) + ')' : ''}</span>`;
@@ -259,6 +289,7 @@
     $('token').hidden = tem && !falta; $('token').classList.toggle('falta', falta); $('trocar').hidden = !tem;
   }
   function andamento() {
+    if (S.aberta !== alvo()) { window.Carga.por('kpi', passos(false), false); window.Carga.motivo(S.erro && S.acao !== 'token' ? S.erro[0].toUpperCase() + S.erro.slice(1) + '. Tentando de novo.' : S.acao === 'token' ? 'O sistema está sem token do JMS.' : '', S.acao === 'token'); }
     const par = !!S.erro, lendo = ocupado();
     $('vivo').className = 'live' + (lendo ? ' ler' : par ? ' par' : ''); $('liveTxt').textContent = lendo ? 'LENDO O JMS…' : par ? 'SEM LEITURA' : 'ATUALIZADO';
     $('progBox').classList.toggle('off', !S.lendo && !S.fundo); $('prog').style.width = Math.round(S.prog * 100) + '%';
@@ -310,7 +341,7 @@
     for (const k of CAMPOS) { const x = A.resumo(l, k), m = k !== 'p', c = k === 'c', sem = c && !(x.maior > 0); r.addRow([IND[k].nome, IND[k].regra, m ? x.pct : null, m ? x.ok : null, m ? x.fora : null, x.sem, x.inv, c ? null : int(x.media), sem ? null : x.maior, sem ? '' : x.maiorId, c ? int(x.atraso) : null, c && x.adianto != null ? Math.round(x.adianto) / 1440 : null]); if (c) r.lastRow.getCell(12).numFmt = '[h]:mm'; }
     r.getColumn(3).numFmt = '0.0%'; [8, 9, 11].forEach((c) => (r.getColumn(c).numFmt = '#,##0')); topo(r);
     r.addRow([]); r.addRow(['Período', ddmm(S.de) + ' a ' + ddmm(S.ate) + ' (chegada ao CGE)']); r.addRow(['Origem', S.origem || 'Todas']); if (S.busca.trim()) r.addRow(['Busca', S.busca.trim()]); r.addRow(['Viagens', l.length]); if (S.viagensFora.length) r.addRow(['Desconsideradas', S.viagensFora.length, 'fora da conta por decisão da equipe; ver a aba Desconsideradas']);
-    r.addRow(['Chegada: JMS', l.filter((v) => v.chegada && !v.chegPlanilha).length]); r.addRow(['Chegada: Feishu', l.filter((v) => v.chegPlanilha).length, 'não achada no JMS; horário da planilha CGE Controle de Pátio (CHECK-IN)']); r.addRow(['Chegada: nenhuma', l.filter((v) => !v.chegada).length]);
+    r.addRow(['Chegada: Techis', l.filter((v) => v.chegTechis).length, 'rastreador; é a que vale']); r.addRow(['Chegada: JMS', l.filter((v) => v.chegada && !v.chegPlanilha && !v.chegTechis).length, 'check-in do JMS; a Techis não tinha a hora']); r.addRow(['Check-in feito antes de chegar', l.filter((v) => window.CHEGADA.pego(v.ponto)).length]); r.addRow(['Chegada: Feishu', l.filter((v) => v.chegPlanilha).length, 'não achada no JMS; horário da planilha CGE Controle de Pátio (CHECK-IN)']); r.addRow(['Chegada: nenhuma', l.filter((v) => !v.chegada).length]);
     r.addRow(['Deslacre: JMS', l.filter((v) => v.deslacre && !v.deslPlanilha).length]); r.addRow(['Deslacre: Feishu', l.filter((v) => v.deslPlanilha).length, 'não achado no JMS; horário da planilha CGE Controle de Pátio (DESLACRE)']); r.addRow(['Deslacre: nenhum', l.filter((v) => !v.deslacre).length]);
     r.addRow(['Fim da descarga: JMS', l.filter((v) => v.fim && !v.fimPlanilha).length]); r.addRow(['Fim da descarga: Feishu', l.filter((v) => v.fimPlanilha).length, 'não achado no JMS; horário da planilha CGE Controle de Pátio (TÉRMINO DESCARGA)']); r.addRow(['Fim da descarga: nenhum', l.filter((v) => !v.fim).length]);
     folhaViagens(wb, t); if (S.viagensFora.length) G.folhaExp(wb, S.viagensFora);
@@ -319,12 +350,12 @@
   function folhaViagens(wb, t) {
     const ws = wb.addWorksheet('Viagens', { views: [{ state: 'frozen', ySplit: 1, xSplit: 1 }] }), H = 17;
     ws.columns = [['Viagem', 20], ['Linha', 24], ['Placa', 11], ['Carreta', 11], ['Transportadora', 28], ['Origem', 14], ['Destino final', 14], ['Rota', 30], ['Fim da carga na origem', H], ['Lacre na origem', H], ['Saída real', H], ['Lacre → saída (min)', 13], ['Saída em até 10 min', 16],
-      ['Chegada planejada no CGE', H], ['Chegada no CGE', H], ['Fonte da chegada', 27], ['Planejada → real (min; negativo = adiantou)', 19], ['Chegada x planejado', 18], ['Deslacre', H], ['Fonte do deslacre', 27], ['Chegada → deslacre (min)', 15], ['Fim da descarga', H], ['Fonte do fim da descarga', 27], ['Deslacre → fim (min)', 13], ['Descarga em até 3 h', 16]].map(([header, width]) => ({ header, width }));
+      ['Chegada planejada no CGE', H], ['Chegada no CGE', H], ['Fonte da chegada', 27], ['Check-in no JMS', H], ['Chegada na Techis', H], ['Check-in x chegada', 38], ['Planejada → real (min; negativo = adiantou)', 19], ['Chegada x planejado', 18], ['Deslacre', H], ['Fonte do deslacre', 27], ['Chegada → deslacre (min)', 15], ['Fim da descarga', H], ['Fonte do fim da descarga', 27], ['Deslacre → fim (min)', 13], ['Descarga em até 3 h', 16]].map(([header, width]) => ({ header, width }));
     const res = (x, k) => ({ ok: 'Dentro', fora: 'Fora', inv: INVERTIDO[k][0].toUpperCase() + INVERTIDO[k].slice(1), sem: 'Sem registro' }[x.sit]);
     const fonte = (fs, x) => (fs ? 'Feishu (não achado no JMS)' : x ? 'JMS' : '');
-    for (const v of t) ws.addRow([v.id, v.linha, v.placa, v.carreta, v.transp, v.origem, v.segue || 'MG CGE', v.rota, dt(v.fimCarga), dt(v.lacre), dt(v.saida), v.s.min, res(v.s, 's'), dt(v.plano), dt(v.chegada), fonte(v.chegPlanilha, v.chegada), v.c.min, { ok: 'Até o horário', fora: 'Depois do horário', sem: 'Sem registro' }[v.c.sit], dt(v.deslacre), fonte(v.deslPlanilha, v.deslacre), v.p.min, dt(v.fim), fonte(v.fimPlanilha, v.fim), v.d.min, res(v.d, 'd')]);
-    [9, 10, 11, 14, 15, 19, 22].forEach((c) => (ws.getColumn(c).numFmt = 'dd/mm/yyyy hh:mm')); [12, 17, 21, 24].forEach((c) => (ws.getColumn(c).numFmt = '#,##0')); topo(ws);
-    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 25 } };
+    for (const v of t) ws.addRow([v.id, v.linha, v.placa, v.carreta, v.transp, v.origem, v.segue || 'MG CGE', v.rota, dt(v.fimCarga), dt(v.lacre), dt(v.saida), v.s.min, res(v.s, 's'), dt(v.plano), dt(v.chegada), v.chegTechis ? 'Techis' : fonte(v.chegPlanilha, v.chegada), dt(v.ponto && v.ponto.h), dt(v.ponto && v.ponto.fReal === 'Techis' ? v.ponto.real : ''), v.ponto && v.ponto.sit ? window.CHEGADA.diz(v.ponto) : '', v.c.min, { ok: 'Até o horário', fora: 'Depois do horário', sem: 'Sem registro' }[v.c.sit], dt(v.deslacre), fonte(v.deslPlanilha, v.deslacre), v.p.min, dt(v.fim), fonte(v.fimPlanilha, v.fim), v.d.min, res(v.d, 'd')]);
+    [9, 10, 11, 14, 15, 17, 18, 22, 25].forEach((c) => (ws.getColumn(c).numFmt = 'dd/mm/yyyy hh:mm')); [12, 20, 24, 27].forEach((c) => (ws.getColumn(c).numFmt = '#,##0')); topo(ws);
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 28 } };
   }
 
   const G = window.Gestao({ S, A, IND, CAMPOS, esc, nf, hora, ddmm, dur, $, hoje, filtradas, folhaViagens, tira, PAGINA });
@@ -341,7 +372,7 @@
   $('ate').addEventListener('change', (e) => periodo(S.de > e.target.value ? e.target.value : S.de, e.target.value));
   // ---------- visões de gestão ----------
   const VISTAS = ['periodo', 'evolucao', 'carta', 'fechamento', 'checkin'];
-  function ver(v, mais) { Object.assign(S, { vista: v, f: null, mostra: PAGINA }, mais); history.replaceState(null, '', location.pathname + (v === 'periodo' ? '' : '#' + v)); desenhar(); lerSePreciso(); }
+  function ver(v, mais) { Object.assign(S, { vista: v, f: null, mostra: PAGINA }, mais); history.replaceState(null, '', location.pathname + (v === 'periodo' ? '' : '#' + v)); if (S.aberta !== alvo()) cobrir(); desenhar(); lerSePreciso(); }
   $('abas').addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (!b) return; ver(b.dataset.v); if (cartoes.matches) b.scrollIntoView({ inline: 'center', block: 'nearest' }); });
   $('mes').addEventListener('change', (e) => { const m = e.target.value; if (S.vista === 'fechamento') ver('fechamento', { mesFech: m }); else if (S.vista === 'carta') ver('carta', { mesCarta: m }); else if (m) periodo(m + '-01', ateDe(m)); });
   $('visao').addEventListener('click', (e) => {
@@ -364,7 +395,7 @@
   $('mais').addEventListener('click', () => { S.mostra += PAGINA; desenhar(); });
   // ---------- token do JMS: a janela de colar é a do menu, a mesma em todas as páginas ----------
   for (const b of ['token', 'trocar']) $(b).addEventListener('click', () => window.Menu.abrirToken());
-  window.TokenJms.aoMudar(() => { S.lidoEm = 0; ler(false); });   // alguém colou um token, aqui ou em outro aparelho
+  window.TokenJms.aoMudar(() => { S.lidoEm = 0; S.erro = S.acao = ''; ler(false); });   // alguém colou um token, aqui ou em outro aparelho
   $('atualizar').addEventListener('click', () => ler(true));
   $('excel').addEventListener('click', () => exportar().catch((e) => alert('Não exportou\n' + ((e && e.message) || e))));
   const dica = (b) => { const d = $('dica'); if (!b) { d.hidden = true; return; } d.innerHTML = b.dataset.d; d.hidden = false; const r = b.getBoundingClientRect(), z = parseFloat(getComputedStyle(document.body).zoom) || 1; d.style.left = Math.max(8, Math.min(innerWidth / z - d.offsetWidth - 8, (r.left + r.width / 2) / z - d.offsetWidth / 2)) + 'px'; d.style.top = Math.max(8, r.top / z - d.offsetHeight - 6) + 'px'; };

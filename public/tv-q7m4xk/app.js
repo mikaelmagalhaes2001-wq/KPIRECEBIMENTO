@@ -2,7 +2,7 @@
 /* Tela da TV de Recebimento. Pergunta ao servidor a cada 10 s e redesenha a cada segundo cheio de 2 em 2: horas de espera, previsões e avisos andam sozinhos.
    Fonte parada aparece no alto com a hora da última leitura; o que depende dela fica apagado ou some, nunca passa por atual. */
 (function () {
-  const R = window.TV, V = window.TVVOZ, C = window.TVC, M = window.TVMAPA, { $, esc, fmtN, span, ler, gravar } = C;
+  const R = window.TV, H = window.CHEGADA, V = window.TVVOZ, C = window.TVC, M = window.TVMAPA, { $, esc, fmtN, span, ler, gravar } = C;
   const DE_NOVO = 10e3, QUADRO_MIN = 15e3, QUADRO_MAX = 90e3, SINAL_MAX = 60, PERTO = 5, LEMBRAR = 10 * 60e3, VOLTA_HOJE = 3 * 60e3;
   const LIMITE = { planilha: 3 * 60e3, techis: 5 * 60e3, jms: 5 * 60e3, bipes: 5 * 60e3 }, NOME = { planilha: 'Planilha', techis: 'Techis', jms: 'JMS' };
   let est = null, semServidor = 0, ultimo = 0, app = '', l = [], hoje = '', dia = '', diaEm = 0, agora = '';
@@ -53,9 +53,12 @@
   function caber(el, menor) {
     const w = el && el.querySelector('.cabe'); if (!w) return;
     w.style.zoom = ''; w.querySelectorAll('.sobra').forEach((x) => x.remove()); const itens = [...w.children]; itens.forEach((x) => { x.style.display = ''; });
-    if (celular()) return; const livre = el.clientHeight - 2; if (livre <= 0 || w.scrollHeight <= livre) return;
-    if (w.scrollHeight * menor > livre) { const nota = document.createElement('div'); let n = 0; nota.className = 'sobra'; w.appendChild(nota); while (itens.length - n > 1 && w.scrollHeight * menor > livre) { itens[itens.length - 1 - n].style.display = 'none'; nota.textContent = `+ ${++n} na lista`; } }
-    if (w.scrollHeight > livre) w.style.zoom = String(Math.floor(livre / w.scrollHeight * 100) / 100);
+    if (celular() || el.clientHeight < 3) return;
+    // mede de verdade em cada tamanho: menor, o texto quebra menos linhas e cabe antes do que a conta diria
+    const cabeu = () => { const c = w.lastElementChild; return !c || w.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 0.5; };
+    for (let z = 1; !cabeu() && z > menor;) { z = Math.max(menor, z - 0.04); w.style.zoom = String(Math.round(z * 100) / 100); }
+    if (cabeu()) return; const nota = document.createElement('div'); nota.className = 'sobra'; w.appendChild(nota);
+    for (let n = 1; n < itens.length; n++) { itens[itens.length - n].style.display = 'none'; nota.textContent = `+ ${n} na lista`; if (cabeu()) return; }
   }
 
   // ---------- cartões ----------
@@ -64,14 +67,14 @@
   function cartao(cls, titulo, num, sub, pe) { return `<div class="k ${cls}"><h3>${titulo}</h3><div class="n">${num}</div><p>${sub}</p><p class="f">${pe || '&nbsp;'}</p></div>`; }
   function kpis() {
     const lida = est.fontes.planilha.em > 0, n = (x) => (lida ? fmtN(x) : '—'), c = R.cartoes(l, dia, 'DIA', hoje), vem = vindo(), fila = R.fila(l, C.prioridades());
-    const px = vem.find((v) => v.eta.h && !v.eta.vencida), antigo = fila.map((v) => v.chegou).filter(Boolean).sort()[0], doca = l.filter((v) => v.sit === 'descg'), mostra = doca.length > 6 ? doca.slice(0, 5) : doca;
+    const px = vem.find((v) => v.eta.h && !v.eta.vencida), antigo = fila.map((v) => v.chegou).filter(Boolean).sort()[0], doca = l.filter((v) => v.sit === 'descg').sort((a, b) => !!a.parado - !!b.parado || (b.parado || b.ini || '').localeCompare(a.parado || a.ini || '')), parou = doca.filter((v) => v.parado).length, mostra = doca.length > 6 ? doca.slice(0, 5) : doca;
     // na doca: o que já foi bipado, de quanto se espera; sem a contagem do JMS, só o previsto, dito como previsto
-    const linha = (v) => { const d = v.ini || v.chegou, r = v.receb.f; return `<div class="rlin ${d && R.entre(d, agora) > R.RECEB_MAX_MIN ? 'tarde' : ''}"><strong>${esc(nome(v))}</strong><b>${r ? fmtN(v.receb.q) : v.prev ? fmtN(v.prev) : '—'}</b><small><span>${esc(v.id)}</span><span>${r ? (v.prev ? `de ${fmtN(v.prev)} · ${Math.floor(100 * v.receb.q / v.prev)}%` : 'sem previsto') : 'previstos'}</span></small></div>`; };
+    const linha = (v) => { const d = v.ini || v.chegou, r = v.receb.f; return `<div class="rlin ${v.parado ? 'parou' : d && R.entre(d, agora) > R.RECEB_MAX_MIN ? 'tarde' : ''}"><strong>${esc(nome(v))}</strong><b>${r ? fmtN(v.receb.q) : v.prev ? fmtN(v.prev) : '—'}</b><small><span>${esc(v.id)}</span><span>${v.parado ? `parou ${dmhm(v.parado)}` : r ? (v.prev ? `de ${fmtN(v.prev)} · ${Math.floor(100 * v.receb.q / v.prev)}%` : 'sem previsto') : 'previstos'}</span></small></div>`; };
     const nota = c.faltou > 0 ? `não vieram <b>${n(c.faltou)}</b>${c.semQtd.length ? ` · ${Icone('alerta')} ${c.semQtd.length} sem QTD` : ' nos já descarregados'}` : est.fontes.jms.em && !est.fontes.cargas.em && !est.fontes.cargas.erro ? 'contando a carga no JMS…' : c.semQtd.length ? `${Icone('alerta')} ${c.semQtd.length} sem quantidade` : est.fontes.cargas.erro && !est.fontes.cargas.em ? 'pela planilha: a carga não foi lida no JMS' : c.antes > 0 ? `<b>${n(c.antes)}</b> já ${c.antes === 1 ? 'entrou' : 'entraram'} antes` : '';
-    const fonte = c.peloJms && c.pelaPlanilha ? `bipes do JMS em ${c.peloJms}, planilha em ${c.pelaPlanilha}` : c.peloJms ? 'contado pelos bipes do JMS' : c.pelaPlanilha ? 'pela QTD RECEBIDA da planilha' : '';
+    const fonte = (c.peloJms && c.pelaPlanilha ? `bipes do JMS em ${c.peloJms}, planilha em ${c.pelaPlanilha}` : c.peloJms ? 'contado pelos bipes do JMS' : c.pelaPlanilha ? 'pela QTD RECEBIDA da planilha' : '') + (c.repetidos ? ` · ${n(c.repetidos)} de outro caminhão não contam de novo` : '');
     por($('kpis'), [
       cartao('vol', dia === hoje ? 'Previsão do dia' : 'Previsão de ' + dm(dia), n(c.previsto), 'pacotes', nota),
-      `<div class="k receb"><h3>Recebendo · ${lida ? doca.length : '—'}</h3>${doca.length ? `<div class="rtab n${Math.min(doca.length, 6)}">${mostra.map(linha).join('')}${doca.length > mostra.length ? `<div class="rlin mais"><strong>+ ${doca.length - mostra.length} caminhões</strong></div>` : ''}</div>` : '<p>nenhum caminhão na doca</p>'}</div>`,
+      `<div class="k receb"><h3>Recebendo · ${lida ? doca.length : '—'}${parou ? `<small>${parou === doca.length ? (parou === 1 ? 'parou: falta' : 'todos parados: falta') : parou + (parou === 1 ? ' parado: falta' : ' parados: falta')} finalizar a operação no JMS</small>` : ''}</h3>${doca.length ? `<div class="rtab n${Math.min(doca.length, 6)}">${mostra.map(linha).join('')}${doca.length > mostra.length ? `<div class="rlin mais"><strong>+ ${doca.length - mostra.length} caminhões</strong></div>` : ''}</div>` : '<p>nenhum caminhão deslacrado</p>'}</div>`,
       cartao('patio', 'Esperando no pátio', n(fila.reduce((s, v) => s + v.prev, 0)), `pacotes em <b>${n(fila.length)}</b> ${fila.length === 1 ? 'caminhão' : 'caminhões'}`, antigo ? `o primeiro espera há <b>${ha(antigo)}</b>` : ''),
       cartao('prox', 'Próximo a chegar', px ? hm(px.eta.h) : '—', px ? `<b>${esc(nome(px))}</b>` : 'sem previsão pela frente', px ? `${px.eta.h.slice(0, 10) === agora.slice(0, 10) ? '' : dm(px.eta.h) + ' · '}<b>${esc(px.id)}</b> · ${px.eta.min <= 1 ? 'agora' : 'em ' + span(px.eta.min)} (${esc(px.eta.f === 'distância' ? 'pela distância' : px.eta.f)})` : ''),
       cartao('desc', dia === hoje ? 'Recebido hoje' : 'Recebido em ' + dm(dia), n(c.recebido), `<b>${n(c.feitos.length)}</b> ${c.feitos.length === 1 ? 'pronto' : 'prontos'} · <b>${c.previsto ? Math.floor(c.pct) + '%' : '—'}</b> do previsto`, `<span class="barra"><i style="width:${Math.min(100, c.pct)}%"></i></span>${fonte || '&nbsp;'}`),
@@ -84,7 +87,7 @@
   function patio() {
     const q = R.fila(l, C.prioridades()), pr = new Set(C.prioridades()), el = $('vivoCorpo'); $('vivoPag').textContent = q.length ? `${q.length} na fila` : '';
     const chegou = (v) => (v.chegou ? `${v.ate ? 'no pátio às' : 'chegou'} ${dmhm(v.chegou)} · ${v.fonte}${v.semCheckin ? ', sem check-in' : ''}` : 'sem hora de chegada');
-    por(el, q.length ? `<div class="cabe ${q.length > 4 ? 'col2' : ''}">` + q.map((v, i) => `<div class="fila ${i ? '' : 'prox1'} ${v.chegou && R.entre(v.chegou, agora) > R.SLA_MIN ? 'atr' : ''}"><i>${i ? i + 1 + 'º' : 'PRÓXIMO'}</i><b>${v.prio || pr.has(v.id) ? Icone('prioridade') : ''}${esc(v.origem || v.id)}</b><em>${v.chegou ? (v.ate ? '≥ ' : '') + ha(v.chegou) : ''}</em><small>${placas(v)}<b>${v.prevF ? fmtN(v.prev) + ' pacotes' : 'sem quantidade'}</b></small><small><span>${esc(v.id)}</span><span>${esc(chegou(v))}</span></small></div>`).join('') + '</div>' : `<p class="vazio">${lendoTechis() ? 'Lendo quem já chegou…' : 'Ninguém na fila.'}</p>`);
+    por(el, q.length ? '<div class="cabe">' + q.map((v, i) => `<div class="fila ${i ? '' : 'prox1'} ${v.chegou && R.entre(v.chegou, agora) > R.SLA_MIN ? 'atr' : ''}"><div class="fq"><p><i>${i ? i + 1 + 'º' : 'PRÓXIMO'}</i><b>${v.prio || pr.has(v.id) ? Icone('prioridade') : ''}${esc(v.origem || v.id)}</b><em>${v.chegou ? (v.ate ? '≥ ' : '') + ha(v.chegou) : ''}</em><u>${esc(v.id)}</u></p><small>${placas(v)}<b>${v.prevF ? fmtN(v.prev) + ' pacotes' : 'sem quantidade'}</b></small></div>${H.selo(v.ponto, agora, true) || `<small><span>${esc(chegou(v))}</span></small>`}</div>`).join('') + '</div>' : `<p class="vazio">${lendoTechis() ? 'Lendo quem já chegou…' : 'Ninguém na fila.'}</p>`);
     caber(el, 0.6);
   }
   let abrirNoMapa = M.pedido(); const viagemNoMapa = M.viagemPedida();
@@ -92,7 +95,7 @@
     const v = vindo().sort((a, b) => (kmDe(a) === null ? 1e9 : kmDe(a)) - (kmDe(b) === null ? 1e9 : kmDe(b))), el = $('veicCorpo'); $('veicPag').textContent = v.length ? `${v.length} a caminho` : '';
     const dist = (x) => { const k = kmDe(x); return k !== null ? `<em>${x.kmAprox ? '≈ ' : ''}${fmtN(k)} km</em>` : `<em class="sem">${x.sinal === null ? (lendoTechis() ? 'lendo…' : 'sem posição') : 'sem sinal há ' + span(x.sinal)}</em>`; };
     const quando = (x) => (!x.eta.h ? '' : x.eta.vencida ? `era para ${dmhm(x.eta.h)}` : `chega ${dmhm(x.eta.h)}${/^plano/.test(x.eta.f) ? ' (plano)' : ''}`);
-    por(el, v.length ? `<div class="cabe ${v.length > 5 ? 'col2' : ''}">` + v.map((x) => `<div class="lv ${x.atrasado ? 'atr' : ''}"><b>${esc(nome(x))}</b>${dist(x)}<small><span>${esc(x.id)}</span><span>${quando(x)}</span>${placas(x)}</small></div>`).join('') + '</div>' : '<p class="vazio">Nenhum caminhão a caminho.</p>');
+    por(el, v.length ? `<div class="cabe ${v.length > 5 ? 'col2' : ''}">` + v.map((x) => `<div class="lv ${x.atrasado ? 'atr' : ''}"><b>${esc(nome(x))}</b>${dist(x)}<small><span>${esc(x.id)}</span><span>${quando(x)}</span>${placas(x)}</small>${H.pego(x.ponto) ? H.selo(x.ponto, agora, true) : ''}</div>`).join('') + '</div>' : '<p class="vazio">Nenhum caminhão a caminho.</p>');
     caber(el, 0.6); pinos(v); M.desenhar({ vem: v, fila: R.fila(l, C.prioridades()), doca: l.filter((x) => x.sit === 'descg'), agora, nome, kmDe, fundo: est.mapa, aviso: $('msg').hidden ? '' : ($('msg').firstChild || {}).textContent || '' });
     if (abrirNoMapa) { abrirNoMapa = false; M.abrir(); if (viagemNoMapa) M.escolher(viagemNoMapa); }
   }
@@ -133,10 +136,10 @@
     const nota = est.mapa ? '' : 'mapa sem fundo: falta MAPBOX_TOKEN no servidor'; $('noMap').hidden = !nota; $('noMap').textContent = nota;
     const com = vem.filter((v) => v.pos), cge = [R.CGE.lat, R.CGE.lng], ids = com.map((v) => v.id).sort().join();
     if (ids !== enquadrado || C.agoraMs() - enquadreEm > 5 * 60e3) { enquadrado = ids; enquadreEm = C.agoraMs(); mapa.invalidateSize(); if (com.length) mapa.fitBounds(L.latLngBounds(com.map((v) => [v.pos.lat, v.pos.lng]).concat([cge])), { padding: [70, 50], maxZoom: 10, animate: false }); else mapa.setView(cge, 8, { animate: false }); }
-    const naFila = l.filter((v) => v.naFila).length, doca = l.filter((v) => v.sit === 'descg').length, chave = [naFila, doca, mapa.getZoom(), enquadreEm, com.map((v) => [v.id, v.pos.lat, v.pos.lng, kmDe(v), v.atrasado, v.eta.h].join()).join(';')].join('|'); if (chave === pinosDe) return; pinosDe = chave;
+    const naFila = l.filter((v) => v.naFila).length, doca = R.emDoca(l.filter((v) => v.sit === 'descg')), chave = [naFila, doca, mapa.getZoom(), enquadreEm, com.map((v) => [v.id, v.pos.lat, v.pos.lng, kmDe(v), v.atrasado, v.eta.h].join()).join(';')].join('|'); if (chave === pinosDe) return; pinosDe = chave;
     camada.clearLayers(); const tam = mapa.getSize(), w = 158, h = 42, ocupa = [], cor = (v) => (kmDe(v) === null ? '#7A8594' : v.atrasado ? '#FF3B52' : '#F59E0B');
     const q0 = mapa.latLngToContainerPoint(cge); ocupa.push({ x: q0.x, y: q0.y, w: 130, h: 64 });
-    L.marker(cge, { interactive: false, zIndexOffset: 2000, icon: L.divIcon({ className: 'pinwrap', iconSize: [150, 60], iconAnchor: [75, 24], html: `<div class="destpin">${Icone('patio')}<b>CGE</b><small>${naFila} no pátio · ${doca} descarregando</small></div>` }) }).addTo(camada);
+    L.marker(cge, { interactive: false, zIndexOffset: 2000, icon: L.divIcon({ className: 'pinwrap', iconSize: [150, 60], iconAnchor: [75, 24], html: `<div class="destpin">${Icone('patio')}<b>CGE</b><small>${naFila} no pátio · ${doca}</small></div>` }) }).addTo(camada);
     const bate = (a) => a.x - w / 2 < 2 || a.x + w / 2 > tam.x - 2 || a.y - h / 2 < 2 || a.y + h / 2 > tam.y - 14 || ocupa.some((o) => Math.abs(a.x - o.x) < (w + o.w) / 2 && Math.abs(a.y - o.y) < (h + o.h) / 2);
     const LUGAR = [[0, -36], [0, 36], [92, 0], [-92, 0], [84, -44], [-84, -44], [84, 44], [-84, 44], [0, -84], [0, 84], [165, -20], [-165, -20], [165, 48], [-165, 48], [0, -130], [0, 130], [235, 0], [-235, 0]];
     com.forEach((v, i) => {
@@ -167,7 +170,7 @@
   }
   function foraDaPlanilha() {
     const f = R.foraDaPlanilha(l), el = $('fora'); el.hidden = !f.length; if (!f.length) return;
-    por(el, `<b>${Icone('lancar')} Lançar na planilha:</b> ${f.slice(0, 5).map((v) => `${esc(nome(v))} · ${esc(v.id)} · ${v.naFila ? '<b>já chegou</b>' : v.eta.h ? 'chega ' + dmhm(v.eta.h) : 'a caminho'}`).join(' &nbsp;|&nbsp; ')}${f.length > 5 ? ` e mais ${f.length - 5}` : ''}`);
+    por(el, `<b>${Icone('lancar')} Lançar na planilha:</b> ${f.slice(0, 5).map((v) => `${esc(nome(v))} · ${esc(v.id)} · ${v.naFila ? '<b>já chegou</b>' : v.eta.h ? (v.eta.vencida ? 'era para ' : 'chega ') + dmhm(v.eta.h) : 'a caminho'}`).join(' &nbsp;|&nbsp; ')}${f.length > 5 ? ` e mais ${f.length - 5}` : ''}`);
     const chave = (v) => v.id + (v.naFila ? ' chegou' : '');   // avisado a caminho: avisa de novo quando chega
     if (!V.ligado() || !(f.some((v) => !avisados.has(chave(v))) || C.agoraMs() - lembrado > LEMBRAR)) return;
     const la = f.filter((v) => v.naFila), vem = f.filter((v) => !v.naFila), ainda = (vs) => () => vs.some((v) => { const x = existe(v.id); return x && x.fora; });
@@ -204,7 +207,7 @@
 
   // ---------- ciclo ----------
   function desenhar() {
-    if (!est) return; agora = C.agora(); const h = R.diaOp(agora); if (!dia || dia === hoje || (diaEm && Date.now() - diaEm > VOLTA_HOJE)) dia = h; hoje = h;
+    if (!est || !window.Carga.aberta()) return; agora = C.agora(); const h = R.diaOp(agora); if (!dia || dia === hoje || (diaEm && Date.now() - diaEm > VOLTA_HOJE)) dia = h; hoje = h;
     let d = C.dados() || { planilha: [], jms: {}, techis: {}, foraIds: [] };
     if (parada('jms')) d = Object.assign({}, d, { jms: Object.fromEntries(Object.entries(d.jms).map(([k, v]) => [k, Object.assign({}, v, { prev: '', atraso: 0 })])) });   // previsão do JMS parado não serve
     l = R.juntar(d, agora);

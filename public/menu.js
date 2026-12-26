@@ -84,8 +84,9 @@ dialog p.pq{margin:8px 0 0;color:#5F656D;font-size:12px}.info{min-height:20px;ma
   const entrou = () => { if (entrando) { entrando = false; dlg.close(); } };
   dlg.addEventListener('cancel', (e) => { if (entrando) e.preventDefault(); }); dlg.addEventListener('close', () => { if (entrando) dlg.showModal(); });   // Esc não fecha a entrada
 
-  T.aoEstado(() => { situacao(); if (T.estado() === 'ok') entrou(); else entrada(); });
-  root.addEventListener('menu:onde', marcar); marcar(); situacao(); entrada();
+  const naCarga = () => { const e = T.estado(); if (root.Carga && e !== 'lendo') root.Carga.motivo(e === 'ok' ? '' : e === 'vencido' ? 'Os tokens do JMS venceram. Cole um novo para continuar.' : 'O sistema está sem token do JMS.', e !== 'ok'); };
+  T.aoEstado(() => { situacao(); naCarga(); if (T.estado() === 'ok') entrou(); else entrada(); });
+  root.addEventListener('menu:onde', marcar); marcar(); situacao(); naCarga(); entrada();
   /** a TV, a fila e a ordem avisam: o servidor respondeu com dados ou disse que o sistema está sem token */
   const deixou = (sim) => { if (sim) T.valeu(); else T.recusado(); };
   root.Menu = { abrirToken: () => abrirToken(), deixou, aberto: () => dlg.open };

@@ -131,11 +131,13 @@ test('recebido: remessa bipada no T3 sem veículo e de novo no T1 com veículo c
 
 /** o motor.js de verdade, com o banco do navegador na memória e o JMS de mentira */
 function motor(passo, url) {
-  const banco = new Map(), m = vm.createContext({ importScripts() {}, console, URL, URLSearchParams, AbortSignal, BroadcastChannel: class {}, setTimeout: (f, t) => setTimeout(f, Math.min(t, 5)), setInterval() {}, postMessage() {}, self: {}, navigator: { locks: { request: async (n, o, f) => f({}) } }, fetch: (c, o) => fetch(url + c, { method: o.method, headers: o.headers, body: o.body }),
+  const banco = new Map(), m = vm.createContext({ Date, importScripts() {}, console, URL, URLSearchParams, AbortSignal, BroadcastChannel: class {}, setTimeout: (f, t) => setTimeout(f, Math.min(t, 5)), setInterval() {}, postMessage() {}, self: {}, navigator: { locks: { request: async (n, o, f) => f({}) } }, fetch: (c, o) => fetch(url + c, { method: o.method, headers: o.headers, body: o.body }),
     Guarda: { ler: async (k) => structuredClone(banco.get(k)), chaves: async (p) => [...banco.keys()].filter((k) => k.startsWith(p)), varios: async (p) => [...banco].filter(([k]) => k.startsWith(p)).map((x) => x[1]), gravar: async (o) => { for (const k in o) banco.set(k, structuredClone(o[k])); }, apagar: async (l) => l.forEach((k) => banco.delete(k)), avisar() {}, ouvir() {} } });
   vm.runInContext(['jms.js', 'calculo.js', 'planilha.js', 'motor.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + `;token = '${TOKEN}'; globalThis.api = { lerBloco, rodada, diaAtualOp, somaDia, janelaDia, turno, cache };`, m);
   return { api: m.api, banco };
 }
+/** anda o relógio de todo o teste (motor, servidor e JMS de mentira) */
+const comRelogio = async (ms, f) => { const Certo = globalThis.Date; if (ms) globalThis.Date = class extends Certo { constructor(...a) { if (a.length) super(...a); else super(Certo.now() + ms); } static now() { return Certo.now() + ms; } }; try { await f(); } finally { globalThis.Date = Certo; } };
 const comServidor = async (passo, f) => { const j = await subir(1, passo), s = criarServidor({ jms: j.url }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); try { j.srv = 'http://127.0.0.1:' + s.address().port; await f(motor(passo, j.srv), j); } finally { j.fechar(); s.closeAllConnections(); s.close(); } };
 
 test('leitura: o JMS embaralha as páginas, e mesmo assim nenhum bipe se perde nem se repete; quem abre depois recebe da memória do servidor', async () => {
@@ -202,8 +204,9 @@ test('segundo cheio pelo servidor inteiro: a lista do veículo é pedida com os 
 });
 
 test('piso agora: cada remessa parada é conferida no histórico; sai a que reapareceu em outra base, entram as antigas do backlog oficial, e nada muda numa segunda leitura', async () => {
-  const passo = 120;
-  await comServidor(passo, async ({ api, banco }, j) => {
+  // o dia só fecha 1h04 depois das 22h (bipe atrasado do coletor): rodando nessa janela, o relógio do teste anda 90 min, porque aqui se cobra o dia fechado
+  const passo = 120, hora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format()), anda = hora === 22 || hora === 23 ? 90 * 60e3 : 0;
+  await comRelogio(anda, () => comServidor(passo, async ({ api, banco }, j) => {
     const hoje = api.diaAtualOp(), ontem = api.somaDia(hoje, -1); banco.set('cfgJanela', { dia: ontem, sel: 'dia' });
     for (let i = 0; i < 60 && (await api.rodada()); i++);
     // por fora: as remessas inventadas têm horário conhecido (número x passo). Processada até 1 h depois da descarga, carregada 3 h depois, menos 1 em cada 10; 1 em cada 50 sai sem bipe 6 h depois
@@ -226,5 +229,16 @@ test('piso agora: cada remessa parada é conferida no histórico; sai a que reap
       volta(5); assert.deepEqual(await le(), [true, 1, tot - 2], 'antes de meia hora não insiste'); volta(31); assert.deepEqual(await le(), [true, 0, tot]);
     }
     const pede = async (ids, token = TOKEN) => (await fetch(j.srv + '/api/remessas', { method: 'POST', headers: { authToken: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })).status; assert.equal(await pede([velhas[0]]), 200); for (const x of [[], ["1' or 1=1"], Array(101).fill(velhas[0]), 'x']) assert.equal(await pede(x), 400); assert.equal(await pede([velhas[0]], ''), 401);
-  });
+  }));
+});
+
+test('logo depois das 22h: o dia novo já desconta o que chegou na véspera, mesmo com ela ainda recebendo bipes atrasados', async () => {
+  const hora = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format().split(':').map(Number), anda = ((22 * 60 + 40 - hora[0] * 60 - hora[1] + 1440) % 1440) * 60e3;
+  await comRelogio(anda, () => comServidor(20, async ({ api, banco }) => {
+    const hoje = api.diaAtualOp(), ontem = api.somaDia(hoje, -1); banco.set('cfgJanela', { dia: hoje, sel: 'dia' }); assert.ok(Date.now() - api.janelaDia(hoje)[0] < 3600e3, 'o dia acabou de virar');
+    let d, v; for (let i = 0; i < 40; i++) { await api.rodada(); d = banco.get('dia:' + hoje); v = banco.get('veio:' + ontem); if (d && !d.jms.faltam && !d.rec.semAnterior) break; }
+    assert.equal(d.rec.semAnterior, false); assert.equal(v.completo, false, 'a véspera ainda não fechou'); assert.equal(v.lido, true);
+    const eram = new Set(v.b.map((x) => x[0])), rep = Object.values(d.rec.conf.repetidas).reduce((a, b) => a + b, 0); assert.ok(eram.size > 1000); assert.ok(rep > 0, 'há remessa bipada de novo depois das 22h'); assert.ok(d.rec.total > 0);
+    for (let i = 0; i < 40 && (await api.rodada()); i++); const p = banco.get('pisoAgora'); assert.deepEqual([...p.faltamDias], [], 'o resto da véspera é lido depois'); assert.equal(banco.get('dia:' + hoje).rec.semAnterior, false);
+  }));
 });

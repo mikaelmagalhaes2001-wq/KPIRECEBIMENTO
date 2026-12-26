@@ -6,8 +6,16 @@ body{zoom:var(--escala)}
 menu-lateral{position:fixed;z-index:2100;left:0;top:0;bottom:0;width:var(--menu);display:block;background:#212529}
 @media (max-width:899px){:root{--menu:0px;--menu-topo:48px;--escala:.93}menu-lateral{right:0;bottom:auto;width:auto;height:var(--menu-topo)}}
 html.palco{--escala:1}
-/* tela cheia, Painel de TV do Expedido e impressão: sem menu e no tamanho cheio */
-html:fullscreen,html:has(body.tv){--menu:0px;--menu-topo:0px;--escala:1}html:fullscreen menu-lateral,html:has(body.tv) menu-lateral{visibility:hidden}
+/* tela cheia e Painel de TV do Expedido: tamanho cheio, com o menu recolhido numa faixa na borda esquerda que abre ao passar o mouse. Impressão: sem menu */
+html:fullscreen,html:has(body.tv){--menu:0px;--menu-topo:0px;--escala:1}
+@media (min-width:900px){html:fullscreen menu-lateral,html:has(body.tv) menu-lateral{width:84px;transform:translateX(-76px);opacity:.35;transition:transform .16s ease,opacity .16s}html:fullscreen menu-lateral:is(:hover,:focus-within),html:has(body.tv) menu-lateral:is(:hover,:focus-within){transform:none;opacity:1}}
+@media (max-width:899px){html:fullscreen menu-lateral,html:has(body.tv) menu-lateral{visibility:hidden}}
 @media print{:root{--menu:0px;--menu-topo:0px;--escala:1}menu-lateral{display:none}}
 .ico{width:1.35em;height:1.35em;flex:none;vertical-align:-.3em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.ico .f{fill:currentColor;fill-opacity:.13}.ico .a{stroke:var(--acento,currentColor)}
+/* tela de carregamento (carga.js): cobre o conteúdo, abaixo do menu */
+tela-carga{position:fixed;z-index:2050;left:var(--menu);top:var(--menu-topo);right:0;bottom:0;display:block}tela-carga.livre{pointer-events:none;background:none}@media print{tela-carga.livre{display:none}}
+/* check-in do JMS e chegada da Techis lado a lado (chegada.js) */
+.ck{display:inline-block;max-width:100%;border:1px solid #CED4DA;border-radius:8px;overflow:hidden;background:#fff;color:#212529;font-weight:400;line-height:1.2;text-align:left;vertical-align:middle;white-space:normal}.ckh{display:flex}.ckh>span{flex:1 1 auto;padding:4px 8px}.ckh>span+span{border-left:1px solid #DEE2E6}
+.ck small{display:block;color:#5F656D;font-size:11px;font-weight:600;white-space:nowrap}.ck b{color:inherit;font-size:15px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}.ck em{display:block;padding:3px 9px;background:#EEF0F2;color:#495057;font-size:11.5px;font-style:normal;font-weight:700}
+.ck.ok{border-color:#8FCF9F}.ck.ok em{background:#E3F5E7;color:#1E6B33}.ck.depois,.ck.sem{border-color:#E6B94A}.ck.depois em,.ck.sem em{background:#FFF1C9;color:#6B4700}.ck.antes,.ck.longe{border:2px solid #C4141C}.ck.antes em,.ck.longe em{background:#C4141C;color:#fff}.ck.antes .ckh>span:first-child b,.ck.longe .ckh>span:first-child b{color:#C4141C}
 button:has(>.ico),a:has(>.ico){display:inline-flex;align-items:center;justify-content:center;gap:.45em}[hidden]:has(>.ico){display:none!important}

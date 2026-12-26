@@ -2,14 +2,14 @@
 /* Fila do pátio: a mesma da TV, com prioridade e etiquetas A4 (QR da viagem e do WhatsApp do motorista). A prioridade marcada aqui vale em todas as telas.
    Embaixo de cada caminhão, o que planilha, JMS e Techis dizem diferente (R.cruzar). Cada viagem é impressa como nova uma vez só; o telefone digitado e o que já foi impresso ficam neste aparelho. */
 (function () {
-  const R = window.TV, C = window.TVC, { $, esc, fmtN, ler, gravar } = C, LEMBRA = 5;
+  const R = window.TV, H = window.CHEGADA, C = window.TVC, { $, esc, fmtN, ler, gravar } = C, LEMBRA = 5;
   let fila = [], agora = '', est = null, pedidas = '', ultimo = 0;
   const quando = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16)}` : '');
   /** listas deste aparelho: { id: { v, em } }, esquecidas depois de 5 dias */
   const lembrar = (k) => { const m = ler(k, {}), lim = Date.now() - LEMBRA * 864e5; return Object.fromEntries(Object.entries(m).filter(([, x]) => x && x.em > lim)); };
   let impressas = lembrar('impressas'), fones = lembrar('fones');
   const foneDe = (v) => R.zap((fones[v.id] || {}).v) || R.zap(v.fone), marcada = (v) => C.prioridades().map(R.up).includes(v.id), pri = (v) => v.prio || marcada(v), nova = (v) => !!v.chegou && !impressas[v.id];
-  const temCheckin = (v) => !v.semCheckin && (v.checkin || /JMS|planilha/.test(v.fonte)), rotulo = (v) => (!v.chegou ? 'Sem check-in' : temCheckin(v) ? 'Com check-in' : 'Chegou, sem check-in');
+  const temCheckin = (v) => !v.semCheckin && (v.checkin || /JMS|planilha/.test(v.fonte)), rotulo = (v) => (H.pego(v.ponto) ? 'Check-in antes de chegar' : !v.chegou ? 'Sem check-in' : temCheckin(v) ? 'Com check-in' : 'Chegou, sem check-in');
   const hora = (v) => (v.chegou ? `${v.ate ? 'no pátio às' : 'chegou'} ${quando(v.chegou)} (${v.fonte})` : v.plan ? 'combinado ' + quando(v.plan) : '');
 
   function qr(texto, cls) { const m = window.QR1.matriz(texto); if (!m) return ''; let d = ''; m.forEach((l, r) => l.forEach((v, c) => { if (v) d += `M${c} ${r}h1v1h-1z`; })); return `<svg class="${cls}" viewBox="-2 -2 ${m.length + 4} ${m.length + 4}" shape-rendering="crispEdges" aria-hidden="true"><path d="${d}"/></svg>`; }
@@ -22,9 +22,9 @@
   }
   function quadro() {
     const np = fila.filter(marcada).length, td = (r, x, cls) => `<td data-r="${r}" class="${cls || ''}">${/cel|acoes/.test(cls || '') ? x : `<span>${x || '—'}</span>`}</td>`;
-    return `<table><thead><tr>${['Ordem', 'Situação', 'Viagem', 'Origem', 'Motorista', 'Transportadora', 'Placas', 'Pacotes', 'Chegada', 'Contato', 'Fila'].map((t) => `<th>${t}</th>`).join('')}</tr></thead><tbody>` + fila.map((v, i) => {
+    return `<table><thead><tr>${['Ordem', 'Situação', 'Viagem', 'Origem', 'Motorista', 'Transportadora', 'Placas', 'Pacotes', 'Check-in e chegada', 'Contato', 'Fila'].map((t) => `<th>${t}</th>`).join('')}</tr></thead><tbody>` + fila.map((v, i) => {
       const p = marcada(v), z = foneDe(v);
-      return `<tr data-id="${esc(v.id)}" class="${pri(v) ? 'pri' : ''}">${td('Ordem', i + 1 + 'º', 'n')}${td('Situação', `<span class="tag ${pri(v) ? 'p' : temCheckin(v) ? 'c' : 's'}">${pri(v) ? 'Prioridade' : rotulo(v)}</span>${v.fora ? ' <b>falta na planilha</b>' : ''}`)}${td('Viagem', `${esc(v.id)}<br><small>${esc(v.rota)}</small>`)}${td('Origem', esc(v.origem))}${td('Motorista', esc(v.motorista))}${td('Transportadora', esc([v.transp, v.veiculo].filter(Boolean).join(' · ')))}${td('Placas', v.placas.map(esc).join(' · '), 'n')}${td('Pacotes', v.prevF ? fmtN(v.prev) : '', 'n')}${td('Chegada', esc(hora(v)).replace(/ \(([^)]*)\)$/, '<br><small>$1</small>'), 'h')}
+      return `<tr data-id="${esc(v.id)}" class="${pri(v) ? 'pri' : ''}">${td('Ordem', i + 1 + 'º', 'n')}${td('Situação', `${pri(v) ? '<span class="tag p">Prioridade</span> ' : ''}${pri(v) && !H.pego(v.ponto) ? '' : `<span class="tag ${H.pego(v.ponto) ? 'x' : temCheckin(v) ? 'c' : 's'}">${rotulo(v)}</span>`}${v.fora ? ' <b>falta na planilha</b>' : ''}`)}${td('Viagem', `${esc(v.id)}<br><small>${esc(v.rota)}</small>`)}${td('Origem', esc(v.origem))}${td('Motorista', esc(v.motorista))}${td('Transportadora', esc([v.transp, v.veiculo].filter(Boolean).join(' · ')))}${td('Placas', v.placas.map(esc).join(' · '), 'n')}${td('Pacotes', v.prevF ? fmtN(v.prev) : '', 'n')}${td('Check-in e chegada', H.selo(v.ponto, agora) || esc(hora(v)).replace(/ \(([^)]*)\)$/, '<br><small>$1</small>'), 'h')}
         ${td('Contato', `<input inputmode="tel" aria-label="Telefone do motorista" placeholder="telefone com DDD" value="${esc((fones[v.id] || {}).v || R.foneBonito(v.fone))}">${z ? ` <a class="wa" href="https://wa.me/${z}" target="_blank" rel="noopener noreferrer">${Icone('conversa')}WhatsApp</a>` : ''}`, 'cel')}
         ${td('Fila', `${v.prio ? '<small>prioridade da planilha</small>' : `<button data-a="prio">${p ? 'Tirar prioridade' : Icone('prioridade') + 'Priorizar'}</button>${p && np > 1 ? `<button data-a="sobe" aria-label="Subir na fila">${Icone('sobe')}</button><button data-a="desce" aria-label="Descer na fila">${Icone('desce')}</button>` : ''}`}<button data-a="uma">${Icone('imprimir')}Imprimir</button>`, 'acoes')}</tr>${fontes(v)}`;
     }).join('') + '</tbody></table>';
@@ -37,7 +37,7 @@
   }
   const por = (el, h) => { if (el.__h !== h) { el.innerHTML = h; el.__h = h; } };
   function desenhar() {
-    if (!est) return; agora = C.agora(); fila = R.fila(R.juntar(C.dados(), agora), C.prioridades()); const q = fila.filter(nova).length, em = est.fontes.planilha.em, faltam = C.prioridades().filter((i) => !fila.some((v) => v.id === R.up(i)));
+    if (!est || !window.Carga.aberta()) return; agora = C.agora(); fila = R.fila(R.juntar(C.dados(), agora), C.prioridades()); const q = fila.filter(nova).length, em = est.fontes.planilha.em, faltam = C.prioridades().filter((i) => !fila.some((v) => v.id === R.up(i)));
     $('vazio').hidden = !!fila.length || !em; $('tit').hidden = !fila.length; $('novas').lastElementChild.textContent = `Imprimir novas (${q})`; $('novas').disabled = !q; $('todas').disabled = !fila.length;
     const F = est.fontes, lida = (f) => (f.em ? (f.erro ? 'parado desde ' : '') + R.agoraBR(f.em).slice(11, 16) : f.erro ? 'não lido' : 'lendo…'), dif = fila.filter((v) => R.cruzar(v, agora).length).length; $('info').textContent = `${fila.length} na fila${dif ? ` · ${dif} com diferença entre as fontes` : ''} · JMS ${lida(F.jms)} · Techis ${lida(F.techis)} · planilha lida às ${em ? R.agoraBR(em).slice(11, 16) : '—'}${faltam.length ? ` · prioridade esperando o caminhão chegar: ${faltam.join(', ')}` : ''}`;
     const digitando = document.activeElement && document.activeElement.closest('#quadro input'); if (!digitando) por($('quadro'), fila.length ? quadro() : '');   // não apaga o que está sendo digitado

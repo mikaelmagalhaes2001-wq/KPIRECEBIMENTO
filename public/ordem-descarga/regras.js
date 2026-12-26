@@ -137,14 +137,14 @@
   }
 
   // ---------- quem é do dia ----------
-  const estagio = (v) => (v.sit === 'feito' ? 'feito' : v.sit === 'descg' ? 'doca' : v.naFila ? 'patio' : v.partiu || v.encerrada ? 'caminho' : 'previsto');
+  const estagio = (v) => (R.acabou(v) ? 'feito' : v.sit === 'descg' ? 'doca' : v.naFila ? 'patio' : v.partiu || v.encerrada ? 'caminho' : 'previsto');
   /** chegada planejada: a do JMS; a do controle de pátio só para quem o JMS não tem (TV.juntar) */
   const planoDe = (v) => v.plan || '';
   /** 'plano' = planejado para hoje | 'adiantado' = planejado para depois e já chegou | 'atrasado' = de dia anterior, ainda por terminar | 'aqui' = está na base (ou terminou hoje), sem plano
       | 'depois' = a caminho, planejado para outro dia | '' = não é do dia */
   function doDia(v, hoje) {
-    if (v.cancelada || v.sit === 'cancel') return ''; const d = [planoDe(v)].filter(Boolean).map(R.diaOp), aqui = v.sit === 'feito' ? !!v.fim && R.diaOp(v.fim) === hoje : v.naFila || v.sit === 'descg';
-    if (d.includes(hoje)) return 'plano'; if (aqui) return !d.length ? 'aqui' : d[0] > hoje ? 'adiantado' : 'atrasado'; if (v.sit === 'feito') return '';
+    if (v.cancelada || v.sit === 'cancel') return ''; const d = [planoDe(v)].filter(Boolean).map(R.diaOp), aqui = R.acabou(v) ? !!R.fimDe(v) && R.diaOp(R.fimDe(v)) === hoje : v.naFila || v.sit === 'descg';
+    if (d.includes(hoje)) return 'plano'; if (aqui) return !d.length ? 'aqui' : d[0] > hoje ? 'adiantado' : 'atrasado'; if (R.acabou(v)) return '';
     if (!d.length) return v.partiu ? 'depois' : ''; if (d[0] > hoje) return v.partiu ? 'depois' : ''; if (d[0] < somaDia(hoje, -ATRASO_DIAS)) return '';
     return !v.partiu && !v.encerrada ? '' : R.rastreada(v.eta) && !v.eta.vencida && R.diaOp(v.eta.h) > hoje ? 'depois' : 'atrasado';
   }
@@ -161,7 +161,7 @@
       prazo = { t, q }: a hora em que pelo menos 20% da carga já tem de ter saído, contando para quem perdeu a próxima saída; perdeu e risco = pacotes. dif = minutos depois (+) ou antes (−) do planejado */
   function avaliar(v, c) {
     const est = estagio(v), carga = c.cargas[v.id], d = (carga && carga.d) || null, m = new Map(), p = planoDe(v), h = v.chegou || (v.esperada > c.agora ? v.esperada : est === 'feito' ? '' : c.agora), feito = est === 'feito';
-    const chega = p || h || c.agora, pronta = feito ? v.fim || v.chegou || chega : v.chegou || h < c.agora ? c.agora : h, relogio = feito ? pronta : c.agora;
+    const chega = p || h || c.agora, pronta = feito ? R.fimDe(v) || v.chegou || chega : v.chegou || h < c.agora ? c.agora : h, relogio = feito ? pronta : c.agora;
     for (const [b, n] of Object.entries(d || {})) { const g = c.rota.grupo(b); if (!m.has(g.g)) m.set(g.g, { g: g.g, fora: !!g.fora, q: 0, bases: [] }); const x = m.get(g.g); x.q += n; x.bases.push({ b, n, r: b === '—' ? null : c.rota(b), g, i: ideal(c.rota.saidas(b), chega, pronta, relogio) }); }
     const grupos = [...m.values()].sort((a, b) => b.q - a.q || a.g.localeCompare(b.g)), todas = grupos.flatMap((g) => g.bases), soma1 = (l) => l.reduce((n, x) => n + x.n, 0);
     for (const g of grupos) { g.bases.sort((a, b) => b.n - a.n || a.b.localeCompare(b.b)); const q = new Map(); for (const x of g.bases) if (x.i) { const y = q.get(x.i.t) || { i: x.i, n: 0 }; y.n += x.n; q.set(x.i.t, y); } g.i = ([...q.values()].sort((a, b) => b.n - a.n)[0] || {}).i || null; }
@@ -173,7 +173,7 @@
   /** quem descarrega primeiro, na mesma regra da Fila do pátio: prioridade do controle de pátio, prioridade marcada (na ordem) e, no 'ideal', quem tem carga que precisa sair antes (depois a maior quantidade nessa saída e quem chegou antes). por: ideal | chegada | atraso | volume */
   function ordenar(l, p, marcadas) {
     const pr = (marcadas || []).map(up), pos = (t) => { const i = pr.indexOf(t.v.id); return t.v.prio ? -1 : i < 0 ? pr.length : i; }, chega = (a, b) => (a.v.chegou || '9').localeCompare(b.v.chegou || '9') || (a.plano || '9').localeCompare(b.plano || '9') || a.v.id.localeCompare(b.v.id);
-    return l.slice().sort((a, b) => pos(a) - pos(b) || (p.por === 'ideal' ? ((a.prazo && a.prazo.t) || '9').localeCompare((b.prazo && b.prazo.t) || '9') || (b.prazo ? b.prazo.q : 0) - (a.prazo ? a.prazo.q : 0) : p.por === 'atraso' ? b.dif - a.dif : p.por === 'volume' ? pacotes(b) - pacotes(a) : 0) || chega(a, b));
+    return l.slice().sort((a, b) => pos(a) - pos(b) || !!a.v.saiuDaqui - !!b.v.saiuDaqui || (p.por === 'ideal' ? ((a.prazo && a.prazo.t) || '9').localeCompare((b.prazo && b.prazo.t) || '9') || (b.prazo ? b.prazo.q : 0) - (a.prazo ? a.prazo.q : 0) : p.por === 'atraso' ? b.dif - a.dif : p.por === 'volume' ? pacotes(b) - pacotes(a) : 0) || chega(a, b));
   }
 
   /** tudo de uma vez. lista = TV.juntar(..., true); o = dados da ordem; opcoes = { por, mais }. mais = mostra também quem vem outro dia e as viagens sem carga que só o JMS tem.

@@ -126,7 +126,7 @@ const lerVeio = async (dia) => { const l = await Guarda.ler('veio:' + dia); retu
 const ANTES = { dia: '', em: 0, set: null };               // a do último dia usado, para não reler a cada ciclo
 async function antesDe(dia) {
   const d = somaDia(dia, -1); if (ANTES.dia === d + chaveTurnos()) return ANTES.set;
-  const l = await lerVeio(d); if (!l || !l.completo) return undefined;
+  const l = await lerVeio(d); if (!l || !(l.completo || l.lido)) return undefined;   // lido = tudo o que o JMS tem até agora; fecha 1h04 depois das 22h, com os bipes atrasados
   const s = new Map(), um = (t) => { if (!t) return ''; if (!s.has(t)) s.set(t, t); return s.get(t); };   // um texto só para cada veículo e parada: são 200 mil linhas
   Object.assign(ANTES, { dia: d + chaveTurnos(), set: new Map(l.b.map((x) => [x[0], [x[5], um(x[3]), um(x[4])]])) }); return ANTES.set;
 }
@@ -135,12 +135,13 @@ async function ajustarRecebido(dia) {
   const l = await lerVeio(dia), antes = await antesDe(dia); if (!l || !antes) return;
   await naFila(async () => { const d = await lerDia(dia); if (!d || d.v !== VERSAO || d.turnosKey !== chaveTurnos() || !d.rec.semAnterior) return; d.rec = recebido(l.b, antes, d.horas, d.rec.conf.bipes); await Guarda.gravar({ ['dia:' + dia]: d }); });
 }
-/** lê só a descarga do dia anterior ao escolhido, quando ele não vai ser lido inteiro */
-async function lerAnterior(dia, opcoes) {
+/** lê só a descarga do dia anterior ao escolhido: é o que falta para não contar a mesma remessa duas vezes. inteiro = o resto dele ainda vai ser lido (dias do piso): os blocos ficam */
+async function lerAnterior(dia, opcoes, inteiro) {
   const [ini, fim] = janelaDia(dia), estado = { erro: '', faltam: 0, blocos: 0 };
   await lerBlocos(ini, fim, estado, { ...opcoes, tipos: ['d'] });
   if (estado.erro || estado.faltam || estado.interrompido) return { erro: estado.erro };
-  await Guarda.gravar({ ['veio:' + dia]: { k: chaveTurnos(), completo: true, b: resumir(ini, fim, [], null, '').veio } }); ANTES.dia = '';
+  await Guarda.gravar({ ['veio:' + dia]: { k: chaveTurnos(), completo: !inteiro, lido: true, b: resumir(ini, fim, [], null, '').veio } }); ANTES.dia = '';
+  if (inteiro) { await ajustarRecebido(somaDia(dia, 1)); return { erro: '' }; }
   const chaves = []; for (let t = ini; t < fim; t += BLOCO) { cache.delete('d:' + t); chaves.push('b4:d:' + t); }
   await Guarda.apagar(chaves); await ajustarRecebido(somaDia(dia, 1));
   return { erro: '' };
@@ -198,7 +199,7 @@ async function processarDia(dia, opcoes) {
     await gravarDia(r);
     if (guarda) await guardarPend(dia, pend);
     if (recente) { saidas.set(dia, { b: saiu, completo: !estado.erro && !estado.faltam && !estado.interrompido }); }
-    if (Date.now() > fimDia) { if (ANTES.dia === dia + chaveTurnos()) ANTES.dia = ''; await Guarda.gravar({ ['veio:' + dia]: { k: chaveTurnos(), completo: fechado, b: veio } }); }
+    if (Date.now() > fimDia) { if (ANTES.dia === dia + chaveTurnos()) ANTES.dia = ''; await Guarda.gravar({ ['veio:' + dia]: { k: chaveTurnos(), completo: fechado, lido: !estado.erro && !estado.faltam && !estado.interrompido, b: veio } }); }
   }
   if (fechado) {
     if (recente) await Guarda.gravar({ ['car:' + dia]: { b: [...saiu] } });
@@ -261,6 +262,13 @@ async function rodada() {
     const dia = sel && await lerDia(sel), antes = sel && somaDia(sel, -1);
     if (dia && dia.v === VERSAO && dia.rec.semAnterior && antes <= somaDia(hoje, -DIAS_PISO) && !(await lerVeio(antes) || {}).completo && !(await mudou())) {
     const r = await lerAnterior(antes, { abortar: mudou, mostrar: `Vendo o que já tinha chegado em ${antes.split('-').reverse().join('/')}` }); erro = erro || r.erro; }
+  }
+  // o número do dia na tela só está certo com a descarga da véspera: ela vem antes da conferência do piso e do resto da véspera
+  if (!erro && sel && !(await mudou())) {
+    const d = await lerDia(sel), v = somaDia(sel, -1);
+    if (d && d.v === VERSAO && d.rec.semAnterior && v > somaDia(hoje, -DIAS_PISO) && !d.jms.faltam) {
+      const r = await lerAnterior(v, { abortar: mudou, ate: Date.now() + 40000, mostrar: `Vendo o que já tinha chegado em ${v.split('-').reverse().join('/')}` }, true); erro = r.erro; if (erro || (await lerDia(sel)).rec.semAnterior) { semProgresso(); return !erro; }
+    }
   }
   if (!erro) { const r = await conferirPiso(hoje, mudou); erro = r.erro; if (r.resta) continuar = true; }
   if (pendente && !erro && !(await mudou())) {
