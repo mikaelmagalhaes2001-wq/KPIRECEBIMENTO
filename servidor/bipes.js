@@ -5,7 +5,7 @@
 const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
 const { criarChegou } = require('./chegou.js');
 const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, MAX_FICHAS = 60e3;
-const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim();
+const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim(), up = (x) => txt(x).toUpperCase();
 
 /* FICHA de uma remessa, tirada do histórico inteiro (o JMS responde em português: o servidor pede lang PT). Bipe de pacote problemático não prova onde ela está: outra base registra
    "expedida mas não chegou" sem ter a remessa. Saiu = depois do último bipe dela aqui há carregamento, expedição ou bipe em outra base.
@@ -112,15 +112,19 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     for (const l of lotes) { const p = (async () => { const r = new Map(), em = relogio(); await trazer(api, l, r); for (const b of l) { fichas.delete(b); fichas.set(b, { em, v: ficha(r.get(b) || []) }); } while (fichas.size > MAX_FICHAS) fichas.delete(fichas.keys().next().value); })().finally(() => { for (const b of l) pedindo.delete(b); }); for (const b of l) pedindo.set(b, p); espera.add(p); }
     await Promise.all(espera); return Object.fromEntries(ids.map((b) => [b, fichas.get(b)]).filter((x) => x[1]).map(([b, f]) => [b, { em: f.em, ...f.v }]));
   }
-  /** quais destes pacotes, bipados na descarga do CGE a partir de `desde`, já estavam aqui? Os bipes de descarga do pacote em todas as bases: se o que vem antes de `desde` também é do CGE, ele não chegou agora,
-      só passou de novo. Se é de outra base, foi e voltou: é chegada. (cabem uns 4 bipes por pacote: 16 pacotes por pergunta) */
-  async function jaEstavam(api, ids, desde) {
-    const r = new Map(), lotes = [], sim = new Set(); for (let i = 0; i < ids.length; i += POR_BIPE) lotes.push(ids.slice(i, i + POR_BIPE)); await Promise.all(lotes.map((l) => trazer(api, l, r, TIPOS.d)));
-    for (const b of ids) { let u = null; for (const x of r.get(b) || []) { const d = txt(x.scanDate); if (d && d < desde && (!u || d > u.d)) u = { d, b: txt(x.inputDept) }; } if (u && u.b === CGE) sim.add(b); } return sim;
+  /** de onde veio cada um destes pacotes, bipados na descarga do CGE a partir de `desde` sem um caminhão conhecido (26/12/2026: "sem ID? tem que ter os dados").
+      Primeiro os bipes de descarga dele em todas as bases: se o que vem antes de `desde` também é do CGE, ele não chegou agora, só passou de novo ('aqui'); se é de outra base, foi e voltou: é chegada.
+      Depois os de carregamento: o último antes do 1º bipe daqui diz em qual viagem ele foi carregado (medido em 240 pacotes: 96% têm). Se depois dele houve descarga em outra base, ele saiu de lá sem bipe de carregamento: sabe-se só a base.
+      quando(pacote) = hora do 1º bipe dele aqui. Map pacote -> 'aqui' | { v: viagem, de: base, cge: carregado para o CGE } | { de: base ou '' }. (cabem uns 4 bipes por pacote: 16 pacotes por pergunta) */
+  async function deOnde(api, ids, desde, quando) {
+    const lotes = (l) => { const o = []; for (let i = 0; i < l.length; i += POR_BIPE) o.push(l.slice(i, i + POR_BIPE)); return o; }, historico = async (l, tipo) => { const r = new Map(); await Promise.all(lotes(l).map((x) => trazer(api, x, r, tipo))); return r; };
+    const ultimo = (l, ate) => { let u = null; for (const x of l || []) { const d = txt(x.scanDate); if (d && d < ate && (!u || d > u.d)) u = { d, b: txt(x.inputDept), v: up(x.transferCode), p: txt(x.upOrNextStation) }; } return u; }, out = new Map(), des = await historico(ids, TIPOS.d), antes = new Map();
+    for (const b of ids) { const u = ultimo(des.get(b), desde); if (u && u.b === CGE) out.set(b, 'aqui'); else antes.set(b, u); }
+    const car = await historico([...antes.keys()], TIPOS.c); for (const [b, u] of antes) { const c = ultimo(car.get(b), quando(b)); out.set(b, c && c.b !== CGE && !(u && u.d >= c.d) ? (c.v ? { v: c.v, de: c.b, cge: /\bCGE\b/.test(c.p) } : { de: c.b }) : { de: u ? u.b : '' }); } return out;
   }
   const conferir = criarChegou(relogio);
   return {
-    remessas, jaEstavam,
+    remessas, deOnde,
     /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js) */
     chegou: (api, base, lista) => conferir((tipo, l, p) => pedirPagina(api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
     /** de = início do bloco; sabe = total que a página já tem (ou -1). Devolve { igual: true, total } ou { gz, total } */

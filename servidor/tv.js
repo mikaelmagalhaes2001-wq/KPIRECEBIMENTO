@@ -5,13 +5,13 @@
    Lê o JMS com o token do sistema (cofre.js): colado por uma pessoa, abre para todos; sem nenhum que valha não sai nada, nem a última leitura. As prioridades marcadas nas etiquetas ficam só na memória.
    Fonte que falha não apaga a última leitura: a tela recebe a hora dela e o motivo da falha. */
 const { createHash } = require('node:crypto');
-const R = require('../public/tv-q7m4xk/regras.js'), { criarViagens } = require('./viagens.js'), { criarDescargas } = require('./descargas.js'), { criarMapbox } = require('./mapbox.js'), { ID } = require('./techis.js'), { criarSaidas, lerLinhas } = require('./saidas.js'), { lerPrazos } = require('./prazos.js'), { criarCargas } = require('./cargas.js'), { criarRecebidos } = require('./recebidos.js'), O = require('../public/ordem-descarga/regras.js');
-const A_CADA = { planilha: 10e3, techis: 45e3, jms: 30e3, bipes: 20e3, recebidos: 15e3, linhas: 20 * 60e3, prazos: 20 * 60e3, saidas: 30e3, cargas: 30e3, embarques: 60e3, docas: 10 * 60e3 }, VALE = { linhas: 60 * 60e3, prazos: 60 * 60e3, docas: 60 * 60e3, bipes: 8 * 60e3, recebidos: 8 * 60e3, cargas: 8 * 60e3, embarques: 10 * 60e3 }, VALE_RAPIDA = 5 * 60e3, PESADAS = 3, DESCANSO_FALHA = 30e3, VEZES = 3, MAX_RASTRO = 600;
+const R = require('../public/tv-q7m4xk/regras.js'), { criarViagens } = require('./viagens.js'), { criarDescargas } = require('./descargas.js'), { criarMapbox } = require('./mapbox.js'), { ID } = require('./techis.js'), { criarSaidas, lerLinhas } = require('./saidas.js'), { lerPrazos } = require('./prazos.js'), { criarCargas } = require('./cargas.js'), { criarRecebidos, casar } = require('./recebidos.js'), O = require('../public/ordem-descarga/regras.js');
+const A_CADA = { planilha: 10e3, techis: 45e3, jms: 30e3, bipes: 20e3, recebidos: 15e3, linhas: 20 * 60e3, prazos: 20 * 60e3, saidas: 30e3, cargas: 30e3, embarques: 60e3, docas: 10 * 60e3 }, VALE = { linhas: 60 * 60e3, prazos: 60 * 60e3, docas: 60 * 60e3, bipes: 8 * 60e3, recebidos: 8 * 60e3, cargas: 8 * 60e3, embarques: 10 * 60e3 }, VALE_RAPIDA = 5 * 60e3, PESADAS = 3, DESCANSO_FALHA = 30e3, VEZES = 3, MAX_RASTRO = 600, NOMES_POR_VEZ = 60;
 const resumo = (s) => createHash('sha256').update(String(s)).digest();
 
 /** op = { chave, cofre, lerPlanilha, techis, api(consulta, dados, token), mapbox?, mapa?, relogio? }; lerPlanilha() -> linhas da aba REC. Falha(status, msg) = erro que vai para a tela */
 function criarTv(op, Falha) {
-  const agoraMs = op.relogio || Date.now, lerViagens = criarViagens(agoraMs), descargas = criarDescargas(agoraMs), mapbox = criarMapbox({ token: op.mapbox, base: op.mapa, relogio: agoraMs }, Falha), ligada = !!op.chave && op.chave.length >= 16, cofre = op.cofre, recebidos = op.bipes && criarRecebidos(op.bipes, agoraMs);
+  const agoraMs = op.relogio || Date.now, viagens = criarViagens(agoraMs), descargas = criarDescargas(agoraMs), mapbox = criarMapbox({ token: op.mapbox, base: op.mapa, relogio: agoraMs }, Falha), ligada = !!op.chave && op.chave.length >= 16, cofre = op.cofre, recebidos = op.bipes && criarRecebidos(op.bipes, agoraMs);
   const fontes = Object.fromEntries(Object.keys(A_CADA).map((k) => [k, { em: 0, erro: '' }])), dados = { planilha: new Map(), techis: new Map(), prontas: new Map(), jms: new Map(), linhas: null, prazos: null, saidas: null, docas: null }, saidas = criarSaidas(agoraMs), cargas = criarCargas(agoraMs), dentro = new Map(), fora = new Set(), rastros = new Map();
   let prior = { l: [], em: 0 }, texto = '', versao = '', ordem = { texto: '', versao: '' };
 
@@ -25,10 +25,12 @@ function criarTv(op, Falha) {
     f.lendo = ler().then(() => { f.em = agoraMs(); f.erro = ''; f.proxima = t + A_CADA[nome]; }, (e) => { f.erro = String((e && e.message) || e); f.proxima = agoraMs() + DESCANSO_FALHA; }).finally(() => { f.lendo = null; (DA_ORDEM.has(nome) ? montarOrdem : montar)(); });
   }
   async function lerPlanilha() { dados.planilha = R.daPlanilha(await op.lerPlanilha()); }
+  /** os bipes de cada caminhão, com os pacotes dele que foram bipados sem o ID (recebidos.js) */
+  const bipesDe = (dias = recebidos ? recebidos.ver().dias : {}) => casar(descargas.todas(), dias);
   /** em que pé está cada caminhão que interessa, pelo JMS e, no que ele não tem, pela planilha: Map id -> { x, j, s } */
   function situacoes() {
-    const agora = agoraBR(), hoje = agora.slice(0, 10), bipes = descargas.todas(), qs = cargas.cargas(), out = new Map();
-    const por = (id, x) => { const j = dados.jms.get(id) || null, q = (qs[id] && qs[id].q) || (j && j.direto && j.qtd) || (x && x.prev) || 0; out.set(id, { x, j, s: R.situar(x, j, bipes[id] || null, agora, q) }); };
+    const agora = agoraBR(), hoje = agora.slice(0, 10), bipes = bipesDe(), out = new Map();
+    const por = (id, x) => { const j = dados.jms.get(id) || null; out.set(id, { x, j, s: R.situar(x, j, bipes[id] || null) }); };
     for (const x of dados.planilha.values()) if (R.interessa(x, hoje)) por(x.id, x); for (const [id, v] of dados.jms) if (v.fora && !out.has(id)) por(id, null); return out;
   }
 
@@ -60,7 +62,7 @@ function criarTv(op, Falha) {
   async function lerJms() {
     const agora = agoraBR(), hoje = agora.slice(0, 10), abertas = new Set(), feitas = new Set(), fechadas = new Set();
     for (const x of dados.planilha.values()) (!R.interessa(x, hoje) ? fechadas : x.sit === 'feito' ? feitas : abertas).add(x.id);
-    const r = await comToken((api) => lerViagens(api, agora, abertas, fechadas, feitas));
+    const r = await comToken((api) => viagens.ler(api, agora, abertas, fechadas, feitas));
     if ([...r.viagens].some(([id, v]) => v.fora && !dados.techis.has(id))) (fontes.techis.lendo || Promise.resolve()).then(() => { fontes.techis.proxima = 0; });   // caminhão novo: a posição dele não espera o próximo minuto
     if (!fontes.jms.em) for (const k of ['bipes', 'techis']) (fontes[k].lendo || Promise.resolve()).then(() => { fontes[k].proxima = 0; });   // agora se sabe quem são todos: lê já os que faltam
     dados.jms = r.viagens; dados.semDetalhe = r.falhas; if (r.falhas) console.log('TV: ' + r.falhas + ' viagens sem detalhe no JMS nesta leitura');
@@ -68,7 +70,7 @@ function criarTv(op, Falha) {
   /** quem tem bipe de descarga para ler: quem está na base e quem terminou há até 2 dias */
   function alvosBipes(sits) {
     const alvos = []; for (const [id, { x, j, s }] of sits) if (ID.test(id)) {
-      if (R.acabou(s)) { if (R.fimDe(s)) alvos.push({ id, sit: 'feito', fim: s.fim, ate: R.fimDe(s) }); }   // parado sem fim no JMS: continua sendo perguntado, a descarga pode voltar
+      if (R.acabou(s)) { if (R.fimDe(s)) alvos.push({ id, sit: 'feito', fim: s.fSit === 'planilha' && j && j.deslacre ? '' : s.fim, ate: R.fimDe(s) }); }   // finalizada só na planilha: o que ainda for bipado continua entrando
       else if (s.sit === 'descg' || s.sit === 'patio' || (x && x.checkin) || (j && (j.chegou || j.deslacre))) alvos.push({ id, sit: s.sit === 'descg' ? 'descg' : 'patio', fim: '' });
     } return alvos;
   }
@@ -77,17 +79,25 @@ function criarTv(op, Falha) {
     const falhas = await comToken((api) => descargas.ler(api, alvosBipes(situacoes()), agoraBR(), montar)); if (falhas) console.log('TV: ' + falhas + ' viagens sem leitura dos bipes nesta volta');
   }
 
-  /** o número único de recebidos do dia (recebidos.js), com as listas de bipes dos caminhões já lidas aqui */
-  async function lerRecebidos() { await comToken((api) => recebidos.ler(api, descargas.quando, async () => { for (let i = 0; i < 3 && !fontes.bipes.em; i++) await (fontes.bipes.lendo || new Promise((ok) => setTimeout(ok, 2e3).unref())); })); }
+  /** o número único de recebidos do dia (recebidos.js), com as listas de bipes dos caminhões já lidas aqui, e o nome das viagens de fora que trouxeram pacotes */
+  async function lerRecebidos() {
+    await comToken(async (api) => {
+      await recebidos.ler(api, descargas.quando, async () => { for (let i = 0; i < 3 && !fontes.bipes.em; i++) await (fontes.bipes.lendo || new Promise((ok) => setTimeout(ok, 2e3).unref())); }, montar, async (ids) => new Set([...(await viagens.quem(api, ids))].filter(([, v]) => v.cge).map(([id]) => id)));
+      const soma = (s) => s.reduce((x, y) => x + y, 0), sem = new Map(); for (const g of Object.values(recebidos.ver().dias)) for (const [id, s] of Object.entries(g.v)) if (ID.test(id) && !viagens.nome(id)) sem.set(id, (sem.get(id) || 0) + soma(s));
+      if (sem.size) await viagens.quem(api, [...sem].sort((x, y) => y[1] - x[1]).slice(0, NOMES_POR_VEZ).map(([id]) => id));
+    });
+  }
+  /** a conta do dia com o nome de cada viagem: vai junto com os caminhões, da mesma leitura, para tudo na tela somar igual */
+  function contaDoDia() { const dias = recebidos ? recebidos.ver().dias : {}; for (const g of Object.values(dias)) g.nomes = Object.fromEntries(Object.keys(g.v).map((id) => [id, viagens.nome(id)]).filter(([, v]) => v).map(([id, v]) => [id, [v.n, v.o, v.d]])); return dias; }
 
   function montar() {
     const hoje = agoraBR().slice(0, 10), planilha = [...dados.planilha.values()].filter((x) => R.interessa(x, hoje)), techis = {}, jms = {}, sits = situacoes();
     for (const [id, c] of dados.prontas) techis[id] = { achou: c.achou, situacao: 'fim', chegadas: c.chegadas, placas: [], pos: null, km: null, eta: '' };
     for (const [id, v] of dados.techis) techis[id] = dentro.has(id) ? Object.assign({ dentro: dentro.get(id) }, v) : v;
     for (const [id, v] of dados.jms) jms[id] = v.fora && dados.planilha.has(id) ? Object.assign({}, v, { fora: undefined }) : v;   // acabou de ser lançada na planilha
-    const bipes = descargas.todas(); for (const [id, b] of Object.entries(bipes)) { const c = sits.get(id), fim = c && R.acabou(c.s) ? R.fimDe(c.s) : ''; if (fim && b.visto >= fim) b.fechado = true; if (!b.velho) delete b.visto; }   // fechado: conferido depois do fim da descarga, então está completo
+    const conta = contaDoDia(), bipes = bipesDe(conta); for (const [id, b] of Object.entries(bipes)) { const c = sits.get(id), fim = c && R.acabou(c.s) ? R.fimDe(c.s) : ''; if (fim && b.visto >= fim) b.fechado = true; if (!b.velho) delete b.visto; }   // fechado: conferido depois do fim da descarga, então está completo
     const lidas = Object.fromEntries(Object.entries(cargas.cargas()).filter(([, c]) => c.d).map(([id, c]) => [id, c.q]));   // pacotes que descem no CGE, contados um a um na carga
-    texto = JSON.stringify({ planilha, jms, techis, bipes, cargas: lidas, foraIds: Object.keys(jms).filter((id) => jms[id].fora) }); versao = resumo(texto).toString('hex').slice(0, 16);
+    texto = JSON.stringify({ planilha, jms, techis, bipes, recebidos: conta, cargas: lidas, outras: cargas.outras(), foraIds: Object.keys(jms).filter((id) => jms[id].fora) }); versao = resumo(texto).toString('hex').slice(0, 16);
   }
   // ---------- Ordem de descarga ----------
   async function lerCadastro() { dados.linhas = await comToken((api) => lerLinhas(api)); }
@@ -180,7 +190,7 @@ function criarTv(op, Falha) {
     const mais = rota !== 'ordem' ? '' : `,"versaoOrdem":"${ordem.versao}"` + (u.searchParams.get('o') === ordem.versao ? '' : ',"ordem":' + ordem.texto);
     const rec = querRec ? recebidos.ver() : null; if (rec) f.recebidos = estadoDe(fontes.recebidos);
     const igualV = u.searchParams.get('v') === versao && versao; if (!versao) montar();
-    s.json(200, `{"agora":${agoraMs()},"app":${JSON.stringify(op.versaoApp || '')},"versao":"${versao}","mapa":${mapbox.ligado},"prior":${JSON.stringify(prior)},"fontes":${JSON.stringify(f)},"leitura":${JSON.stringify(leitura(rota, rec))}${rec ? ',"recebidos":' + JSON.stringify(rec) : ''}${igualV ? '' : ',"dados":' + texto}${mais}}`);
+    s.json(200, `{"agora":${agoraMs()},"app":${JSON.stringify(op.versaoApp || '')},"versao":"${versao}","mapa":${mapbox.ligado},"prior":${JSON.stringify(prior)},"fontes":${JSON.stringify(f)},"leitura":${JSON.stringify(leitura(rota, rec))}${igualV ? '' : ',"dados":' + texto}${mais}}`);
   }
   /** { pronto, l: [pacotes] }: ver recebidos.js. Se ninguém tem a TV nem o Início abertos, põe a leitura para andar */
   function jaEstavam(dia) { if (!recebidos) return { pronto: false, l: [] }; if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); return { pronto: dia in recebidos.ver().dias, l: recebidos.jaEstavam(dia) }; }

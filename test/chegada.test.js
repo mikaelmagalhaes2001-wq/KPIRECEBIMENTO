@@ -20,16 +20,16 @@ test('check-in: feito antes de chegar é acusado com quanto tempo antes; sem a h
   const s = H.selo(a, h('10:00')); assert.match(s, /Check-in JMS<\/small><b>07:00/); assert.match(s, /Chegada Techis<\/small><b>09:05/); assert.equal(H.selo(c({ checkin: '' })), '');
 });
 
-test('Recebendo: começa no deslacre do JMS e só sai com o fim da descarga da operação', () => {
+test('Recebendo: começa no deslacre do JMS e sai com o fim da descarga da operação: o do JMS ou, sem ele, o término da planilha', () => {
   const ag = h('12:00'), pl = (o) => R.daPlanilha([Object.assign({ A: 'AGUARDANDO DESCARGA', C: ID, E: 'SP BRE', G: 1000, J: h('09:00') }, o)]).get(ID), j = (o) => Object.assign({ partiu: true, chegou: h('09:00'), deslacre: '', fim: '' }, o), b = (q, ult) => ({ q, t: {}, ini: h('09:30'), ult: h(ult) });
-  const s = (x, jj, bb, prev) => R.situar(x, jj, bb, ag, prev || 1000);
+  const s = (x, jj, bb) => R.situar(x, jj, bb);
   assert.equal(s(pl(), j(), null).sit, 'patio'); assert.deepEqual([s(pl(), j({ deslacre: h('11:00') }), null).sit, s(pl(), j({ deslacre: h('11:00') }), null).fSit], ['descg', 'JMS'], 'deslacrou no JMS, mesmo com a planilha atrasada');
   assert.deepEqual([s(pl(), j({ deslacre: h('09:30'), fim: h('11:00') }), b(990, '10:50')).sit, s(pl(), j({ deslacre: h('09:30'), fim: h('11:00') }), b(990, '10:50')).fim], ['feito', h('11:00')]);
-  const p = s(pl({ A: 'FINALIZADO', T: h('10:55') }), j({ deslacre: h('09:30') }), b(990, '10:50')); assert.deepEqual([p.sit, p.parado], ['descg', h('10:55')], 'terminou só na planilha: continua em Recebendo, marcado'); assert.equal(s(pl({ A: 'FINALIZADO', T: h('11:50') }), j({ deslacre: h('09:30') }), b(500, '11:55')).parado, '', 'ainda bipando: não parou');
-  assert.equal(s(pl(), j({ deslacre: h('09:30') }), b(990, '10:50')).parado, h('10:50'), 'veio quase tudo e não entra bipe há mais de 1 h'); assert.equal(s(pl(), j({ deslacre: h('09:30') }), b(400, '10:50')).parado, '');
+  const p = s(pl({ A: 'FINALIZADO', T: h('10:55') }), j({ deslacre: h('09:30') }), b(990, '10:50')); assert.deepEqual([p.sit, p.fSit, p.fim], ['feito', 'planilha', h('10:55')], 'o JMS não trouxe o fim: vale o término da planilha'); assert.equal(s(pl({ A: 'FINALIZADO', T: h('09:55') }), j({ deslacre: h('09:30'), fim: h('11:00') }), null).fim, h('11:00'), 'com os dois, vale o JMS');
+  assert.equal(s(pl(), j({ deslacre: h('09:30') }), b(990, '10:50')).sit, 'descg', 'parou de bipar e não tem término em lugar nenhum: continua em Recebendo'); assert.equal(s(pl({ T: h('08:00') }), j({ deslacre: h('09:30') }), b(400, '10:50')).sit, 'descg', 'término antes do deslacre não vale');
   assert.equal(s(pl({ A: 'FINALIZADO', T: h('10:55') }), null, null).sit, 'feito', 'sem nada no JMS responde a planilha');
   const l = R.juntar({ planilha: [pl({ A: 'FINALIZADO', T: h('10:55'), Y: 1000 })], jms: { [ID]: j({ deslacre: h('09:30'), plan: h('09:00') }) }, techis: {}, bipes: { [ID]: { q: 990, t: { '2026-12-23 T1': 990 }, ini: h('09:30'), ult: h('10:50') } }, cargas: { [ID]: 1000 }, foraIds: [] }, ag), c = R.cartoes(l, '2026-12-23', 'DIA', '2026-12-23');
-  assert.deepEqual([c.previsto, c.recebido, c.faltou, c.pendente], [1000, 990, 10, 0], 'recebido são os bipes do JMS; o que não veio não fica pendente para sempre'); assert.ok(R.cruzar(l[0], ag).some((x) => x.tipo === 'Falta finalizar no JMS')); assert.equal(O.estagio(l[0]), 'feito');
+  assert.deepEqual([c.previsto, c.recebido, c.faltou, c.pendente], [1000, 990, 10, 0], 'recebido são os bipes do JMS; o que não veio não fica pendente para sempre'); assert.equal(O.estagio(l[0]), 'feito');
 });
 
 test('pacote bipado na descarga de dois caminhões entra no recebido do dia uma vez só, pelo primeiro bipe', () => {

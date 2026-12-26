@@ -18,18 +18,19 @@ async function cargaPorBase(api, a, l) {
     const det = await api('tmsShipment/traceDetail', { shipmentNo: a.id }), ps = ((((det || {}).shipmentDetail || {}).tmsShipmentStopVOList) || []).slice().sort((x, y) => num(x.sortNum) - num(y.sortNum)).map((x) => txt(x.networkCode)), i = ps.indexOf(BASE);
     a = { id: a.id, rota: ps.slice(0, Math.max(0, i)), direto: ps.length <= 2 && i === ps.length - 1 };
   }
-  const rota = a.rota || [], pacotes = new Map();
+  const rota = a.rota || [], pacotes = new Map(), outras = {};
   for (const [, cod, n] of l.filter((x) => x[0] === '1')) for (const x of await inteira(api, pre(sec) + 'loading/scan/page', a.id, cod, n)) {
-    const b = txt(x.billCode); if (!b || SACA.test(b) || pacotes.has(b) || (!sec && !a.direto && txt(x.nextStation) && !ehCGE(x.nextStation))) continue;   // segue para outra base: não desce aqui
+    const b = txt(x.billCode); if (!b || SACA.test(b) || pacotes.has(b)) continue;
+    if (!sec && !a.direto && txt(x.nextStation) && !ehCGE(x.nextStation)) { const k = txt(x.nextStation); outras[k] = (outras[k] || 0) + 1; continue; }   // segue para outra base: não desce aqui
     pacotes.set(b, [txt(x.destsite) || '—', rota.indexOf(cod)]);
   }
   if (!sec) for (const [, cod, n] of l.filter((x) => x[0] === '2' && rota.indexOf(x[1]) > 0)) for (const x of await inteira(api, PRIMARIA, a.id, cod, n)) { const p = pacotes.get(txt(x.billCode)); if (p && p[1] < rota.indexOf(cod)) pacotes.delete(txt(x.billCode)); }   // desceu no caminho
   const d = {}; for (const [b] of pacotes.values()) d[b] = (d[b] || 0) + 1;
-  return { q: pacotes.size, d };
+  return { q: pacotes.size, d, o: Object.entries(outras).sort((x, y) => y[1] - x[1])[0] || null };
 }
 
 function criarCargas(relogio = Date.now) {
-  const lidas = new Map(), saidas = new Map(), vezes = new Map();   // id -> { sig, em, q, d: { base: pacotes }, erro } | id -> { para, t, n, d }
+  const lidas = new Map(), saidas = new Map(), vezes = new Map();   // id -> { sig, em, q, d: { base: pacotes }, o: [outra base que mais recebe, pacotes], erro } | id -> { para, t, n, d }
 
   /** a = { id, rota: [códigos das paradas antes do CGE], direto } */
   async function uma(api, a) {
@@ -64,7 +65,7 @@ function criarCargas(relogio = Date.now) {
     }
     return alvos.filter((v) => !saidas.has(v.id)).length;
   }
-  return { ler, aprender, falhou: (id) => vezes.get(id) || 0, cargas: () => Object.fromEntries([...lidas].map(([id, g]) => [id, g.d ? { q: g.q, d: g.d } : { erro: true }])), embarques: () => [...saidas.values()].filter((x) => x.n) };
+  return { ler, aprender, falhou: (id) => vezes.get(id) || 0, cargas: () => Object.fromEntries([...lidas].map(([id, g]) => [id, g.d ? { q: g.q, d: g.d } : { erro: true }])), outras: () => Object.fromEntries([...lidas].filter(([, g]) => g.o && !g.q).map(([id, g]) => [id, g.o])), embarques: () => [...saidas.values()].filter((x) => x.n) };
 }
 
 module.exports = { criarCargas, cargaPorBase, inteira, ehSec, pre, SACA };

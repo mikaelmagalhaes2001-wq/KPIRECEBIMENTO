@@ -2,9 +2,9 @@
 /* Viagens a caminho do CGE no JMS, para a TV de Recebimento (somente leitura). api(consulta, dados) devolve o "data" da resposta.
    A lista vai SEMPRE em página única: paginada de 100 em 100 o JMS repete umas viagens e pula outras (medido em 23/12/2026). */
 const { BASE, checkin } = require('../public/analiserecebcore.js'), { txt, up, num, somaDia, soma, entre, diaOp } = require('../public/tv-q7m4xk/regras.js');
-const ANTES = 10, DEPOIS = 2, CANCELADA = 5, EM_VIAGEM = 3, PARALELO = 5, MAX_BUSCAS = 30, VALE_DETALHE = 2 * 60e3, VALE_AQUI = 45e3, VALE_NAO_ACHADA = 10 * 60e3, VALE_PLANEJADA = 15 * 60e3, VALE_PRONTA = 60 * 60e3;   // descarga já finalizada no JMS: o detalhe não muda mais
+const ANTES = 10, DEPOIS = 2, CANCELADA = 5, EM_VIAGEM = 3, PARALELO = 5, MAX_BUSCAS = 30, VALE_DETALHE = 2 * 60e3, VALE_AQUI = 45e3, VALE_NAO_ACHADA = 10 * 60e3, VALE_PLANEJADA = 15 * 60e3, VALE_PRONTA = 60 * 60e3, MAX_NOMES = 4000;   // descarga já finalizada no JMS: o detalhe não muda mais
 const semHtml = (s) => txt(s).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-const ehSec = (id) => /^S[ER]TR/i.test(id);
+const diaDe = (h) => (h ? diaOp(h) : ''), ehSec = (id) => /^S[ER]TR/i.test(id);
 
 /** o JMS filtra pela saída planejada; bloco que não vier inteiro é dividido até um dia só */
 async function periodo(um, de, ate) {
@@ -56,13 +56,14 @@ function talvezHoje(r, dia) {
 
 /** leitor com memória: o detalhe só é pedido de novo quando a linha da lista muda ou depois de 3 min (previsão e paradas do caminho) */
 function criarViagens(relogio = Date.now) {
-  const detalhes = new Map(), naoAchadas = new Map();
+  const detalhes = new Map(), naoAchadas = new Map(), nomes = new Map(), semNome = new Map();   // nomes: toda viagem vista na lista -> { n: nome, o: origem, d: dia no CGE, cge: para aqui }, para dizer de quem é um pacote de viagem que a TV não acompanha
   /** abertas, feitas (terminadas há pouco) e fechadas (que não interessam mais) = Set com os IDs da planilha. Devolve Map id -> viagem, com "fora" nas que não estão na planilha */
-  return async function ler(api, agora, abertas, fechadas, feitas = new Set()) {
+  async function ler(api, agora, abertas, fechadas, feitas = new Set()) {
     const hoje = agora.slice(0, 10), de = somaDia(hoje, -ANTES), ate = somaDia(hoje, DEPOIS), rs = new Map(), out = new Map(), ontem = soma(agora, -1440), dia = diaOp(agora);
     const p = await periodo((a, b) => api('tmsShipment/page', { current: 1, size: 1000, searchType: 'manage', pointNetworkCode: BASE, startDateTime: a + ' 00:00:00', endDateTime: b + ' 23:59:59' }), de, ate);
     const s = await periodo((a, b) => api('tmsBranchTrackingDetail/page', { current: 1, size: 1000, startDepartureTime: a + ' 00:00:00', endDepartureTime: b + ' 23:59:59', countryId: '1' }), somaDia(hoje, -4), ate);
     for (const r of [...p, ...s]) if (txt(r.shipmentNo)) rs.set(up(r.shipmentNo), r);
+    for (const [id, r] of rs) nomes.set(id, { n: semHtml(r.shipmentName) || semHtml(r.lineName), o: semHtml(r.startName), d: diaDe(txt(r.actualArrivalTime) || txt(r.plannedArrivalTime) || txt(r.plannedDepartureTime)), cge: String(r.startCode) !== BASE && (!ehSec(id) || String(r.endCode) === BASE) }); while (nomes.size > MAX_NOMES) nomes.delete(nomes.keys().next().value);
     // aberta na planilha que a lista não trouxe: pergunta pelo ID
     const t0 = relogio(), faltam = [...abertas].filter((id) => !rs.has(id) && !ehSec(id) && !(naoAchadas.get(id) > t0)).slice(0, MAX_BUSCAS);
     await emParalelo(faltam, async (id) => {
@@ -92,7 +93,15 @@ function criarViagens(relogio = Date.now) {
     });
     for (const id of [...detalhes.keys()]) if (!rs.has(id) || fechadas.has(id)) detalhes.delete(id);
     return { viagens: out, falhas };
-  };
+  }
+  /** nome, origem e dia de viagens que a lista não trouxe (antigas): pelo detalhe, uma vez. Map id -> { n, o, d, cge }; sem resposta do JMS a viagem fica só com o ID */
+  async function quem(api, ids) {
+    const t0 = relogio(); await emParalelo(ids.filter((id) => !nomes.has(id) && !ehSec(id) && !(semNome.get(id) > t0)), async (id) => {
+      try { const d = ((await api('tmsShipment/traceDetail', { shipmentNo: id })) || {}).shipmentDetail; if (!d) throw new Error('sem detalhe'); const ps = d.tmsShipmentStopVOList || [], c = ps.find((x) => String(x.networkCode) === BASE) || {}; nomes.set(id, { n: semHtml(d.shipmentName) || semHtml(d.lineName), o: semHtml(d.startName), d: diaDe(txt(c.actualArrivalTime) || txt(c.plannedArrivalTime) || txt(d.plannedArrivalTime)), cge: ps.findIndex((x) => String(x.networkCode) === BASE) > 0 || String(d.endCode) === BASE }); }
+      catch (e) { if (e.status === 401) throw e; semNome.set(id, t0 + VALE_NAO_ACHADA); }
+    }); return new Map(ids.filter((id) => nomes.has(id)).map((id) => [id, nomes.get(id)]));
+  }
+  return { ler, quem, nome: (id) => nomes.get(id) || null };
 }
 async function emParalelo(l, f) { let i = 0; await Promise.all(Array.from({ length: Math.min(PARALELO, l.length) }, async () => { while (i < l.length) await f(l[i++]); })); }
 

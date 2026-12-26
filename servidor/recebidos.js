@@ -6,9 +6,11 @@
      1) teve descarga no CGE no dia anterior;
      2) a lista de bipes do próprio caminhão mostra a descarga dele antes das 22h;
      3) sem caminhão conhecido: o histórico do pacote mostra que a descarga anterior também foi no CGE. Se a anterior foi em outra base, ele voltou: é chegada.
+   DE QUEM É CADA UM (26/12/2026: "sem ID? tem que ter os dados"): bipado sem o ID do caminhão, ou com o de uma viagem antiga, o último bipe de carregamento diz em qual viagem ele veio (bipes.js, deOnde).
+   Sem carregamento bipado sabe-se a base de onde saiu. A soma por viagem, por base e sem origem é sempre o total do dia, pacote por pacote.
    Os bipes vêm em blocos de 10 minutos, os mesmos da Produtividade (bipes.js): um lê, todos aproveitam. */
 const zlib = require('node:zlib'), R = require('../public/tv-q7m4xk/regras.js'), { numero } = require('./descargas.js');
-const SACA = /^BR/i, BLOCO = 600e3, DIA = 864e5, JUNTOS = 8, LOTE = 240, CALMO = 20 * 60e3, DE_NOVO = 5 * 60e3, FECHA = 75 * 60e3;
+const SACA = /^BR/i, BLOCO = 600e3, DIA = 864e5, JUNTOS = 8, LOTE = 240, CALMO = 20 * 60e3, DE_NOVO = 5 * 60e3, FECHA = 75 * 60e3, VS = 16384, TURNOS = ['T1', 'T2', 'T3'];   // VS: cada pacote é um número só, segundo do dia * VS + veículo: 200 mil por dia cabem em poucos MB
 const NADA = { p: new Map() }, ms = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
 
 /** f em cada item, n por vez */
@@ -16,14 +18,20 @@ async function emFila(l, n, f) { let i = 0; await Promise.all(Array.from({ lengt
 
 /** bipes = criarBipes(); relogio = agora em ms */
 function criarRecebidos(bipes, relogio = Date.now) {
-  const dias = new Map();   // dia -> { ini, blocos: Map(início -> { total, em, fim }), p: Map(pacote -> [segundo do 1º bipe, veículo]), nomes: Map(pacote -> código), fila: [pacotes por decidir], novas, velhas: Set, turnos }
-  let em = 0;
-  const abrir = (dia) => { let d = dias.get(dia); if (!d) { d = { dia, ini: ms(dia + ' 22:00:00') - DIA, blocos: new Map(), p: new Map(), nomes: new Map(), fila: [], pronto: false, novas: 0, semVeiculo: 0, velhas: new Set(), turnos: { T1: 0, T2: 0, T3: 0 } }; dias.set(dia, d); } return d; };
+  /* dia -> { ini, blocos: Map(início -> { total, em, fim }), p: Map(pacote -> segundo do 1º bipe * VS + índice do veículo), vs: [veículos, '' = sem ID], nomes: Map(pacote -> código), fila: [pacotes por decidir], velhas: Set,
+     soma: Map(chave -> [com ID T1, T2, T3, sem ID T1, T2, T3]), via: Map(pacote -> chave de quem não tem viagem) }. chave = ID da viagem, 'b:BASE' (saiu de lá sem bipe de carregamento) ou '' (nada no histórico) */
+  const dias = new Map(); let em = 0;
+  const abrir = (dia) => { let d = dias.get(dia); if (!d) { d = { dia, ini: ms(dia + ' 22:00:00') - DIA, blocos: new Map(), p: new Map(), vs: [''], vi: new Map([['', 0]]), nomes: new Map(), fila: [], pronto: false, velhas: new Set(), soma: new Map(), via: new Map() }; dias.set(dia, d); } return d; };
   const inicios = (d, agora) => { const l = []; for (let t = d.ini; t < d.ini + DIA && t < agora; t += BLOCO) l.push(t); return l; };
+  const indice = (d, v) => { let i = d.vi.get(v); if (i === undefined) { i = d.vs.length < VS ? d.vs.push(v) - 1 : 0; d.vi.set(v, i); } return i; }, veiculo = (d, x) => d.vs[x % VS], quando = (d, x) => hora(d.ini + Math.floor(x / VS) * 1000);
+  const contar = (d, chave, x, sem, n = 1) => { const s = d.soma.get(chave) || d.soma.set(chave, [0, 0, 0, 0, 0, 0]).get(chave); s[TURNOS.indexOf(R.turno(quando(d, x))) + (sem ? 3 : 0)] += n; };
   function colher(d, t, j) {
+    const vs = j.t.map((v) => R.up(v));
     for (let i = 0; i < j.b.length; i++) {
-      const b = j.b[i]; if (SACA.test(b)) continue; const n = numero(b), s = (t - d.ini) / 1000 + j.s[i], v = j.t[j.v[i]] || '', x = d.p.get(n);
-      if (!x) { d.p.set(n, [s, v]); if (n < 0) d.nomes.set(n, b); d.fila.push(n); } else { if (s < x[0]) x[0] = s; if (!x[1] && v) x[1] = v; }
+      const b = j.b[i]; if (SACA.test(b)) continue; const n = numero(b), s = Math.max(0, (t - d.ini) / 1000 + j.s[i]), v = indice(d, vs[j.v[i]] || ''), x = d.p.get(n);
+      if (x === undefined) { d.p.set(n, s * VS + v); if (n < 0) d.nomes.set(n, b); d.fila.push(n); continue; }
+      const y = Math.min(s, Math.floor(x / VS)) * VS + (x % VS || v); if (y === x) continue; d.p.set(n, y);
+      if (!(x % VS) && v && d.via.has(n)) { contar(d, d.via.get(n), x, true, -1); d.via.delete(n); contar(d, d.vs[v], x, false); }   // bipado de novo, agora com o ID do caminhão
     }
   }
   /** lê os blocos que faltam ou que ainda podem mudar. avisar() a cada bloco novo */
@@ -35,34 +43,59 @@ function criarRecebidos(bipes, relogio = Date.now) {
       d.blocos.set(t, { total: r.total, em: relogio(), fim: agora >= t + BLOCO + FECHA }); if (!g) avisar();
     });
   }
-  const contar = (d, n, x) => { d.novas++; if (!x[1]) d.semVeiculo++; d.turnos[R.turno(hora(d.ini + x[0] * 1000))]++; };
-  /** decide pacote por pacote se chegou neste dia. viu(veículo, pacote) = segundo do 1º bipe dele na lista do caminhão; 0 = o caminhão é acompanhado e o pacote não está na lista; null = caminhão desconhecido */
-  async function decidir(api, d, ontem, viu, avisar) {
+  /** decide pacote por pacote se chegou neste dia e de quem é. viu(veículo, pacote) = segundo do 1º bipe dele na lista do caminhão; 0 = o caminhão é acompanhado e o pacote não está na lista; null = caminhão desconhecido.
+      passaAqui(viagens) = Set das que param no CGE: carregamento para outra base só vale se a viagem passa por aqui */
+  async function decidir(api, d, ontem, viu, passaAqui, avisar) {
     const fila = d.fila.splice(0), duvida = [], ini = d.ini / 1000;
     for (const n of fila) {
       const x = d.p.get(n); if (ontem.p.has(n)) { d.velhas.add(n); continue; }
-      const s = x[1] ? viu(x[1], n) : null; if (s === null) duvida.push(n); else if (s && s < ini) d.velhas.add(n); else contar(d, n, x);
+      const v = veiculo(d, x), s = v ? viu(v, n) : null; if (s === null) duvida.push(n); else if (s && s < ini) d.velhas.add(n); else contar(d, v, x, false);
     }
     const lotes = []; for (let i = 0; i < duvida.length; i += LOTE) lotes.push(duvida.slice(i, i + LOTE)); const nome = (n) => (n < 0 ? d.nomes.get(n) : String(n));
-    try { while (lotes.length) { const l = lotes[0], ja = await bipes.jaEstavam(api, l.map(nome), hora(d.ini)); lotes.shift(); for (const n of l) if (ja.has(nome(n))) d.velhas.add(n); else contar(d, n, d.p.get(n)); avisar(); } }
-    finally { for (const l of lotes) d.fila.push(...l); }   // o JMS falhou no meio: o que sobrou volta para a fila
+    try {
+      while (lotes.length) {
+        const l = lotes[0], por = new Map(l.map((n) => [nome(n), n])), r = await bipes.deOnde(api, [...por.keys()], hora(d.ini), (b) => quando(d, d.p.get(por.get(b)))), longe = new Set(); for (const o of r.values()) if (o.v && !o.cge) longe.add(o.v); const passa = longe.size ? await passaAqui([...longe]) : longe;
+        lotes.shift(); for (const n of l) {
+          const o = r.get(nome(n)), x = d.p.get(n), v = veiculo(d, x); if (o === 'aqui') { d.velhas.add(n); continue; }
+          if (o.v && (o.cge || passa.has(o.v))) contar(d, o.v, x, o.v !== v); else if (v) contar(d, v, x, false); else { const k = o.de ? 'b:' + o.de : ''; d.via.set(n, k); contar(d, k, x, true); }
+        } avisar();
+      }
+    } finally { for (const l of lotes) d.fila.push(...l); }   // o JMS falhou no meio: o que sobrou volta para a fila
     d.pronto = true;
+  }
+  /** o dia para as telas: { total, turnos, v: { viagem: [com T1, T2, T3, sem T1, T2, T3] }, b: { base: [T1, T2, T3] }, n: [T1, T2, T3] sem nenhum registro anterior } */
+  function resumo(d) {
+    const o = { total: 0, turnos: { T1: 0, T2: 0, T3: 0 }, v: {}, b: {}, n: [0, 0, 0] };
+    for (const [k, s] of d.soma) { let q = 0; TURNOS.forEach((t, i) => { q += s[i] + s[i + 3]; o.turnos[t] += s[i] + s[i + 3]; }); if (!q) continue; o.total += q; if (!k) o.n = s.slice(3); else if (k.startsWith('b:')) o.b[k.slice(2)] = s.slice(3); else o.v[k] = s.slice(); } return o;
   }
   return {
     /** uma volta: lê o que mudou e decide o que é novo. listas() = espera as listas de bipes dos caminhões, que só a decisão usa */
-    async ler(api, viu, listas = async () => {}, avisar = () => {}) {
+    async ler(api, viu, listas = async () => {}, avisar = () => {}, passaAqui = async () => new Set()) {
       const hoje = R.diaOp(R.agoraBR(relogio())), antes = R.somaDia(hoje, -1), d = abrir(hoje), o = abrir(antes); for (const k of dias.keys()) if (k !== hoje && k !== antes) dias.delete(k);
       await lerDia(api, d, avisar); await lerDia(api, o, avisar); await listas();
-      if (o.pronto) await decidir(api, o, NADA, viu, avisar); else { o.fila.length = 0; o.nomes.clear(); }   // bipe que chegou atrasado ao JMS ainda entra no dia que acabou
-      await decidir(api, d, o, viu, avisar); em = relogio();
+      if (o.pronto) await decidir(api, o, NADA, viu, passaAqui, avisar); else { o.fila.length = 0; o.nomes.clear(); }   // bipe que chegou atrasado ao JMS ainda entra no dia que acabou
+      await decidir(api, d, o, viu, passaAqui, avisar); em = relogio();
     },
-    /** { em, lidos: [n, m], dias: { dia: { total, turnos, semVeiculo } } }: só os dias contados até o fim (hoje e, se este servidor já rodava, ontem) */
+    /** { em, lidos: [n, m], dias: { dia: resumo } }: só os dias contados até o fim (hoje e, se este servidor já rodava, ontem) */
     ver() {
       const br = R.agoraBR(relogio()), agora = ms(br), hoje = R.diaOp(br), d = abrir(hoje), o = abrir(R.somaDia(hoje, -1)), falta = (x) => inicios(x, agora).filter((t) => !x.blocos.has(t) && agora - t > 60e3).length, de = inicios(d, agora).length + inicios(o, agora).length + 1;
-      return { em, lidos: [de - falta(d) - falta(o) - (d.pronto ? 0 : 1), de], dias: Object.fromEntries([d, o].filter((x) => x.pronto).map((x) => [x.dia, { total: x.novas, turnos: { ...x.turnos }, semVeiculo: x.semVeiculo }])) };
+      return { em, lidos: [de - falta(d) - falta(o) - (d.pronto ? 0 : 1), de], dias: Object.fromEntries([d, o].filter((x) => x.pronto).map((x) => [x.dia, resumo(x)])) };
     },
     /** pacotes bipados neste dia que já estavam no CGE: a Produtividade os tira da conta dela sem precisar ler o dia anterior */
     jaEstavam(dia) { const d = dias.get(dia); return d ? [...d.velhas].filter((n) => n > 0 || d.nomes.has(n)).map((n) => (n < 0 ? d.nomes.get(n) : String(n))) : []; }
   };
 }
-module.exports = { criarRecebidos };
+/** a contagem por ID do JMS casada com a do dia: cada caminhão passa a ter também os pacotes dele bipados sem o ID, e a soma dos caminhões, das bases e dos sem origem é o recebido do dia.
+    O que está na lista do caminhão e já tinha entrado antes (ou por outro) fica em rep, como antes. bipes = descargas.todas(); dias = ver().dias. semId = quantos dele vieram sem o ID no bipe */
+function casar(bipes, dias) {
+  const out = {}; for (const [id, b] of Object.entries(bipes)) {
+    const t = Object.assign({}, b.t), rep = Object.assign({}, b.rep); let semId = 0;
+    for (const [dia, g] of Object.entries(dias)) {
+      const s = g.v[id] || [0, 0, 0, 0, 0, 0], ks = TURNOS.map((x) => dia + ' ' + x), lista = ks.map((k) => (t[k] || 0) - (rep[k] || 0)), certo = ks.map((_, i) => s[i] + s[i + 3]), sobra = lista.reduce((x, y) => x + y, 0) - certo.reduce((x, y) => x + y, 0);
+      ks.forEach((k, i) => { t[k] = certo[i] + (rep[k] || 0); }); if (sobra > 0) { const i = [0, 1, 2].sort((x, y) => (lista[y] - certo[y]) - (lista[x] - certo[x]))[0]; t[ks[i]] += sobra; rep[ks[i]] = (rep[ks[i]] || 0) + sobra; }
+      for (const k of ks) { if (!t[k]) delete t[k]; if (!rep[k]) delete rep[k]; } semId += s[3] + s[4] + s[5];
+    }
+    const x = Object.assign({}, b, { t, q: Object.values(t).reduce((n, y) => n + y, 0) }); delete x.rep; if (Object.keys(rep).length) x.rep = rep; if (semId) x.semId = semId; out[id] = x;
+  } return out;
+}
+module.exports = { criarRecebidos, casar };

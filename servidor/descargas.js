@@ -5,24 +5,16 @@
    A balança ficou de fora de 03/12 a 25/12/2026: num caminhão isso escondia 18.051 dos 20.452 pacotes, e a planilha da operação sempre os contou.
    Pacote bipado na descarga de dois caminhões (772 em 343.883, de 22 a 24/12/2026: voltou em outra viagem ou foi bipado no ID errado) entra no recebido só pelo primeiro bipe.
    Primeiro pergunta só o TOTAL de bipes, que é leve; a lista inteira só é lida de novo quando o total muda. */
-const { BASE } = require('../public/analiserecebcore.js'), { txt, num, diaOp, turno, entre, DOCA_BIPES, PAROU_MIN } = require('../public/tv-q7m4xk/regras.js');
+const { BASE } = require('../public/analiserecebcore.js'), { txt, num, diaOp, turno, entre } = require('../public/tv-q7m4xk/regras.js');
 const PRIMARIA = 'trackingDeatil/unloading/scan/page', SECUNDARIA = 'tmsBranchTrackingDetail/unloading/scan/page', PARALELO = 3, SACA = /^BR\d{11}$/;
 const FECHA_MIN = 180;   // coletor pode mandar bipe atrasado: até 3 h depois do fim o total ainda é conferido
 
-/** último bipe da descarga de verdade: depois de 1 h sem bipe, menos de 50 pacotes são soltos (sobra achada na esteira), não o caminhão descarregando de novo.
-    Em 26/12/2026, 5 pacotes soltos traziam para o dia os 30 mil de um caminhão descarregado em 24/12 */
-function fimDaDescarga(horas) {
-  const s = Float64Array.from(horas, segundo).sort(); let n = 0;
-  for (let i = s.length - 1; i >= 0; i--) { n++; if (i && s[i] - s[i - 1] < PAROU_MIN * 60) continue; if (n >= DOCA_BIPES) return escrita(s[i + n - 1]); n = 0; }
-  return '';
-}
-
-/** bipes -> { q: pacotes, t: { 'AAAA-MM-DD T1': pacotes }, ini, ult, cheio: último bipe sem os soltos } pelo dia e turno da operação em que cada pacote foi bipado */
+/** bipes -> { q: pacotes, t: { 'AAAA-MM-DD T1': pacotes }, ini, ult } pelo dia e turno da operação em que cada pacote foi bipado */
 function contar(bipes, primeiro = new Map()) {
   const t = {}; let ini = '', ult = '';
   for (const x of bipes) { const b = txt(x.billCode), h = txt(x.scanTime); if (!b || h.length < 19 || SACA.test(b)) continue; const a = primeiro.get(b); if (!a || h < a) primeiro.set(b, h); }
   for (const h of primeiro.values()) { const k = diaOp(h) + ' ' + turno(h); t[k] = (t[k] || 0) + 1; if (!ini || h < ini) ini = h; if (h > ult) ult = h; }
-  return { q: primeiro.size, t, ini, ult, cheio: fimDaDescarga(primeiro.values()) || ult };
+  return { q: primeiro.size, t, ini, ult };
 }
 
 /** código do pacote num número: os de 15 dígitos são eles mesmos; os outros, um resumo de 52 bits, negativo para não se misturar */
@@ -74,8 +66,8 @@ function criarDescargas(relogio = Date.now) {
     }));
     if (falhas && !lidas) throw ultimoErro; return falhas;
   }
-  /** { ID: { q, t, rep?, ini, ult, cheio, visto, velho? } }: rep = por dia e turno, os que já tinham sido bipados em outro caminhão; visto = até que hora o total foi conferido; velho = a última conferência falhou */
-  const todas = () => { const rep = dobros.repetidos(); return Object.fromEntries([...guardadas].map(([id, g]) => [id, Object.assign({ q: g.q, t: g.t, ini: g.ini, ult: g.ult, cheio: g.cheio, visto: g.visto }, rep[id] ? { rep: rep[id] } : {}, g.erro ? { velho: true } : {})])); };
+  /** { ID: { q, t, rep?, ini, ult, visto, velho? } }: rep = por dia e turno, os que já tinham sido bipados em outro caminhão; visto = até que hora o total foi conferido; velho = a última conferência falhou */
+  const todas = () => { const rep = dobros.repetidos(); return Object.fromEntries([...guardadas].map(([id, g]) => [id, Object.assign({ q: g.q, t: g.t, ini: g.ini, ult: g.ult, visto: g.visto }, rep[id] ? { rep: rep[id] } : {}, g.erro ? { velho: true } : {})])); };
   return { ler, todas, falhou: (id) => vezes.get(id) || 0, quando: dobros.quando };
 }
 
