@@ -5,7 +5,7 @@ let sim; before(async () => { sim = await simular({ viagens: 40 }); }); after(()
 const links = () => [...ler('menu.js').matchAll(/^ {4}\[(TV(?: \+ '([^']*)')?|'([^']+)'), '([^']+)'/gm)].map((m) => [m[3] || '/tv-q7m4xk/' + (m[2] || ''), m[4]]);
 
 test('menu: leva a todos os módulos, e todos existem', async () => {
-  const l = links(); assert.deepEqual(l.map((x) => x[1]), ['Início', 'KPI Recebimento', 'Produtividade', 'Expedido e Não Chegou', 'TV de Recebimento', 'Mapa de veículos', 'Fila do pátio', 'Ordem de descarga']);
+  const l = links(); assert.deepEqual(l.map((x) => x[1]), ['Início', 'KPI Recebimento', 'Curva de chegada', 'Produtividade', 'Expedido e Não Chegou', 'TV de Recebimento', 'Mapa de veículos', 'Fila do pátio', 'Ordem de descarga']);
   for (const [h, n] of l) { const r = await fetch(sim.url + h); assert.equal(r.status, 200, n); const t = await r.text(); assert.match(t, /src="\/menu\.js"/, n); assert.match(t, /href="\/menu\.css"/, n); assert.match(t, /tokenjms\.js"/, n); assert.match(t, /memoria\.js"/, n); }
   const inicio = ler('index.html'); for (const [h] of l.slice(1)) assert.ok(inicio.includes(`href="${h}"`), 'quadro na principal: ' + h);
 });
@@ -52,7 +52,7 @@ test('simulado: um cola o token e todos veem tudo, sem token nem cookie próprio
 });
 
 test('aba do navegador: cada módulo com o desenho do menu e o nome no mesmo formato', () => {
-  const I = require('../public/icones.js'), arq = { inicio: 'index.html', kpi: 'kpi/index.html', produtividade: 'produtividade-um0sw3/index.html', expedido: 'expedido-n5qnad/index.html', tv: 'tv-q7m4xk/index.html', fila: 'tv-q7m4xk/etiquetas.html', ordem: 'ordem-descarga/index.html' };
+  const I = require('../public/icones.js'), arq = { inicio: 'index.html', kpi: 'kpi/index.html', produtividade: 'produtividade-um0sw3/index.html', expedido: 'expedido-n5qnad/index.html', tv: 'tv-q7m4xk/index.html', fila: 'tv-q7m4xk/etiquetas.html', ordem: 'ordem-descarga/index.html', curva: 'curva-chegada/index.html' };
   for (const n of [...Object.keys(arq), 'mapa']) { assert.equal(ler('icons/aba-' + n + '.svg').trim(), I.aba(n), n); assert.ok(fs.existsSync(path.join(PUB, 'icons', 'aba-' + n + '.png'))); }
   for (const n in arq) { const h = ler(arq[n]); assert.deepEqual([...h.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]*)"/g)].map((m) => m[1]), [`/icons/aba-${n}.svg`, `/icons/aba-${n}.png`], n); assert.match(h, /<title>[^<·]+ · CGE<\/title>/, n); }
   const m = ler('menu.js'); for (const [, , d] of [...m.matchAll(/\['?[^\]]*?', '([^']+)', '([a-z]+)'\]/g)]) assert.ok(fs.existsSync(path.join(PUB, 'icons', 'aba-' + d + '.svg')), d);

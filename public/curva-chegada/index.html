@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Curva de chegada · CGE</title>
+<link rel="icon" type="image/svg+xml" href="/icons/aba-curva.svg"><link rel="apple-touch-icon" href="/icons/aba-curva.png">
+<link rel="stylesheet" href="/menu.css">
+<link rel="stylesheet" href="curva.css">
+<script src="/carga.js"></script>
+</head>
+<body>
+<header class="barra">
+  <div><h1>Curva de chegada: planejado × realizado</h1><p id="frase"></p></div>
+  <ul id="fontes" aria-label="Fontes"></ul>
+</header>
+<p id="erro" class="erro" role="alert" hidden></p>
+<nav class="ir" aria-label="Ir para"><a href="#diaria">Diária</a><a href="#horaria">Hora a hora</a><a href="#origem">Origem</a><a href="#embarque">Embarque</a><a href="#base">Base de entrega</a><a href="#viagens">Viagens</a><a href="#dias">Por dia</a></nav>
+
+<section id="diaria">
+  <div class="cab"><h2>Visão diária <small>pacotes por dia no CGE</small></h2>
+    <form class="filtros" data-f="dia">
+      <label>De<input type="date" name="de" required></label><label>Até<input type="date" name="ate" required></label>
+      <label>Semana<select name="semana"></select></label><label>Mês<select name="mes"></select></label>
+      <label>Embarque<select name="grupo"></select></label><button type="button" name="tudo">Todo o período</button>
+    </form></div>
+  <div class="corpo" data-c="dia"></div>
+</section>
+
+<section id="horaria">
+  <div class="cab"><h2>Visão hora a hora <small id="lido"></small></h2>
+    <form class="filtros" data-f="hora">
+      <label>De<input type="date" name="de" required></label><label>Até<input type="date" name="ate" required></label>
+      <label>Embarque<select name="grupo"></select></label><button type="button" name="hoje">Hoje</button><span class="dica">Estas datas valem para todas as seções abaixo</span>
+    </form></div>
+  <div class="corpo" data-c="hora"></div>
+</section>
+
+<section id="origem">
+  <div class="cab"><h2>Chegada por origem <small data-p="ori"></small></h2>
+    <form class="filtros" data-f="ori">
+      <label>Dia<input type="date" name="dia"></label><label>Semana<select name="semana"></select></label><label>Mês<select name="mes"></select></label><button type="button" name="segue">Seguir a visão hora a hora</button>
+    </form></div>
+  <div class="corpo" data-c="ori"></div>
+</section>
+
+<section id="embarque">
+  <div class="cab"><h2>Chegada por embarque <small data-p="hora"></small></h2>
+    <form class="filtros" data-f="emb">
+      <label>Curva<select name="curva"><option value="plano">Realizado do plano</option><option value="tudo">Tudo o que chegou</option><option value="planejado">Planejado</option></select></label>
+      <label>Fluxo<select name="fluxo"></select></label><label>Embarque<select name="grupo"></select></label><label>Base de entrega<select name="base"></select></label>
+      <label class="busca">ID da viagem<input type="search" name="ids" placeholder="Um ou mais IDs" autocomplete="off" spellcheck="false"></label>
+    </form></div>
+  <div class="corpo" data-c="emb"></div>
+</section>
+
+<section id="base">
+  <div class="cab"><h2>Chegada por base de entrega <small>os filtros de embarque acima valem aqui também</small></h2></div>
+  <div class="corpo" data-c="base"></div>
+</section>
+
+<section id="viagens">
+  <div class="cab"><h2>Visão por ID viagem <small data-p="hora"></small></h2>
+    <form class="filtros" data-f="ids"><label>Embarque<select name="grupo"></select></label><label>Base de entrega<select name="base"></select></label></form></div>
+  <div class="corpo" data-c="ids"></div>
+</section>
+
+<section id="dias">
+  <div class="cab"><h2>Visão por dia de chegada planejada <small data-p="hora"></small></h2></div>
+  <div class="corpo" data-c="dias"></div>
+</section>
+
+<details class="notas"><summary>Como os números foram montados</summary><div>
+  <p><b>Tudo vem do JMS, lido sozinho.</b> Viagens primárias que têm o MG CGE como destino ou como parada e viagens secundárias com destino MG CGE, sem as canceladas e sem as que saem daqui. O sistema só consulta, nunca grava nada no JMS.</p>
+  <p><b>Planejado:</b> “Horário planejado de chegada” no CGE. <b>Chegada ao centro:</b> “Tempo real de chegada” no CGE; sem ele, o deslacre. <b>Deslacrado:</b> o deslacre; na concluída que não tem deslacre, a chegada. <b>Recebido:</b> viagem concluída no JMS ou com “Hora de término do descarregamento da operação”. A hora do recebido é a da “Saída” do CGE em quem segue viagem, a do término da operação nas outras e, enquanto o JMS não preenche o término, a da chegada.</p>
+  <p><b>Linha secundária:</b> o JMS quase nunca registra a chegada nem conclui essas viagens. Sem chegada e sem deslacre, vale o primeiro bipe de descarga no CGE, desde que já tenha pelo menos 10% da carga bipada; e ela conta como recebida 5 horas depois disso.</p>
+  <p><b>Pacotes:</b> bipes de carregamento em todas as paradas, menos os descarregados em paradas antes do CGE. Se a origem não bipou, valem os bipes de descarga no CGE. Quem só para no CGE conta o que foi bipado na descarga aqui; antes de descarregar, conta a carga que ela traz com destino CGE. Em viagem aberta vale o total da lista de bipes, porque o resumo do JMS atrasa.</p>
+  <p><b>Embarque, base e fluxo:</b> são reais, contados pacote a pacote na lista de carregamento de cada viagem, pela unidade de destino. O embarque de cada base é o mesmo da Ordem de descarga: por onde ela sai do CGE no JMS (Tempo de Distribuição, linhas e embarques das últimas 48 horas). SC-SC é o embarque MG CHV; SC-DC são os outros; base de outro estado, sem caminho a partir do CGE, não entra em nenhum dos dois. Quando a soma das bases não é igual ao volume (viagem com paradas), a diferença é repartida na mesma proporção.</p>
+  <p><b>Sacas, em sacas e batido:</b> digitalização de descarga no CGE das viagens que chegaram no período. Sacas são os números de lote diferentes; em sacas, os pacotes com lote; batido, os pacotes sem lote. Cada pacote conta uma vez.</p>
+  <p><b>Turnos:</b> T01 das 06 às 13, T02 das 13 às 22, T03 das 22 às 06. <b>Veículo:</b> VUC até 3.000 pacotes; TK até 8.500; TKA até 15.000; CAR até 20.000. Acima disso, cada 20.000 fecham uma carreta e o resto entra no veículo da faixa dele.</p>
+  <p>Planejada para antes da data inicial é <b>saldo de dias anteriores</b>; para depois da data final, <b>antecipação</b>. Chegada até 3 minutos depois do planejado conta como no horário.</p>
+</div></details>
+<div id="dica" role="tooltip" hidden></div>
+<script src="/tokenjms.js"></script>
+<script src="/memoria.js"></script>
+<script src="/icones.js"></script>
+<script src="/menu.js"></script>
+<script src="/produtividade-um0sw3/segmentos.js"></script>
+<script src="/tv-q7m4xk/regras.js"></script>
+<script src="/ordem-descarga/regras.js"></script>
+<script src="regras.js"></script>
+<script src="grafico.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

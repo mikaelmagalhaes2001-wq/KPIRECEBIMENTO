@@ -16,16 +16,17 @@
     return j;
   }
   const SEGURA = 4 * 60e3; let pronta = false, presaEm = 0, ultimo = null; const Tela = root.Carga;
-  let versao = '', dados = null, delta = 0, ordem = null, versaoOrdem = '';
+  let versao = '', dados = null, delta = 0, ordem = null, versaoOrdem = '', recebidos = null;
   /** hora de Brasília pelo relógio do servidor: relógio errado no computador da TV não muda conta nenhuma */
   const agora = () => R.agoraBR(Date.now() + delta);
   /** pergunta ao servidor; dados só vêm quando mudaram. rota 'ordem' traz também o que a Ordem de descarga usa.
       Só entram números de leitura completa: com caminhão novo ou servidor reiniciado, fica a última leitura inteira até a nova terminar (no máximo 4 min; depois a tela de carregamento volta) */
-  async function atualizar(rota = 'estado') {
-    const onde = () => `${rota}?v=${versao}` + (rota === 'ordem' ? '&o=' + versaoOrdem : ''); const t0 = Date.now(), r = await pedir(onde()).catch((e) => { if (Tela && e.status === 401) { pronta = false; Tela.cobrir('tv'); Tela.motivo('O sistema está sem token do JMS.', true); } else if (Tela && !Tela.aberta()) Tela.motivo(e.message[0].toUpperCase() + e.message.slice(1) + '. Tentando de novo.'); throw e; }); delta = r.agora - (t0 + Date.now()) / 2;
+  async function atualizar(rota = 'estado', comRecebidos = rota === 'estado') {
+    const onde = () => `${rota}?v=${versao}` + (comRecebidos ? '&r=1' : '') + (rota === 'ordem' ? '&o=' + versaoOrdem : ''); const t0 = Date.now(), r = await pedir(onde()).catch((e) => { if (Tela && e.status === 401) { pronta = false; Tela.cobrir('tv'); Tela.motivo('O sistema está sem token do JMS.', true); } else if (Tela && !Tela.aberta()) Tela.motivo(e.message[0].toUpperCase() + e.message.slice(1) + '. Tentando de novo.'); throw e; }); delta = r.agora - (t0 + Date.now()) / 2;
     acertarPrior(r.prior); const L = r.leitura || { passos: [], completa: true };
     if (pronta && !L.completa) { presaEm = presaEm || Date.now(); if (Date.now() - presaEm < SEGURA) return Object.assign({}, ultimo, { novo: false, relendo: true }); if (Tela) Tela.cobrir('tv'); }
     pronta = L.completa; presaEm = 0;
+    if (r.recebidos) recebidos = r.recebidos.dias;
     if (r.dados) { dados = r.dados; versao = r.versao; primeiraVez(dados.techis); }
     if (r.ordem) { ordem = r.ordem; versaoOrdem = r.versaoOrdem; }
     if (Tela) { Tela.motivo(''); Tela.por('tv', L.passos, L.completa); }
@@ -42,5 +43,5 @@
     for (const [id, t] of Object.entries(ts)) if (t.dentro) { const h = g[id]; if (h && h.h > lim && h.h < t.dentro.h) t.dentro = h; else if (!h || h.h !== t.dentro.h) { g[id] = t.dentro; mudou = true; } }
     if (mudou) gravar('dentro', Object.fromEntries(Object.entries(g).filter(([, v]) => v.h > lim)));
   }
-  root.TVC = { $, esc, fmtN, span, ler, gravar, pedir, atualizar, agora, dados: () => dados, ordem: () => ordem, prioridades: () => prior().l, priorizar, agoraMs: () => Date.now() + delta };
+  root.TVC = { $, esc, fmtN, span, ler, gravar, pedir, atualizar, agora, dados: () => dados, recebidos: () => recebidos, ordem: () => ordem, prioridades: () => prior().l, priorizar, agoraMs: () => Date.now() + delta };
 })(window);

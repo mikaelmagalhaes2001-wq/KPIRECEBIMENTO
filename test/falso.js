@@ -72,6 +72,8 @@ function expedicao() {
   });
 }
 
+/** quando a remessa passou no sorter: a hora do bipe de descarga da conta EQUIPAMENTO CGE */
+const resultados = (b, passo) => bipe('卸车扫描', Number(String(b).replace(/^888/, '')), passo).filter((x) => /EQUIPAMENTO/.test(x.scanEmp)).map((x) => x.scanDate);
 /** devolve { url, pedidos, viagens, fechar }. comExpedicao: a lista traz também as viagens de expedicao(). expurgo: linhas da aba EXPURGO; sem ele a planilha não tem a aba */
 async function subir(n = 60, passo = 5, comExpedicao = false, expurgo = null) {
   const vs = viagens(n), exp = comExpedicao ? expedicao() : [], pedidos = [];
@@ -89,6 +91,10 @@ async function subir(n = 60, passo = 5, comExpedicao = false, expurgo = null) {
     }
     if (u.pathname.startsWith('/businessindicator/bigdataReport/detail/')) {   // sorter: só o que já fechou (até ontem); a hora h tem 1000 + 10 x h peças, h de rejeito e metade disso de chute block
       const q = await lerCorpo(req), c = u.pathname.split('/').pop(), hoje = A.agoraBR().slice(0, 10); if (req.headers.authtoken !== TOKEN) return json({ code: 135010037, msg: 'token inválido', data: null });
+      if (c === 'sdp_ass_scan_small_upper_detail') {   // resultado do sorter, pacote por pacote: o de número múltiplo de 10 foi rejeitado; o de 50, por dar voltas demais
+        if (q.size > 1000 || !q.waybillNo.length || q.waybillNo.length > 500 || req.headers.routename !== 'SortingResultsInfo') return json({ code: 999005070, msg: 'consulta recusada' });
+        const l = q.waybillNo.flatMap((b) => { const n = Number(String(b).slice(-6)); return resultados(b, passo).map((scanTime) => ({ waybillNo: b, scanTime, gridNo: '1', gridCode: n % 50 === 0 ? '超最大循环' : n % 10 === 0 ? '三段码未配置' : '正常' })); }); return json({ code: 1, data: { records: l.slice(0, q.size), total: l.length } });
+      }
       const dia0 = q.startTime.slice(0, 10); if (c === 'bus_warehousemonitor_detail') { const l = dia0 < hoje && q.distributeCode === A.BASE ? paradas(passo).map((billcode) => ({ billcode, warehouse_days: 5, customerName: 'dado que a tela não usa' })) : []; return json({ code: 1, data: { records: l, total: l.length } }); }
       const horas = (de, ate) => Array.from({ length: 24 }, (_, h) => h).filter((h) => h >= de && h <= ate && h !== 3), dia = q.startTime.slice(0, 10), l = dia >= hoje ? [] : c === 'sdp_equipment_sorting_total' ? [Object.assign({ scanTime: dia, sortingTotal: horas(0, 23).reduce((n, h) => n + 1000 + 10 * h, 0) }, Object.fromEntries(horas(0, 23).map((h) => ['cnt' + h, 1000 + 10 * h])))] : [horas(Number(q.startTime.slice(11, 13)), Number(q.endTime.slice(11, 13)))].filter((x) => x.length).map((x) => ({ abnormalVotes: x.reduce((n, h) => n + h, 0), overLoopVotes: x.reduce((n, h) => n + (h >> 1), 0) }));
       return json({ code: 1, data: { records: l, total: l.length } });

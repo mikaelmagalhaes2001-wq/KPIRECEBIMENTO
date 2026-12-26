@@ -7,6 +7,7 @@
   const ITENS = [
     ['/', 'Início', 'inicio'],
     ['/kpi/', 'KPI Recebimento', 'kpi'],
+    ['/curva-chegada/', 'Curva de chegada', 'curva'],
     ['/produtividade-um0sw3/', 'Produtividade', 'produtividade'],
     ['/expedido-n5qnad/', 'Expedido e Não Chegou', 'expedido'],
     [TV, 'TV de Recebimento', 'tv'],

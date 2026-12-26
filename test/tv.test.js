@@ -42,6 +42,37 @@ test('TV: no caminhão aberto, o que entrou antes do dia fica explicado e a cont
   assert.deepEqual([c.previsto, c.recebido, c.antes, c.pendente], [2000, 200, 111, 1689]); assert.equal(c.previsto, c.recebido + c.antes + c.pendente);
 });
 
+test('TV: previsto = antes + hoje + pendente + faltou + sem conta, em qualquer dia e turno; o que veio de fora do previsto fica à parte', () => {
+  const D = '2026-12-25', v = (id, prev, sit, q, t, mais) => Object.assign({ id, prev, prevF: 'JMS', sit, naFila: sit === 'patio', partiu: true, plan: D + ' 08:00:00', chegou: D + ' 07:00:00', fim: sit === 'feito' ? D + ' 09:00:00' : '', eta: {}, receb: { q, f: q ? 'JMS' : '', t } }, mais);
+  const l = [v('A', 1000, 'descg', 700, { [D + ' T3']: 100, [D + ' T1']: 500, '2026-12-24 T2': 100 }), v('B', 500, 'feito', 520, { [D + ' T1']: 520 }), v('C', 300, 'feito', 250, { [D + ' T1']: 250 }), v('E', 80, 'feito', 0, {}), v('F', 900, 'patio', 0, {}),
+    v('VELHA', 50, 'feito', 40, { [D + ' T1']: 5, '2026-12-23 T1': 35 }, { fim: '2026-12-23 09:00:00', plan: '2026-12-23 08:00:00' }), v('G', 0, 'descg', 7, { [D + ' T1']: 7 }, { prevF: '' })];
+  const c = R.cartoes(l, D, 'DIA', D); assert.deepEqual([c.previsto, c.antes, c.noPrevisto, c.pendente, c.faltou, c.semConta], [2780, 100, 1350, 1200, 50, 80]); assert.deepEqual([c.recebido, c.fora, c.unico], [1382, 32, false]); assert.equal(Math.floor(c.pct), Math.floor(100 * 1450 / 2780));
+  const g = { [D]: { total: 1600, turnos: { T1: 1500, T2: 0, T3: 100 }, semVeiculo: 200 } }, u = R.cartoes(l, D, 'DIA', D, g); assert.deepEqual([u.recebido, u.fora, u.semVeiculo, u.unico, u.pendente], [1600, 250, 200, true, 1200]); assert.equal(R.cartoes(l, D, 'T1', D, g).recebido, 1500);
+  for (const esc of ['DIA', 'T1', 'T2', 'T3']) for (const dia of [D, '2026-12-24', '2026-12-23']) { const x = R.cartoes(l, dia, esc, D); assert.equal(x.previsto, x.antes + x.noPrevisto + x.pendente + x.faltou + x.semConta, dia + ' ' + esc); }
+});
+
+test('TV: quem está na doca, no pátio e a caminho sai de uma conta só, e bate com a Ordem de descarga', () => {
+  const agora = R.agoraBR(), hoje = R.diaOp(agora), l = R.juntar(cheio.dados, agora), x = R.agoraNoCge(l, hoje, []), O = require('../public/ordem-descarga/regras.js'), o = O.calcular(R.juntar(cheio.dados, agora, null, true), {}, agora, {}, []), ids = (y) => y.map((z) => (z.v || z).id).sort();
+  assert.equal(x.doca.length, x.descarregando.length + x.parados.length); assert.deepEqual(ids(x.patio), ids(o.patio)); assert.deepEqual(ids(x.vem), ids(o.caminho)); assert.ok(x.vem.length && x.patio.length && x.doca.length); assert.equal(x.vem.length + x.depois.length, R.aCaminho(l, hoje, 'DIA', hoje).length);
+});
+
+test('recebidos do dia: cada pacote uma vez, sem o que já estava no CGE (dia anterior, lista do caminhão, histórico), e bipe atrasado entra depois', async () => {
+  const { criarRecebidos } = require('../servidor/recebidos.js'), zlib = require('node:zlib'); let br = '2026-12-26 08:05:00'; const perguntas = [], pedidos = [], blocos = {};
+  const bipar = (h, b, v = '') => { const k = h.slice(0, 15) + '0:00'; (blocos[k] = blocos[k] || []).push([b, h, v]); };
+  const N = (n) => '8880000000' + String(n).padStart(4, '0'), bipes = {
+    ler: async (api, tipo, de, sabe) => { pedidos.push(de); assert.equal(tipo, 'd'); const l = blocos[de] || []; if (sabe === l.length) return { igual: true, total: l.length }; const t = [...new Set(l.map((x) => x[2]))]; return { total: l.length, gz: zlib.gzipSync(JSON.stringify({ total: l.length, b: l.map((x) => x[0]), s: l.map((x) => R.entre(de, x[1]) * 60), v: l.map((x) => t.indexOf(x[2])), t })) }; },
+    jaEstavam: async (api, ids, desde) => { assert.equal(desde, '2026-12-25 22:00:00'); perguntas.push(...ids); return new Set(ids.filter((b) => b === N(6))); } };
+  bipar('2026-12-26 07:00:00', N(1), 'A'); bipar('2026-12-26 07:20:00', N(1), 'A'); bipar('2026-12-26 07:01:00', 'BR00000000001', 'A'); bipar('2026-12-25 23:00:00', N(2), 'A');   // 1 conta uma vez; etiqueta de saca não conta; 2 é do T3
+  bipar('2026-12-25 10:00:00', N(3), 'A'); bipar('2026-12-26 07:02:00', N(3), 'A');   // já tinha descarga ontem
+  bipar('2026-12-26 07:03:00', N(4), 'A');                                             // a lista do caminhão mostra a descarga dias antes
+  bipar('2026-12-26 07:04:00', N(5)); bipar('2026-12-26 07:05:00', N(6)); bipar('2026-12-26 07:06:00', N(7), 'DESCONHECIDO');   // sem caminhão: quem responde é o histórico
+  const viu = (v, n) => (v !== 'A' ? null : n === Number(N(4)) ? R.ms('2026-12-23 09:00:00') / 1000 : R.ms('2026-12-26 07:00:00') / 1000), rec = criarRecebidos(bipes, () => R.ms(br) + 3 * 3600e3);
+  assert.deepEqual(rec.ver().dias, {}, 'nada antes de ler'); assert.ok(rec.ver().lidos[0] < rec.ver().lidos[1]); await rec.ler(null, viu);
+  assert.deepEqual(rec.ver().dias['2026-12-26'], { total: 4, turnos: { T1: 3, T2: 0, T3: 1 }, semVeiculo: 1 }); assert.equal(rec.ver().lidos[0], rec.ver().lidos[1]); assert.deepEqual(perguntas.sort(), [N(5), N(6), N(7)]); assert.deepEqual(rec.jaEstavam('2026-12-26').sort(), [N(4), N(6)], 'o que a Produtividade também tira'); assert.equal(rec.ver().dias['2026-12-25'], undefined, 'ontem só com a conta feita');
+  const antes = pedidos.length; bipar('2026-12-26 08:01:00', N(8), 'A'); br = '2026-12-26 08:06:00'; await rec.ler(null, viu); assert.equal(rec.ver().dias['2026-12-26'].total, 5); assert.ok(pedidos.length - antes < 8, 'só relê os blocos que ainda mudam');
+  br = '2026-12-26 22:10:00'; bipar('2026-12-26 21:55:00', N(9)); await rec.ler(null, viu); assert.equal(rec.ver().dias['2026-12-26'].total, 6, 'bipe que chegou atrasado ao JMS entra no dia dele'); assert.equal(rec.ver().dias['2026-12-27'].total, 0, 'às 22h começa outro dia');
+});
+
 test('TV: recebido sai dos bipes do JMS: cada pacote uma vez, sem etiqueta de saca, com a balança', async () => {
   const d = cheio.dados, b = (n) => d.bipes['TSTX26000000' + String(n).padStart(3, '0')];
   assert.equal(b(1).q, 12420); assert.equal(b(1).fechado, true); assert.equal(b(3).q, 3250); assert.equal(Object.values(b(1).t).reduce((x, y) => x + y, 0), 12420, 'dias e turnos somam o total');

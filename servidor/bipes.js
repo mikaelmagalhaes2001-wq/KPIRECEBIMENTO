@@ -4,7 +4,7 @@
    Bloco que ainda recebe bipes: pergunta só o total; se mudou, lê só o que é novo e confere a soma. Uma hora depois do fim (coletor sem rede envia mais tarde) ele não muda mais. */
 const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
 const { criarChegou } = require('./chegou.js');
-const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, VALE_FICHA = 3600e3, MAX_FICHAS = 60e3;
+const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, MAX_FICHAS = 60e3;
 const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim();
 
 /* FICHA de uma remessa, tirada do histórico inteiro (o JMS responde em português: o servidor pede lang PT). Bipe de pacote problemático não prova onde ela está: outra base registra
@@ -100,9 +100,9 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
   }
   // ---------- histórico de cada remessa: todos os bipes dela, em qualquer base. É a prova de que ela ainda está aqui ----------
   const fichas = new Map(), pedindo = new Map();   // remessa -> { em, v }
-  async function trazer(api, l, r) {
-    const d = { ...corpoDe('', msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000), bilNos: l, billType: 1 }, a = await pedirPagina(api, d), n = Number(a.total) || 0;
-    if (n > PAGINA && l.length > 1) { const m = l.length >> 1; return void await Promise.all([trazer(api, l.slice(0, m), r), trazer(api, l.slice(m), r)]); }
+  async function trazer(api, l, r, tipo = '') {
+    const d = { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000), bilNos: l, billType: 1 }, a = await pedirPagina(api, d), n = Number(a.total) || 0;
+    if (n > PAGINA && l.length > 1) { const m = l.length >> 1; return void await Promise.all([trazer(api, l.slice(0, m), r, tipo), trazer(api, l.slice(m), r, tipo)]); }
     const todas = [...(a.records || [])]; for (let p = 2; p <= Math.ceil(n / PAGINA); p++) todas.push(...((await pedirPagina(api, { ...d, current: p })).records || []));
     for (const x of todas) (r.get(txt(x.billNo)) || r.set(txt(x.billNo), []).get(txt(x.billNo))).push(x);
   }
@@ -112,9 +112,15 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     for (const l of lotes) { const p = (async () => { const r = new Map(), em = relogio(); await trazer(api, l, r); for (const b of l) { fichas.delete(b); fichas.set(b, { em, v: ficha(r.get(b) || []) }); } while (fichas.size > MAX_FICHAS) fichas.delete(fichas.keys().next().value); })().finally(() => { for (const b of l) pedindo.delete(b); }); for (const b of l) pedindo.set(b, p); espera.add(p); }
     await Promise.all(espera); return Object.fromEntries(ids.map((b) => [b, fichas.get(b)]).filter((x) => x[1]).map(([b, f]) => [b, { em: f.em, ...f.v }]));
   }
+  /** quais destes pacotes, bipados na descarga do CGE a partir de `desde`, já estavam aqui? Os bipes de descarga do pacote em todas as bases: se o que vem antes de `desde` também é do CGE, ele não chegou agora,
+      só passou de novo. Se é de outra base, foi e voltou: é chegada. (cabem uns 4 bipes por pacote: 16 pacotes por pergunta) */
+  async function jaEstavam(api, ids, desde) {
+    const r = new Map(), lotes = [], sim = new Set(); for (let i = 0; i < ids.length; i += POR_BIPE) lotes.push(ids.slice(i, i + POR_BIPE)); await Promise.all(lotes.map((l) => trazer(api, l, r, TIPOS.d)));
+    for (const b of ids) { let u = null; for (const x of r.get(b) || []) { const d = txt(x.scanDate); if (d && d < desde && (!u || d > u.d)) u = { d, b: txt(x.inputDept) }; } if (u && u.b === CGE) sim.add(b); } return sim;
+  }
   const conferir = criarChegou(relogio);
   return {
-    remessas,
+    remessas, jaEstavam,
     /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js) */
     chegou: (api, base, lista) => conferir((tipo, l, p) => pedirPagina(api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
     /** de = início do bloco; sabe = total que a página já tem (ou -1). Devolve { igual: true, total } ou { gz, total } */

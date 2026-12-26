@@ -9,7 +9,10 @@ O endereço do site abre a página principal: um quadro por módulo com os núme
 - **Token do JMS:** um só para o sistema inteiro. Uma pessoa cola, em qualquer página ou no menu, e **todos passam a ver tudo, em qualquer aparelho, sem colar nada**. Cada pessoa tem o seu token e o de uma não tira o da outra: o servidor guarda todos os colados (até 20), usa o mais novo que o JMS aceita e, quando ele vence, passa para o seguinte. Tela do JMS que o usuário de uma pessoa não abre é consultada com o token de outra. Só quando não sobra nenhum as páginas pedem outro; assim que alguém cola, as telas abertas voltam sozinhas. Por isso quem tem o endereço vê as informações, inclusive nome e telefone dos motoristas: não divulgue o link.
 - **Reinício do servidor:** ele perde a memória quando reinicia ou dorme (plano grátis do Render). Cada aparelho leva uma cópia do token num cookie cifrado, que nenhum script lê e que só o servidor abre com a `TV_CHAVE`: o primeiro que voltar devolve o token para todos.
 - **Mesmos números:** a página principal usa os mesmos arquivos de regra e as mesmas leituras guardadas de cada módulo. O que uma aba lê do JMS as outras aproveitam, e a principal só lê quando nenhuma leu há pouco. Desconsiderados, ENC lançado e prioridades da fila também valem em todas.
-- **Dias diferentes:** cada módulo conta o dia do seu jeito, e o quadro diz qual: KPI pelo dia da chegada, Expedido das 06h às 06h, TV e Produtividade das 22h às 22h. Por isso o recebido de um não é igual ao do outro.
+- **Dias diferentes:** cada módulo conta o dia do seu jeito, e o quadro diz qual: Expedido das 06h às 06h, Curva pela chegada planejada das 0h às 24h, TV, Fila, Ordem e Produtividade das 22h às 22h.
+- **Uma conta só:** "recebidos hoje" é o mesmo número na TV, no Início e na Produtividade (`servidor/recebidos.js`), e quem está na doca, no pátio e a caminho sai de uma função só para todos os quadros (`agoraNoCge`, em `public/tv-q7m4xk/regras.js`), com o ID e o nome da viagem de cada um.
+- **A conta fecha na tela:** previstos = entraram antes das 22h + entraram hoje + não vieram + pendentes, caminhão por caminhão (`cartoes`). O que foi recebido fora do previsto (bipe sem o ID do caminhão, viagem de outro dia, acima do previsto) aparece à parte.
+- **KPI de agora:** o quadro do KPI soma às viagens que chegaram hoje as que estão no pátio, na doca e a caminho. O que ainda corre só conta contra quando já não tem volta: hora planejada que passou sem chegar, descarga acima de 3 h.
 
 ## KPI Recebimento
 
@@ -72,7 +75,7 @@ O JMS é a fonte principal de todos os módulos. A planilha só entra quando o J
 | Saídas e linhas | Linhas primárias e secundárias, viagens do dia | `lineMainNew`, `lineBranchNew` | não há |
 | Grupo de embarque e doca | não existe no JMS | | regra da operação, em `servidor/docas.js` |
 | Recebido, produção e expedido por hora | Consulta de bipagens | `scanRecordQuery/listPage`: descarga, ensacamento, carregamento | não há |
-| Sorter oficial | Sistema Polar Dia | `CenterEquipmentSortingVolume`, `CenterAnomalyStatistics` | bipes ao vivo da conta EQUIPAMENTO CGE |
+| Sorter oficial | Sistema Polar Dia | `CenterEquipmentSortingVolume`, `CenterAnomalyStatistics` | `SortingResultsInfo`: o resultado de cada pacote, ao vivo |
 | Piso | Histórico de cada remessa e Monitoramento de backlog | último bipe em qualquer base | não há |
 | Expedido e não chegou | Carregado mas não descarregado, conferido no histórico da remessa | `loading/scan/list` e `page` | não há |
 
@@ -82,9 +85,10 @@ O JMS é a fonte principal de todos os módulos. A planilha só entra quando o J
 
 Recebido, produção, expedido e piso por dia operacional (22h às 22h), turno e hora. **Tudo vem do JMS**, só por consulta, e a página se atualiza sozinha enquanto estiver aberta.
 
-- **Recebido:** remessa ou saca com bipe de descarga no CGE, por qualquer conta (sorter, coletor ou balança), uma vez, na hora do 1º bipe, sem o que já tinha chegado no dia anterior.
+- **Recebido:** pacote com bipe de descarga no CGE, por qualquer conta (sorter, coletor ou balança), uma vez, na hora do 1º bipe, sem o que já estava no CGE. As etiquetas de saca aparecem à parte.
+- **O que já estava no CGE** (`servidor/recebidos.js`, a mesma lista tira da TV e daqui): teve descarga no dia anterior; ou a lista de bipes do próprio caminhão mostra a descarga dele antes das 22h; ou, no bipe sem caminhão conhecido, o histórico mostra que a descarga anterior também foi no CGE. Medido em 24/12/2026: 12.182 de 205 mil pacotes foram bipados sem o ID do caminhão, e 92% deles chegaram mesmo naquele dia.
 - **Produção:** sorter + processamento manual (BALANÇA CGE 01 a 08, os DWS) + rejeito manual (balanças 23, 24, 25, 31, 32, 33 e Laiane).
-- **Sorter:** os números oficiais do JMS (Dispositivo inteligente > Sistema Polar Dia), que ele fecha no dia seguinte. Até lá valem os bipes ao vivo da conta EQUIPAMENTO CGE, de 0 a 2% acima do oficial e sem o rejeito separado; a tela marca essas horas. Importar a planilha Sort Trace Data ficou opcional.
+- **Sorter:** os números oficiais do JMS (Dispositivo inteligente > Sistema Polar Dia), que ele fecha no dia seguinte. Até lá a conta é ao vivo: os bipes da conta EQUIPAMENTO CGE e, para cada pacote, o resultado do sorter (Classificando informações de resultados), que sai em cerca de 3 minutos e diz o rejeito. Conferido com o oficial em seis horas de 23 e 24/12/2026: rejeito igual ou com até 2 pacotes de diferença. Importar a planilha Sort Trace Data ficou opcional.
 - **Expedido:** bipe de carregamento no CGE, uma vez, no 1º bipe.
 - **Piso:** remessa processada (no sorter, em saca, no manual ou no rejeito) sem carregamento depois disso, nem dela nem da saca em que está. A aba Piso traz a lista **remessa por remessa** (tipo, saca, conta, hora, veículo e chegada, base, grupo de embarque, último bipe, problema registrado) com busca, filtros e Excel.
 - **Conferência do piso:** 12 h depois do processamento, e de novo a cada 6 h, cada remessa é procurada no histórico completo do JMS, em todas as bases. É o único jeito de achar a que saiu sem bipe de carregamento: ela aparece à parte. Entram os três últimos dias, os anteriores já lidos no aparelho (até 10) e as paradas mais antigas do relatório oficial de backlog do JMS, também conferidas uma a uma.
@@ -127,6 +131,23 @@ O que cada veículo do dia traz para cada **grupo de embarque** e para cada **ba
 - **Por onde a base sai:** 1) o caminho do Tempo de Distribuição, só por linha que tem viagem de verdade; 2) onde ela embarcou nas últimas 48 h; 3) a linha que para nela; 4) a saída do grupo dela; 5) grupo sem saída própria segue pelo MG CHV. Fora disso aparece "sem saída confirmada": nenhum horário é presumido.
 - **Conferência:** cada ponto que o JMS deixa em aberto (grupo sem saída própria, linha direta sem viagem, base sem grupo ou sem saída, embarque fora do caminho), com a causa provável e o que corrigir.
 - **Excel:** a ordem com a carga por base, as saídas e a conferência; e a planilha por horário de chegada, uma coluna por base.
+
+## Curva de chegada
+
+Planejado × realizado do CGE, por dia e hora a hora, por origem, embarque, base de entrega e viagem. Tudo é lido sozinho do JMS, do histórico de 62 dias até 3 dias à frente; ninguém digita nem cola nada. Lê de novo a cada minuto.
+
+| Dado | De onde vem no JMS |
+|---|---|
+| Viagens | Gestão de transporte primário (com o CGE como destino ou parada) e secundário (destino CGE), sem as canceladas e sem as que saem daqui |
+| Planejado e chegada | Detalhe da viagem, parada 53102: `plannedArrivalTime` e `actualArrivalTime`; sem chegada, `unlockTime`; em viagem concluída ou secundária sem os dois, o 1º bipe de descarga, se já tem 10% da carga |
+| Recebido | `actualDepartureTime` do CGE em quem segue viagem, `optUnloadEndTime` nas outras, concluída no JMS, ou 5 h do 1º bipe na linha secundária (o JMS não fecha essas viagens) |
+| Pacotes | Bipes de carregamento menos os que desceram antes; sem bipe na origem, os de descarga; em quem só para aqui, os descarregados no CGE. Viagem aberta usa o total da lista, porque o resumo do JMS atrasa horas |
+| Embarque, base, SC-SC e SC-DC | Lista de carregamento, pacote a pacote, pela unidade de destino. O embarque da base é o da Ordem de descarga (`/api/tv/grupos`), e SC-SC é o MG CHV |
+| Sacas, em sacas e batido | Digitalização de descarga no CGE: lotes diferentes, pacotes com lote e pacotes sem lote, cada um uma vez |
+
+- **Contas:** só em `public/curva-chegada/regras.js`, o mesmo arquivo da página, do quadro no Início e dos testes. Turnos: 06h, 13h e 22h, como na Produtividade.
+- **Leitura:** `servidor/curva.js`. Um lê e todos aproveitam. Viagem concluída há mais de 5 dias não muda: fica guardada no aparelho e não é lida de novo. A carga pacote a pacote é pesada: até 45 viagens a página lê sozinha; acima disso mostra o tempo e um botão. Do servidor só saem totais por base.
+- **Faltou:** viagem ou carga que o JMS não entrega é dita na tela, com o ID, e fica fora da conta. Nada é estimado.
 
 ## Configuração
 

@@ -72,7 +72,7 @@ function porViagem(mapa) {
 // ---------- recebido ----------
 const origemDe = (e) => (ehBalanca(e) ? 'bal' : ehSorter(e) ? 'sorter' : 'coletor');
 /** Recebido = remessa ou saca com bipe de descarga no CGE, por qualquer conta (sorter, coletor ou balança), uma vez, na hora do 1º bipe.
-    lista: [remessa, ms, conta, veículo, parada, msVeículo] de um dia; antes: as que já tinham descarga no dia anterior (bipe repetido, não é chegada) */
+    lista: [remessa, ms, conta, veículo, parada, msVeículo] de um dia; antes: as que já estavam no CGE (descarga no dia anterior, ou antes disso pela lista do servidor: ver recebidos.js). São bipe repetido, não chegada */
 function recebido(lista, antes, horas, bipes) {
   const m = new Map(), vazio = () => ({ T1: 0, T2: 0, T3: 0 }), conf = { bipes, sorter: vazio(), coletor: vazio(), bal: vazio(), semVeic: vazio(), repetidas: vazio() };
   for (const [b, ms, e, viagem, parada, msV] of lista) {
@@ -80,7 +80,7 @@ function recebido(lista, antes, horas, bipes) {
     if (antes && antes.has(b)) { conf.repetidas[t]++; continue; }
     m.set(b, [ms, e, viagem, parada, msV]); conf[origemDe(e)][t]++; if (!viagem) conf.semVeic[t]++;
   }
-  const R = agrupar(m, horas); R.conf = conf; R.viagens = porViagem(m); R.semAnterior = !antes;
+  const R = agrupar(m, horas); R.conf = conf; R.viagens = porViagem(m); R.semAnterior = !antes; R.semAqui = !!(antes && antes.semAqui);
   return R;
 }
 
@@ -190,25 +190,28 @@ const sorterDoDia = (d) => ({ em: d.at, t3: TURNOS.t3, de: janelaDia(d.dia)[0], 
 /** resposta de /api/sorter (dias do calendário) -> os números oficiais do JMS nas horas do dia operacional */
 function sorterDoJms(dia, dias) {
   const [ini, fim] = janelaDia(dia), l = Object.values(dias), h = {}; for (const x of l) for (const k in x.h) { const ms = new Date(`${x.dia}T${k}:00`).getTime(); if (ms >= ini && ms < fim) h[ms] = x.h[k]; }
-  return { t3: TURNOS.t3, em: Math.min(...l.map((x) => x.em)), fechado: l.length === new Set([isoDia(ini), isoDia(fim - 1)]).size && l.every((x) => x.fechado), h };
+  const v = {}; for (const x of l) for (const k in (x.vivo || {}).h) { const ms = new Date(`${x.dia}T${k}:00`).getTime(); if (ms >= ini && ms < fim && !h[ms]) v[ms] = x.vivo.h[k]; }
+  return { v, faltaVivo: l.reduce((n, x) => n + ((x.vivo || {}).falta || 0), 0), t3: TURNOS.t3, em: Math.min(...l.map((x) => x.em)), fechado: l.length === new Set([isoDia(ini), isoDia(fim - 1)]).size && l.every((x) => x.fechado), h };
 }
 /** números do sorter de uma hora e de onde vêm. O oficial do JMS (total, rejeito e chute block) manda; se ele ainda não veio, ou veio pela metade, vale a planilha importada;
-    sem as duas, os bipes ao vivo da conta EQUIPAMENTO CGE: total de 0 a 2% acima do oficial e sem o rejeito, que esses bipes não dizem */
+    sem as duas, ao vivo: os bipes da conta EQUIPAMENTO CGE (total de 0 a 2% acima do oficial) com o resultado de cada pacote no JMS, que diz o rejeito (agora, de /api/sorter).
+    'vivo' = o resultado desta hora ainda não foi lido: só o total */
 const PARCIAL = 0.9;
-function horaSorter(of, pl, vivo, fechado) {
+function horaSorter(of, pl, vivo, fechado, agora) {
   const cheio = (x) => x && x.tot > 0 && x.tot >= PARCIAL * vivo; if (of && of.tot && (fechado || cheio(of))) return { ...of, f: 'jms' }; if (cheio(pl)) return { tot: pl.tot, abn: pl.abn, blk: pl.blk, f: 'planilha' };
+  if (agora && agora.tot) return { tot: Math.max(vivo, agora.tot), abn: agora.abn, blk: agora.blk, f: 'agora' };
   return vivo ? { tot: vivo, abn: 0, blk: 0, f: 'vivo' } : { tot: 0, abn: 0, blk: 0, f: '' };
 }
 /** põe os números do sorter no resumo de um dia. sc = planilha importada, sj = oficial do JMS; os dois podem faltar */
 function aplicarSorter(d, sc, sj) {
-  const pr = d.prod, [ini, fimDia] = janelaDia(d.dia), F = { jms: 0, planilha: 0, vivo: 0 }; let tot = 0, abn = 0, blk = 0, de = 0, ate = 0, vivoDe = 0, vivoAte = 0; pr.turnos = { T1: 0, T2: 0, T3: 0 };
+  const pr = d.prod, [ini, fimDia] = janelaDia(d.dia), F = { jms: 0, planilha: 0, agora: 0, vivo: 0 }; let tot = 0, abn = 0, blk = 0, de = 0, ate = 0, vivoDe = 0, vivoAte = 0; pr.turnos = { T1: 0, T2: 0, T3: 0 };
   for (const h of d.horas) {
-    const x = horaSorter(sj && sj.h[h], sc && sc.h[h], (pr.vivo && pr.vivo[h]) || 0, !!sj && sj.fechado), o = pr.horas[h];
-    Object.assign(o, { sorter: x.tot - x.abn, rejSorter: x.abn, blk: x.blk, total: x.tot + o.manual + o.rejManual, f: x.f }); if (x.f) { F[x.f]++; de = de || h; ate = h + HORA; } if (x.f === 'vivo') { vivoDe = vivoDe || h; vivoAte = h + HORA; }
+    const x = horaSorter(sj && sj.h[h], sc && sc.h[h], (pr.vivo && pr.vivo[h]) || 0, !!sj && sj.fechado, sj && sj.v && sj.v[h]), o = pr.horas[h];
+    Object.assign(o, { sorter: x.tot - x.abn, rejSorter: x.abn, blk: x.blk, total: x.tot + o.manual + o.rejManual, f: x.f }); if (x.f) { F[x.f]++; de = de || h; ate = h + HORA; } if (x.f === 'vivo' || x.f === 'agora') { vivoDe = vivoDe || h; vivoAte = h + HORA; }
     pr.turnos[turno(h)] += o.total; tot += x.tot; abn += x.abn; blk += x.blk;
   }
   const inteiro = (sj && sj.em >= fimDia) || (sc && sc.em >= fimDia && sc.de < ini + HORA && sc.ate >= fimDia - HORA);
-  Object.assign(pr, { sorterTotal: tot, sorterNormal: tot - abn, rejSorter: abn, bloqueio: blk, total: tot + pr.manual + pr.rejManual, sorterOk: !!inteiro && !F.vivo, sorterDe: de, sorterEm: ate, sorterFontes: F, vivoDe, vivoAte, erroSorter: '' });
+  Object.assign(pr, { sorterTotal: tot, sorterNormal: tot - abn, rejSorter: abn, bloqueio: blk, total: tot + pr.manual + pr.rejManual, sorterOk: !!inteiro && !F.vivo && !F.agora, sorterDe: de, sorterEm: ate, sorterFontes: F, vivoDe, vivoAte, erroSorter: '' });
   d.sorterOk = pr.sorterOk;
   return d;
 }
@@ -220,7 +223,7 @@ function arqCsv(dias) {
     let s = 0, rs = 0, m = 0, rm = 0, tot = 0;
     for (const h of d.horas) { const x = new Date(h).getHours(), [a, b, c] = d.turnosKey.split('-').map(Number), tu = x >= a && x < b ? 'T1' : x >= b && x < c ? 'T2' : 'T3';
       if (tu !== t) continue; const o = d.prod.horas[h]; s += o.sorter; rs += o.rejSorter; m += o.manual; rm += o.rejManual; tot += o.total; }
-    l.push([d.dia, t, d.rec.turnos[t], s, rs, m, rm, tot, d.car.turnos[t], d.piso.turnos[t], d.completo ? 'sim' : 'nao', d.sorterOk ? 'sim' : 'nao'].join(';'));
+    l.push([d.dia, t, d.rec.turnos[t] - d.horas.reduce((n, h) => { const x = new Date(h).getHours(), [a, b, c] = d.turnosKey.split('-').map(Number); return n + ((x >= a && x < b ? 'T1' : x >= b && x < c ? 'T2' : 'T3') === t ? (d.rec.horas[h] || {}).sac || 0 : 0); }, 0), s, rs, m, rm, tot, d.car.turnos[t], d.piso.turnos[t], d.completo ? 'sim' : 'nao', d.sorterOk ? 'sim' : 'nao'].join(';'));
   }
   return '\ufeff' + l.join('\r\n') + '\r\n';
 }

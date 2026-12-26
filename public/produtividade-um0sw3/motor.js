@@ -124,7 +124,16 @@ async function conferirPiso(hoje, abortar) {
 // ---------- remessas com descarga no dia: não contam de novo como recebidas no dia seguinte ----------
 const lerVeio = async (dia) => { const l = await Guarda.ler('veio:' + dia); return l && l.k === chaveTurnos() ? l : null; };
 const ANTES = { dia: '', em: 0, set: null };               // a do último dia usado, para não reler a cada ciclo
+/** o que já estava no CGE = descarga no dia anterior + a lista do servidor (guardada: ele a esquece ao reiniciar) */
 async function antesDe(dia) {
+  const v = await daVespera(dia); if (!v) return v; const a = await Guarda.ler('aqui:' + dia), s = a && a.k === chaveTurnos() ? new Set(a.l) : null;
+  return { semAqui: !s, has: (b) => v.has(b) || !!s && s.has(b), get: (b) => v.get(b) };
+}
+async function buscarAqui(dia) {
+  if (dia < somaDia(diaAtualOp(), -1) || dia > diaAtualOp()) return;
+  try { const r = await Jms.jaEstavam(token, dia); if (r.pronto) await Guarda.gravar({ ['aqui:' + dia]: { k: chaveTurnos(), l: r.l } }); } catch (_) { /* fica a última lista */ }
+}
+async function daVespera(dia) {
   const d = somaDia(dia, -1); if (ANTES.dia === d + chaveTurnos()) return ANTES.set;
   const l = await lerVeio(d); if (!l || !(l.completo || l.lido)) return undefined;   // lido = tudo o que o JMS tem até agora; fecha 1h04 depois das 22h, com os bipes atrasados
   const s = new Map(), um = (t) => { if (!t) return ''; if (!s.has(t)) s.set(t, t); return s.get(t); };   // um texto só para cada veículo e parada: são 200 mil linhas
@@ -158,10 +167,11 @@ const gravarDia = (d) => naFila(async () => Guarda.gravar({ ['dia:' + d.dia]: ap
 /** oficial do sorter no JMS, guardado por dia operacional */
 const lerSj = async (dia) => { const s = await Guarda.ler('sj:' + dia); return s && s.t3 === TURNOS.t3 ? s : undefined; };
 async function buscarSorter(dia) {
-  const velho = await lerSj(dia), [ini, fim] = janelaDia(dia); if ((velho && (velho.fechado || Date.now() - velho.lido < VALE_SJ)) || ini > Date.now()) return { erro: '' };
+  const velho = await lerSj(dia), [ini, fim] = janelaDia(dia); if ((velho && (velho.fechado || Date.now() - velho.lido < (velho.faltaVivo || dia === diaAtualOp() ? 15e3 : VALE_SJ))) || ini > Date.now()) return { erro: '' };
   try {
-    const hoje = isoDia(Date.now()), novo = sorterDoJms(dia, await Jms.sorter(token, [...new Set([isoDia(ini), isoDia(fim - 1)])].filter((d) => d <= hoje))); novo.lido = Date.now(); await Guarda.gravar({ ['sj:' + dia]: novo });
-    if (velho && velho.fechado === novo.fechado && JSON.stringify(velho.h) === JSON.stringify(novo.h)) return { erro: '' };
+    const hoje = isoDia(Date.now()), novo = sorterDoJms(dia, await Jms.sorter(token, [...new Set([isoDia(ini), isoDia(fim - 1)])].filter((d) => d <= hoje))); novo.lido = Date.now(); if (velho && velho.v) for (const h in velho.v) if (!novo.v[h] && !novo.h[h]) novo.v[h] = velho.v[h];   // servidor reiniciado: vale o que já se sabia até ele contar de novo
+    await Guarda.gravar({ ['sj:' + dia]: novo });
+    if (velho && velho.fechado === novo.fechado && JSON.stringify([velho.h, velho.v]) === JSON.stringify([novo.h, novo.v])) return { erro: '' };
     await naFila(async () => { const d = await lerDia(dia); if (d && d.turnosKey === chaveTurnos()) await Guarda.gravar({ ['dia:' + dia]: aplicarSorter(d, await lerSor(dia), novo) }); }); return { erro: '' };
   } catch (e) { return falha(e); }
 }
@@ -241,7 +251,7 @@ async function rodada() {
   let erro = '', continuar = false;
   for (const [dia, rotulo] of [[sel, 'Lendo o dia escolhido'], [hoje === sel ? '' : hoje, sel ? '' : 'Lendo o dia de hoje']]) {
     if (!dia || await mudou()) continue;
-    await buscarSorter(dia); const r = await processarDia(dia, { abortar: mudou, mostrar: rotulo, primeiro });
+    await Promise.all([buscarSorter(dia), buscarAqui(dia)]); const r = await processarDia(dia, { abortar: mudou, mostrar: rotulo, primeiro });
     erro = erro || r.erro;
   }
   await limpar(hoje, sel);
@@ -328,6 +338,6 @@ self.onmessage = async ({ data: m }) => {
 // limpeza: blocos lidos por páginas (b3, versão antiga: podem ter perdido bipes), bipes de dias que ficaram pela metade e detalhe do sorter que já saíram dos 30 dias (o resumo do dia fica)
 (async () => {
   const limite = Date.now() - (DIAS_HIST + 2) * 24 * HORA;
-  await Guarda.apagar((await Guarda.chaves('b3:')).concat((await Guarda.chaves('b4:')).filter((k) => Number(k.slice(5)) < limite)).concat((await Guarda.chaves('sor:')).filter((k) => k.slice(4) < isoDia(limite))).concat((await Guarda.chaves('sj:')).filter((k) => k.slice(3) < isoDia(limite))));
+  await Guarda.apagar((await Guarda.chaves('b3:')).concat((await Guarda.chaves('b4:')).filter((k) => Number(k.slice(5)) < limite)).concat((await Guarda.chaves('sor:')).filter((k) => k.slice(4) < isoDia(limite))).concat((await Guarda.chaves('sj:')).filter((k) => k.slice(3) < isoDia(limite))).concat((await Guarda.chaves('aqui:')).filter((k) => k.slice(5) < isoDia(limite))));
 })().catch(() => {});
 setInterval(ciclo, DE_NOVO);

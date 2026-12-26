@@ -72,10 +72,20 @@ test('sorter pelo JMS: o oficial manda hora a hora; o que ele ainda não fechou 
   assert.ok(falso.pedidos.filter((p) => /bigdataReport/.test(p.caminho || p.url || '')).every((p) => !/pageExcel/.test(p.caminho || p.url || '')));
   const sj = api.sorterDoJms(DIA, j.dias), H = 3600e3, horas = Array.from({ length: 24 }, (_, i) => ini + i * H), dia = (vivo, sc, of) => api.aplicarSorter({ dia: DIA, horas, prod: { manual: 0, rejManual: 0, vivo, horas: Object.fromEntries(horas.map((h) => [h, { manual: 0, rejManual: 0 }])) } }, sc, of).prod;
   assert.equal(Object.keys(sj.h).length, 23, 'das 22h da véspera às 21h, menos a hora parada'); assert.equal(sj.h[ini].tot, 1220); const p = dia({}, undefined, sj), soma = [22, 23, ...Array.from({ length: 22 }, (_, h) => h)].filter((h) => h !== 3);
-  assert.equal(p.sorterTotal, soma.reduce((n, h) => n + 1000 + 10 * h, 0)); assert.equal(p.rejSorter, soma.reduce((n, h) => n + h, 0)); assert.equal(p.bloqueio, soma.reduce((n, h) => n + (h >> 1), 0)); assert.equal(p.sorterOk, true); assert.deepEqual({ ...p.sorterFontes }, { jms: 23, planilha: 0, vivo: 0 });
+  assert.equal(p.sorterTotal, soma.reduce((n, h) => n + 1000 + 10 * h, 0)); assert.equal(p.rejSorter, soma.reduce((n, h) => n + h, 0)); assert.equal(p.bloqueio, soma.reduce((n, h) => n + (h >> 1), 0)); assert.equal(p.sorterOk, true); assert.deepEqual({ ...p.sorterFontes }, { jms: 23, planilha: 0, agora: 0, vivo: 0 });
   // dia correndo: nada oficial ainda; depois, uma hora pela metade no JMS não vale
   const v = dia({ [ini]: 500, [ini + H]: 80 }, undefined, { ...sj, fechado: false, h: { [ini]: { tot: 495, abn: 5, blk: 1 }, [ini + H]: { tot: 30, abn: 0, blk: 0 } } }); assert.deepEqual([v.sorterTotal, v.rejSorter, v.sorterOk, v.horas[ini].f, v.horas[ini + H].f, v.vivoDe, v.vivoAte], [575, 5, false, 'jms', 'vivo', ini + H, ini + 2 * H]);
   const x = dia({ [ini]: 500 }, { em: ini + H, de: ini, ate: ini + H, h: { [ini]: { tot: 498, abn: 9, blk: 2 } } }, undefined); assert.deepEqual([x.sorterTotal, x.rejSorter, x.horas[ini].f], [498, 9, 'planilha']);
+});
+
+test('rejeito do sorter ao vivo: na hora que o oficial ainda não tem, vem do resultado de cada pacote, uma vez por passada', async () => {
+  const { agoraBR } = require('../public/analiserecebcore.js'), hoje = agoraBR().slice(0, 10), antes = agoraBR(Date.now() - 3600e3); if (antes.slice(0, 10) !== hoje) return;   // na primeira hora do dia não há hora inteira para conferir
+  let v; for (let i = 0; i < 80; i++) { v = (await (await fetch(base + '/api/sorter?dias=' + hoje, { headers: { authToken: TOKEN } })).json()).dias[hoje].vivo; if (!v.falta && v.h[antes.slice(11, 13)]) break; await new Promise((ok) => setTimeout(ok, 100)); }
+  const h = antes.slice(11, 13), de = Date.parse(`${hoje}T${h}:00:00Z`) / 1000; let tot = 0, abn = 0, blk = 0; for (let i = Math.ceil(de / 5); i * 5 < de + 3600; i++) if (i % 10 < 8 && i % 40 !== 7) { tot++; if (i % 10 === 0) abn++; if (i % 50 === 0) blk++; }   // a mesma conta, por fora
+  assert.deepEqual(v.h[h], { tot, abn, blk }); const l = falso.pedidos.filter((p) => /small_upper_detail/.test(p.caminho)); assert.ok(l.length > 5 && l.every((p) => p.cab.routename === 'SortingResultsInfo'));
+  const H = 3600e3, horas = Array.from({ length: 24 }, (_, i) => ini + i * H), sj = api.sorterDoJms(DIA, { a: { dia: '2026-01-09', em: ini + H, fechado: false, h: {}, vivo: { falta: 0, h: { 22: { tot: 90, abn: 9, blk: 2 } } } }, b: { dia: DIA, em: ini + H, fechado: false, h: {} } });
+  const p = api.aplicarSorter({ dia: DIA, horas, prod: { manual: 0, rejManual: 0, vivo: { [ini]: 100, [ini + H]: 50 }, horas: Object.fromEntries(horas.map((x) => [x, { manual: 0, rejManual: 0 }])) } }, undefined, sj).prod;
+  assert.deepEqual([p.sorterTotal, p.rejSorter, p.bloqueio, p.horas[ini].f, p.horas[ini + H].f, p.sorterOk], [150, 9, 2, 'agora', 'vivo', false]);
 });
 
 test('planilha do sorter: data do Excel serve; arquivo errado é explicado', async () => {

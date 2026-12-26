@@ -1,0 +1,123 @@
+'use strict';
+/* CURVA DE CHEGADA, as contas. Sem tela e sem rede: a página e os testes usam o mesmo arquivo. Tudo vem do JMS (servidor/curva.js). Horas em texto, no horário de Brasília.
+   v = viagem lida: { id, st, o: origem, t: 'D' destino CGE | 'P' só para no CGE | 'S' linha secundária, plan, cheg, desl, fim, sai, car, fora, dc, b1, prev }
+     plan  "Horário planejado de chegada" no CGE            cheg  "Tempo real de chegada"           desl  deslacre        fim  "Hora de término do descarregamento da operação"
+     sai   "Saída" do CGE (só quem segue viagem)            car   bipados no carregamento           fora  descarregados em paradas antes do CGE
+     dc    bipados na descarga no CGE                       b1    1º bipe de descarga no CGE        prev  carga com destino CGE de quem ainda vai parar aqui */
+(function (root, f) { if (typeof module !== 'undefined' && module.exports) module.exports = f(); else root.CURVA = f(); })(typeof self !== 'undefined' ? self : this, function () {
+  const CONCLUIDO = 4, PROVA = 0.1, DESCARGA_MIN = 300, SEM = 'Sem grupo', SCSC = 'MG CHV', OUTROS = 'Outros estados', ESTADOS = ['Planejado', 'Programado', 'Carregando', 'Em trânsito', 'Descarregando', 'Descarga finalizada', 'Concluído'], FLUXOS = ['SC-SC', 'SC-DC', SEM], TURNOS = ['T01', 'T02', 'T03'];
+  const ms = (s) => Date.parse(s.slice(0, 19).replace(' ', 'T') + 'Z'), entre = (a, b) => (ms(b) - ms(a)) / 60e3, dia = (s) => s.slice(0, 10), hora = (s) => Number(s.slice(11, 13)), soma = (l, f) => l.reduce((n, x) => n + f(x), 0);
+  const somaDia = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), dias = (de, ate) => { const l = []; for (let d = de; d <= ate && l.length < 400; d = somaDia(d, 1)) l.push(d); return l; };
+  /** turnos da página original, os mesmos da Produtividade: 06 às 13, 13 às 22, 22 às 06 */
+  const turno = (s) => { const h = hora(s); return h >= 6 && h < 13 ? 0 : h >= 13 && h < 22 ? 1 : 2; };
+
+  /** as datas e o volume que valem em cada viagem, numa regra só */
+  function ver(v, agora) {
+    const conc = v.st === CONCLUIDO, carga = Math.max(0, v.car - v.fora), prova = v.b1 && v.dc > 0 && v.dc >= PROVA * (carga || v.dc) && (conc || v.t === 'S') ? v.b1 : '';   // bipe solto no CGE em viagem que nem saiu da origem não é chegada
+    const ch = v.cheg || v.desl || prova, por = v.cheg ? 'jms' : v.desl ? 'deslacre' : ch ? 'bipe' : '', de = v.desl || (conc ? ch : '') || (prova && ch);
+    // o JMS não fecha a linha secundária: vale o fim do prazo de 5 h da descarga já bipada
+    const rec = v.sai || v.fim || (conc ? ch : v.t === 'S' && ch && v.dc > 0 && entre(ch, agora) >= DESCARGA_MIN ? ch : '');
+    const q = v.t === 'P' ? (rec || !v.prev ? v.dc : Math.max(v.prev, v.dc)) : carga || (ch ? v.dc : 0);
+    return Object.assign({}, v, { ch, por, de, rec, q, real: rec ? ch || rec : '', estado: conc ? 'Concluído' : v.fim || v.sai ? 'Descarga finalizada' : de ? 'Descarregando' : ESTADOS[v.st] || 'Planejado', desvio: ch && v.plan ? Math.round(entre(v.plan, ch) / 6) / 10 : null });
+  }
+  const noPeriodo = (s, de, ate) => !!s && dia(s) >= de && dia(s) <= ate, toca = (x, de, ate) => [x.plan, x.ch, x.de, x.rec].some((s) => noPeriodo(s, de, ate));
+  /** chegou até a hora planejada. O desvio é em décimos de hora: até 3 minutos depois ainda é no horário */
+  const noHorario = (x) => x.desvio !== null && x.desvio <= 0;
+
+  /** curva do período. eixo 'dia' ou 'hora' (com vários dias, cada hora soma todos). peso(x) = pacotes que contam */
+  function curva(l, eixo, de, ate, peso = (x) => x.q) {
+    const rot = eixo === 'dia' ? dias(de, ate) : Array.from({ length: 24 }, (_, h) => h), pos = new Map(rot.map((r, i) => [r, i])), zero = () => rot.map(() => 0), s = { rot, planejado: zero(), chegada: zero(), deslacrado: zero(), plano: zero(), anteriores: zero(), posteriores: zero(), recebido: zero() };
+    const por = (k, h, q) => { if (noPeriodo(h, de, ate)) s[k][pos.get(eixo === 'dia' ? dia(h) : hora(h))] += q; };
+    for (const x of l) {
+      const q = peso(x); if (!q) continue; por('planejado', x.plan, q); por('chegada', x.ch, q); por('deslacrado', x.de, q); if (!noPeriodo(x.rec, de, ate)) continue;
+      const p = x.plan ? dia(x.plan) : dia(x.rec), a = eixo === 'dia' ? dia(x.rec) : de, b = eixo === 'dia' ? dia(x.rec) : ate; por(p < a ? 'anteriores' : p > b ? 'posteriores' : 'plano', x.rec, q); por('recebido', x.rec, q);
+    }
+    return s;
+  }
+  const acumulado = (l) => { let n = 0; return l.map((x) => (n += x)); };
+  /** os quatro cartões. diaria: tudo o que aconteceu no período; senão, só das viagens planejadas para ele, até onde cada uma já foi */
+  function cartoes(l, diaria, de, ate, peso = (x) => x.q) {
+    const itens = [['planejado', 'plan'], ['chegada', 'ch'], ['deslacrado', 'de'], ['recebido', 'rec']].map(([k, c]) => {
+      const m = l.filter((x) => (diaria ? noPeriodo(x[c], de, ate) : noPeriodo(x.plan, de, ate) && x[c])), t = [0, 0, 0]; for (const x of m) t[turno(x[c])] += peso(x); return { k, viagens: m, ids: diaria ? m.length : m.length, q: soma(m, peso), turnos: t };
+    });
+    const [p, c, d, r] = itens.map((x) => x.q), plan = itens[0].viagens, sem = itens[3].viagens.filter((x) => !x.cheg), div = (a, b) => (b ? a / b : null);
+    return { itens, gap: { planejamento: [c - p, div(c, p)], docagem: [d - c, div(d, c)], recebimento: [r - c, div(r, c)], volume: r - p, aderencia: div(r, p) }, noHorario: plan.filter(noHorario).length, planejadas: plan.length, semChegada: { ids: sem.length, q: soma(sem, peso) } };
+  }
+
+  // ---------- para onde vai: a carga real de cada viagem, por base ----------
+  /** base -> grupo de embarque pela regra da Ordem de descarga (O = public/ordem-descarga/regras.js, o = o que o servidor leu no JMS): onde a base embarca de verdade, e a tabela da operação só no que o JMS não diz */
+  function agrupador(O, o, agora) { const M = O.malha(o), f = O.roteador(o, O.janelas(o, agora, M), M), m = new Map(); return (b) => { let g = m.get(b); if (!g) m.set(b, g = f.grupo(b).g || SEM); return g; }; }
+  const fluxo = (g) => (g === SEM || g === OUTROS ? SEM : g === SCSC ? 'SC-SC' : 'SC-DC');
+  /** divide q na proporção de d sem perder pacote. Quando a soma das bases é o próprio volume, sai a contagem do JMS sem mexer */
+  function repartir(q, d) {
+    const l = Object.entries(d || {}).filter((x) => x[1] > 0), t = soma(l, (x) => x[1]); if (!t || !q) return new Map(); if (t === q) return new Map(l);
+    const r = l.map(([b, n]) => { const e = q * n / t; return [b, Math.floor(e), e - Math.floor(e)]; }); let falta = q - soma(r, (x) => x[1]); r.sort((a, b) => b[2] - a[2] || (a[0] < b[0] ? -1 : 1)); for (const x of r) { if (falta <= 0) break; x[1]++; falta--; } return new Map(r.map((x) => [x[0], x[1]]));
+  }
+  /** pacotes de cada viagem por base; cargas: Map id -> { d }. tem(x) = já dá para dividir */
+  function divisor(cargas) {
+    const m = new Map(), tem = (x) => !x.q || !!(cargas.get(x.id) && Object.keys(cargas.get(x.id).d).length);
+    return { tem, de(x) { const c = cargas.get(x.id), k = m.get(x.id); if (k && k.q === x.q && k.c === c) return k.m; const n = { q: x.q, c, m: repartir(x.q, c && c.d) }; m.set(x.id, n); return n.m; } };
+  }
+  /** pacotes da viagem que vão para o que foi escolhido: { fluxo, grupo, base } vazio = tudo */
+  function pesoDe(div, grupo, f) {
+    if (!f || !(f.fluxo || f.grupo || f.base)) return (x) => x.q;
+    return (x) => { let n = 0; for (const [b, q] of div.de(x)) { const g = grupo(b); if ((!f.fluxo || fluxo(g) === f.fluxo) && (!f.grupo || g === f.grupo) && (!f.base || b === f.base)) n += q; } return n; };
+  }
+  function porFluxo(l, div, grupo, peso) { const o = { 'SC-SC': 0, 'SC-DC': 0, [SEM]: 0 }; for (const x of l) if (peso(x)) for (const [b, q] of div.de(x)) o[fluxo(grupo(b))] += q; return o; }
+
+  const VEICULOS = [[3000, 'VUC'], [8500, 'TK'], [15000, 'TKA'], [20000, 'CAR']], CHEIO = 20000;
+  /** veículo que o acumulado ocupa: cada 20.000 fecham uma carreta e o resto vai no da faixa dele */
+  function veiculo(n) { if (n <= 0) return ''; const r = n % CHEIO, v = r ? VEICULOS.find((x) => r <= x[0])[1] : '', c = Math.floor(n / CHEIO) + (v === 'CAR' ? 1 : 0), f = v === 'CAR' ? '' : v; return [c && (c > 1 || f ? c + ' CAR' : 'CAR'), f].filter(Boolean).join(' + '); }
+
+  /** hora a hora por grupo e por base. curva: 'plano' o que era do plano e chegou | 'tudo' tudo o que chegou no período | 'planejado' */
+  const daCurva = { planejado: (x, de, ate) => (noPeriodo(x.plan, de, ate) ? x.plan : ''), plano: (x, de, ate) => (noPeriodo(x.plan, de, ate) && noPeriodo(x.real, de, ate) ? x.real : ''), tudo: (x, de, ate) => (noPeriodo(x.ch, de, ate) ? x.ch : '') };
+  function embarques(l, div, grupo, de, ate, qual, f = {}, ids = null) {
+    const m = new Map(), novo = (k) => ({ k, plan: 0, real: 0, horas: Array(24).fill(0) }), tudo = novo('TOTAL'), fl = new Map(FLUXOS.map((k) => [k, novo(k)]));
+    for (const x of l) {
+      if (ids && !ids.some((i) => x.id.includes(i))) continue; const p = daCurva.planejado(x, de, ate), r = daCurva[qual === 'tudo' ? 'tudo' : 'plano'](x, de, ate), h = qual === 'planejado' ? p : r; if (!p && !r) continue;
+      for (const [b, q] of div.de(x)) {
+        const g = grupo(b), fx = fluxo(g); if ((f.fluxo && fx !== f.fluxo) || (f.grupo && g !== f.grupo) || (f.base && b !== f.base)) continue;
+        const a = m.get(g) || m.set(g, Object.assign(novo(g), { fluxo: fx, bases: new Map() })).get(g), c = a.bases.get(b) || a.bases.set(b, novo(b)).get(b);
+        for (const o of [a, c, tudo, fl.get(fx)]) { if (p) o.plan += q; if (r) o.real += q; if (h) o.horas[hora(h)] += q; }
+      }
+    }
+    const v = (o) => (qual === 'planejado' ? o.plan : o.real), ordem = (a, b) => v(b) - v(a) || b.plan - a.plan || (a.k < b.k ? -1 : 1);
+    return { grupos: [...m.values()].sort((a, b) => (a.k === SEM) - (b.k === SEM) || ordem(a, b)).map((g) => Object.assign(g, { bases: [...g.bases.values()].sort(ordem) })), total: tudo, fluxos: FLUXOS.map((k) => fl.get(k)).filter((o) => o.plan || o.real) };
+  }
+
+  /** por unidade de origem. desc: Map id -> { sacas, ens (pacotes em sacas), bat, d } da digitalização de descarga no CGE */
+  function origens(l, desc, grupo, de, ate) {
+    const m = new Map(), pega = (o) => m.get(o) || m.set(o, { o, vp: 0, pp: 0, vr: 0, pr: 0, pd: 0, sacas: 0, ens: 0, bat: 0, ss: 0, sd: 0, un: 0, ler: 0, ids: 0 }).get(o);
+    for (const x of l) {
+      const p = noPeriodo(x.plan, de, ate), c = noPeriodo(x.ch, de, ate); if (!p && !c) continue; const a = pega(x.o || '—');
+      if (p) { a.vp++; a.pp += x.q; if (noPeriodo(x.real, de, ate)) { a.vr++; a.pr += x.q; if (!x.cheg) a.pd += x.q; } }
+      if (c && x.dc) { a.ids++; const d = desc.get(x.id); if (!d) { a.ler++; continue; } a.sacas += d.sacas; a.ens += d.ens; a.bat += d.bat; for (const [b, n] of Object.entries(d.d)) { const f = fluxo(grupo(b)); a.un += n; if (f === 'SC-SC') a.ss += n; else if (f === 'SC-DC') a.sd += n; } }
+    }
+    const linhas = [...m.values()].sort((a, b) => b.pp - a.pp || b.pr - a.pr || (a.o < b.o ? -1 : 1)), total = linhas.reduce((t, a) => { for (const k in t) if (typeof t[k] === 'number') t[k] += a[k]; return t; }, Object.assign(pega('TOTAL'), { o: 'TOTAL' })); m.delete('TOTAL'); return { linhas, total };
+  }
+
+  /** todas as viagens com alguma data no período */
+  function lista(l, de, ate, peso = (x) => x.q) {
+    const r = l.filter((x) => toca(x, de, ate)).map((x) => ({ x, q: peso(x), fora: !noPeriodo(x.plan, de, ate) })).sort((a, b) => ESTADOS.indexOf(a.x.estado) - ESTADOS.indexOf(b.x.estado) || (a.x.plan < b.x.plan ? -1 : a.x.plan > b.x.plan ? 1 : a.x.id < b.x.id ? -1 : 1)), t = soma(r, (y) => y.q);
+    for (const y of r) y.pct = t ? y.q / t : 0; return { linhas: r, total: t };
+  }
+  function situacao(x, fora) {
+    const p = x.por === 'deslacre' ? ' (pelo deslacre)' : x.por === 'bipe' ? ' (pelo 1º bipe de descarga)' : ''; return (!x.ch ? (x.st === CONCLUIDO ? 'Concluída sem horário no JMS' : 'Ainda não chegou') : !x.plan ? 'Chegou, sem plano no JMS' : (noHorario(x) ? 'Chegou no horário ou antes' : 'Chegou atrasada') + p) + (fora && x.plan ? ' · planejada para fora do período' : '');
+  }
+
+  /** um dia por linha: realizado = viagens que chegaram no próprio dia */
+  function porDia(l, de, ate) {
+    const m = new Map(dias(de, ate).map((d) => [d, { d, vp: 0, pp: 0, vr: 0, pr: 0, vf: 0, pf: 0, ant: 0, pos: 0, tot: 0, desl: 0, hora: 0 }]));
+    for (const x of l) {
+      const p = x.plan && m.get(dia(x.plan)), r = x.real && m.get(dia(x.real)); if (p) { p.vp++; p.pp += x.q; if (noHorario(x)) p.hora++; } if (!r) continue; r.tot += x.q; if (!x.cheg) r.desl += x.q;
+      if (r === p || !x.plan) { r.vr++; r.pr += x.q; } else { r.vf++; r.pf += x.q; if (dia(x.plan) < r.d) r.ant += x.q; else r.pos += x.q; }
+    }
+    return [...m.values()];
+  }
+
+  /** semanas (segunda a domingo) e meses que caem no histórico, do mais novo para o mais velho */
+  function semanas(ini, fim) { const l = []; let f = fim; while (new Date(f + 'T00:00:00Z').getUTCDay() !== 0) f = somaDia(f, 1); for (; f >= ini; f = somaDia(f, -7)) l.push([somaDia(f, -6) < ini ? ini : somaDia(f, -6), f]); return l; }
+  function meses(ini, fim) { const l = []; for (let m = fim.slice(0, 7); m >= ini.slice(0, 7);) { const a = m + '-01', b = somaDia(somaDia(a, 31).slice(0, 7) + '-01', -1); l.push([a < ini ? ini : a, b, m]); m = somaDia(a, -1).slice(0, 7); } return l; }
+
+  return { ver, toca, curva, acumulado, cartoes, agrupador, fluxo, repartir, divisor, pesoDe, porFluxo, veiculo, embarques, origens, lista, situacao, porDia, semanas, meses, dias, somaDia, entre, turno, noPeriodo, ESTADOS, FLUXOS, TURNOS, SEM };
+});

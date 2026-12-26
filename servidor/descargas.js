@@ -33,7 +33,9 @@ function criarDobros() {
   function repetidos() {
     const o = {}; for (const m of dobro.values()) { const l = [...m].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)); for (const [id, s] of l.slice(1)) { const h = escrita(s), k = diaOp(h) + ' ' + turno(h), x = o[id] || (o[id] = {}); x[k] = (x[k] || 0) + 1; } } return o;
   }
-  return { por, tirar, repetidos };
+  /** segundo do 1º bipe do pacote na lista deste caminhão; 0 = não está nela; null = caminhão que não acompanhamos */
+  function quando(id, n) { const g = listas.get(id); if (!g) return null; let a = 0, b = g.c.length - 1; while (a <= b) { const m = (a + b) >> 1; if (g.c[m] === n) return g.s[m]; if (g.c[m] < n) a = m + 1; else b = m - 1; } return 0; }
+  return { por, tirar, repetidos, quando };
 }
 
 function criarDescargas(relogio = Date.now) {
@@ -66,7 +68,7 @@ function criarDescargas(relogio = Date.now) {
   }
   /** { ID: { q, t, rep?, ini, ult, visto, velho? } }: rep = por dia e turno, os que já tinham sido bipados em outro caminhão; visto = até que hora o total foi conferido; velho = a última conferência falhou */
   const todas = () => { const rep = dobros.repetidos(); return Object.fromEntries([...guardadas].map(([id, g]) => [id, Object.assign({ q: g.q, t: g.t, ini: g.ini, ult: g.ult, visto: g.visto }, rep[id] ? { rep: rep[id] } : {}, g.erro ? { velho: true } : {})])); };
-  return { ler, todas, falhou: (id) => vezes.get(id) || 0 };
+  return { ler, todas, falhou: (id) => vezes.get(id) || 0, quando: dobros.quando };
 }
 
-module.exports = { criarDescargas, criarDobros, contar, PRIMARIA, SECUNDARIA };
+module.exports = { criarDescargas, criarDobros, contar, numero, SACA, PRIMARIA, SECUNDARIA };
