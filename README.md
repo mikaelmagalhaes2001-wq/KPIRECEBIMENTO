@@ -53,7 +53,7 @@ O JMS só aceita pedidos vindos do site dele, e o App Secret do Feishu não pode
 
 ## De onde vem cada dado
 
-O JMS é a fonte principal de todos os módulos. A planilha só entra quando o JMS não tem o dado, sempre com a marca de onde veio. Conferido em 25/12/2026 em 56 viagens, contra a resposta crua do JMS: tudo igual, com no máximo 1 segundo de diferença, que é do próprio JMS.
+O JMS é a fonte principal de todos os módulos. A planilha só entra quando o JMS não tem o dado, sempre com a marca de onde veio. Conferido em 25/12/2026 em 56 viagens, contra a resposta crua do JMS: tudo igual, com no máximo 1 segundo de diferença, que é do próprio JMS. Os recebidos de 24/12 também foram batidos, pacote a pacote, com o Monitoramento de tipagem de recebimento (`arrivalbyday_arriver_detail`): 166.694 em comum, 99,95% na mesma viagem. O monitor tem ainda os que chegaram sem viagem, que não entram na conta por viagem.
 
 | Dado | Tela do JMS | Campo | Sem ele no JMS |
 |---|---|---|---|
@@ -76,7 +76,7 @@ O JMS é a fonte principal de todos os módulos. A planilha só entra quando o J
 | Piso | Histórico de cada remessa e Monitoramento de backlog | último bipe em qualquer base | não há |
 | Expedido e não chegou | Carregado mas não descarregado, conferido no histórico da remessa | `loading/scan/list` e `page` | não há |
 
-**Tela de carregamento** (`public/carga.js`): em todas as páginas, enquanto o JMS está sendo lido, ela cobre o conteúdo e mostra o andamento; os números só aparecem com a leitura completa. O menu continua funcionando por cima dela. Depois de aberta, as atualizações correm por trás, e uma leitura nova só entra inteira. Techis ou planilha fora do ar não prendem a tela: um aviso diz o que faltou.
+**Tela de carregamento** (`public/carga.js`): em todas as páginas, enquanto o JMS está sendo lido, ela cobre o conteúdo e mostra o andamento; os números só aparecem com a leitura completa. O menu continua funcionando por cima dela. Depois de aberta, as atualizações correm por trás, e uma leitura nova só entra inteira. Techis ou planilha fora do ar não prendem a tela: um aviso diz o que faltou. Leitura velha não conta como feita: depois de um tempo sem ninguém na página, quem abre espera a renovação.
 
 ## Produtividade
 

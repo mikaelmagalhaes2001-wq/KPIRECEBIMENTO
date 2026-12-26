@@ -30,6 +30,13 @@ test('TV: nenhum segredo nem documento de motorista chega à tela, e a chave nã
   for (const p of ['public', 'servidor', 'test']) for (const n of fs.readdirSync(path.join(RAIZ, p), { recursive: true }).filter((n) => /\.(html|js|css)$/.test(n) && !n.startsWith('lib'))) assert.doesNotMatch(fs.readFileSync(path.join(RAIZ, p, n), 'utf8'), /pk\.eyJ|cli_[a-z0-9]{12,}/, n);
 });
 
+test('TV: depois de um tempo sem ninguém na página, quem abre espera a renovação em vez de ver o número antigo', async () => {
+  let passou = 0; const s = await abrir({ relogio: () => Date.now() + passou }); assert.ok((await s.ate((e) => e.leitura.completa)).leitura.completa);
+  passou += 2 * 60e3; assert.equal((await s.tv('estado')).j.leitura.completa, true, 'dois minutos: ainda vale');
+  passou += 20 * 60e3; const v = (await s.tv('estado')).j.leitura; assert.equal(v.completa, false, 'vinte minutos: não vale mais'); assert.equal(v.passos[0].feito, 0);
+  const e = await s.ate((x) => x.leitura.completa); assert.ok(e.agora - e.fontes.jms.em < 60e3); assert.ok(e.agora - e.fontes.bipes.em < 60e3);
+});
+
 test('TV: no caminhão aberto, o que entrou antes do dia fica explicado e a conta fecha', () => {
   const v = (q, t) => ({ id: 'A', prev: 1000, sit: 'patio', naFila: true, partiu: true, plan: '2026-12-24 20:00:00', chegou: '2026-12-24 20:00:00', eta: {}, receb: { q, f: 'JMS', t } }), c = R.cartoes([v(11, { '2026-12-24 T2': 11 }), v(300, { '2026-12-24 T2': 100, '2026-12-25 T3': 200 })], '2026-12-25', 'DIA', '2026-12-25');
   assert.deepEqual([c.previsto, c.recebido, c.antes, c.pendente], [2000, 200, 111, 1689]); assert.equal(c.previsto, c.recebido + c.antes + c.pendente);
