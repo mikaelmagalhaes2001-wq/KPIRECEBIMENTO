@@ -51,6 +51,13 @@ test('simulado: um cola o token e todos veem tudo, sem token nem cookie próprio
   assert.equal((await fetch(sim.url + '/api/token', { method: 'POST', body: JSON.stringify({ token: TOKEN }) })).status, 200); for (const r of ['/api/planilha', '/api/tv/estado', '/api/tv/ordem']) assert.equal((await pega(r)).status, 200, r);
 });
 
+test('aba do navegador: cada módulo com o desenho do menu e o nome no mesmo formato', () => {
+  const I = require('../public/icones.js'), arq = { inicio: 'index.html', kpi: 'kpi/index.html', produtividade: 'produtividade-um0sw3/index.html', expedido: 'expedido-n5qnad/index.html', tv: 'tv-q7m4xk/index.html', fila: 'tv-q7m4xk/etiquetas.html', ordem: 'ordem-descarga/index.html' };
+  for (const n of [...Object.keys(arq), 'mapa']) { assert.equal(ler('icons/aba-' + n + '.svg').trim(), I.aba(n), n); assert.ok(fs.existsSync(path.join(PUB, 'icons', 'aba-' + n + '.png'))); }
+  for (const n in arq) { const h = ler(arq[n]); assert.deepEqual([...h.matchAll(/<link rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]*)"/g)].map((m) => m[1]), [`/icons/aba-${n}.svg`, `/icons/aba-${n}.png`], n); assert.match(h, /<title>[^<·]+ · CGE<\/title>/, n); }
+  const m = ler('menu.js'); for (const [, , d] of [...m.matchAll(/\['?[^\]]*?', '([^']+)', '([a-z]+)'\]/g)]) assert.ok(fs.existsSync(path.join(PUB, 'icons', 'aba-' + d + '.svg')), d);
+});
+
 test('ícones: um conjunto só, sem emoji nas páginas do menu, e cada sinal das regras tem desenho', () => {
   const I = require('../public/icones.js'), arqs = ['index.html', 'inicio.js', 'menu.js', 'gestao.js', 'analisereceb.js', 'kpi/index.html', 'expedido-n5qnad/index.html', 'expedido-n5qnad/app.js', 'tv-q7m4xk/index.html', 'tv-q7m4xk/mapa.js', 'tv-q7m4xk/etiquetas.html', 'tv-q7m4xk/etiquetas.js', 'ordem-descarga/index.html', 'ordem-descarga/app.js'];
   for (const n of arqs) { const h = ler(n).replace(/©/g, ''), semSinal = n === 'inicio.js' ? h.replace(/'[⏰📦]'/gu, '') : h; assert.doesNotMatch(semSinal, /\p{Extended_Pictographic}/u, n + ' com emoji'); for (const m of h.matchAll(/data-ico="([^"]*)"|\bIcone\('([^']*)'\)/g)) assert.ok(I.nomes.includes(m[1] || m[2]), n + ': ícone que não existe: ' + (m[1] || m[2])); }

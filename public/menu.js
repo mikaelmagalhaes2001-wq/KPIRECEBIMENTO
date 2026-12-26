@@ -51,6 +51,7 @@ dialog p.pq{margin:8px 0 0;color:#5F656D;font-size:12px}.info{min-height:20px;ma
   function marcar() {
     const mapa = /[?&]mapa\b/.test(location.search), aqui = location.pathname.replace(/index\.html$/, '') + (mapa ? '?mapa' : '');
     s.querySelectorAll('a').forEach((a) => { if (a.getAttribute('href') === aqui) { a.setAttribute('aria-current', 'page'); q('.barra b').textContent = a.title; } else a.removeAttribute('aria-current'); });
+    if (location.pathname === TV) { const i = document.querySelector('link[rel=icon]'), n = '/icons/aba-' + (mapa ? 'mapa' : 'tv') + '.svg'; if (i && i.getAttribute('href') !== n) i.setAttribute('href', n); document.title = (mapa ? 'Mapa de veículos' : 'TV de Recebimento') + ' · CGE'; }   // a mesma página, com o ícone e o nome de cada módulo na aba
   }
   const gaveta = (abre) => { caixa.classList.toggle('aberto', abre); q('.abre').setAttribute('aria-expanded', String(abre)); (abre ? q('a[aria-current]') || q('a') : q('.abre')).focus(); };
   q('.abre').onclick = () => gaveta(true); q('.fundo').onclick = () => gaveta(false);
