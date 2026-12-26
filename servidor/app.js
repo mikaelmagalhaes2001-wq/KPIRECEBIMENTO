@@ -1,5 +1,5 @@
 'use strict';
-/* Servidor da página KPI Recebimento. Faz oito coisas:
+/* Servidor da página KPI Recebimento. Faz nove coisas:
    1) entrega os arquivos de public/
    2) /api/token      diz se o sistema tem um token do JMS que vale e recebe o que alguém colar: ele serve a todos (servidor/cofre.js)
    3) /api/jms/...    repassa ao JMS só as consultas das telas (somente leitura)
@@ -8,10 +8,11 @@
    6) /api/sorter     os números do sorter por hora, lidos no JMS (servidor/sorter.js)
    7) /api/bipes      os bipes do CGE em blocos de 10 minutos, para a Produtividade: um lê, todos aproveitam (servidor/bipes.js)
    8) /api/curva      viagens, cargas e descargas da Curva de chegada (servidor/curva.js)
+   9) /api/m/<nome>   os módulos de indicadores, com a tela já montada (servidor/modulos.js e servidor/mod/)
    Tudo isso só anda enquanto o sistema tiver um token do JMS que vale. As telas mandam authToken: sistema e o servidor põe o verdadeiro, que nunca vai para a página.
    O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');
-const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarDocas } = require('./docas.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js'), { criarKpi, criarExp } = require('./prontos.js'), { criarVigia } = require('./vigia.js');
+const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarDocas } = require('./docas.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js'), { criarKpi, criarExp } = require('./prontos.js'), { criarVigia } = require('./vigia.js'), { RELATORIOS } = require('./relatorios.js'), { criarModulos } = require('./modulos.js'), LISTA_MOD = require('./mod/lista.js');
 const { BASE, agoraBR, somaDia, horarios } = require('../public/analiserecebcore.js');
 
 const PUBLICO = path.join(__dirname, '..', 'public');
@@ -37,6 +38,7 @@ const CONSULTAS = new Map(Object.entries({
 }));
 // bipes de descarga de uma viagem, cadastro de linhas, horário ideal de saída e sorter: só o servidor usa; não saem em /api/jms/
 const SO_TV = new Map(Object.entries({
+  ...RELATORIOS, 'operate/record/list': { url: '/transportation/tmsBranchTrackingDetail/operate/record/list', rota: 'brancTaskTrackSearchView' },
   [TOTAIS]: { url: '/businessindicator/bigdataReport/detail/' + TOTAIS, rota: 'CenterEquipmentSortingVolume', corpo: true, prazo: 60 }, [ERROS]: { url: '/businessindicator/bigdataReport/detail/' + ERROS, rota: 'CenterAnomalyStatistics', corpo: true, prazo: 60 },
   [RESULTADO]: { url: '/businessindicator/bigdataReport/detail/' + RESULTADO, rota: 'SortingResultsInfo', corpo: true, prazo: 60 },
   [BACKLOG]: { url: '/businessindicator/bigdataReport/detail/' + BACKLOG, rota: 'WarehouseMonitor', corpo: true, prazo: 60 },
@@ -83,7 +85,7 @@ function criarServidor(op = {}) {
   const [usuario, senha] = [op.usuarioTechis, op.senhaTechis].map(limpaValor), lerTechis = usuario && senha ? criarTechis({ usuario, senha, base: op.techis }) : null;
   const lerTV = lerREC ? criarLeitor({ appId, secret, planilha: link, base: op.feishu, colunas: COLUNAS_TV, obriga: OBRIGA_TV }) : null;
   const tokensBons = new Map(); // resumo do token -> até quando vale sem perguntar de novo ao JMS
-  const cofre = criarCofre({ segredo: limpaValor(op.chaveTv) || secret, relogio: op.relogio, conferir: (t, denovo) => { if (denovo) tokensBons.delete(resumoDe(t)); return exigirToken(t); }, aoTrocar: () => { tv.recomecar(); vigia.recomecar(); } }, Falha);
+  const cofre = criarCofre({ segredo: limpaValor(op.chaveTv) || secret, relogio: op.relogio, conferir: (t, denovo) => { if (denovo) tokensBons.delete(resumoDe(t)); return exigirToken(t); }, aoTrocar: () => { tv.recomecar(); modulos.recomecar(); vigia.recomecar(); } }, Falha);
   const lerGrupos = appId && secret ? criarDocas({ appId, secret, planilha: limpaValor(op.docas), base: op.feishu }) : null; let grupos = { em: 0, p: null };   // regra dos grupos de embarque, para a Ordem e para a Produtividade
   const lerDocas = lerGrupos && (() => { const agora = (op.relogio || Date.now)(); if (!grupos.p || agora - grupos.em > VALE_GRUPOS) { const p = lerGrupos(); grupos = { em: agora, p }; p.catch(() => { if (grupos.p === p) grupos.p = null; }); } return grupos.p; });
   const agoraDe = () => agoraBR((op.relogio || Date.now)()), bipes = criarBipes(agoraDe, op.relogio);
@@ -96,11 +98,13 @@ function criarServidor(op = {}) {
   const lerCom = (token) => async (c, o) => { const k = SO_TV.get(c) || CONSULTAS.get(c), d = k.corpo ? o : new URLSearchParams(o), foi = (x) => recusou(x.status, x.json, x.json && x.json.code !== 1 ? String(x.json.msg || '') : '') || semAcesso(x.json), r = token === SISTEMA ? await cofre.usar((t) => jms(k, d, t), foi, k.url) : await jms(k, d, token); if (token !== SISTEMA && foi(r)) throw new Falha(401, 'o JMS recusou o token'); if (!r.json || r.json.code !== 1) throw new Falha(502, 'o JMS recusou a consulta: ' + (String((r.json && r.json.msg) || '').slice(0, 120) || r.status)); return r.json.data; };
   // KPI e Expedido, lidos aqui para todos (prontos.js), e o vigia, que mantém tudo lido sem ninguém com a página aberta (vigia.js)
   const doSistema = lerCom(SISTEMA), daPlanilha = async () => (lerREC ? horarios((await planilha()).linhas) : new Map()), kpi = criarKpi({ api: doSistema, techis: lerTechis, relogio: op.relogio }), exp = criarExp({ api: doSistema, planilha: () => daPlanilha().catch(() => new Map()), chegou: (base, l) => bipes.chegou(doSistema, base, l), relogio: op.relogio });
+  const modulos = criarModulos({ api: doSistema, agora: agoraDe, relogio: op.relogio, lista: op.modulos || LISTA_MOD, ctx: { tv, docas: lerDocas } }, Falha);
   const vigia = criarVigia([
     { nome: 'tv', cada: 5e3, volta: async () => tv.vigiar() },
-    { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: h, ate: h, fins: await lerFins() })).pronta; } },
+    { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: somaDia(h, -29), ate: h, fins: await lerFins() })).pronta; } },   // os 30 dias que a página abre
     { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: () => exp.volta() },
-    { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.mes() }
+    { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.mes() },
+    { nome: 'modulos', cada: RITMO, depoisDe: 'expedido', volta: async () => modulos.volta() }
   ], { pode: () => !!cofre.atual(), relogio: op.relogio });
   let rec = { em: 0, pedido: null };
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
@@ -183,6 +187,10 @@ function criarServidor(op = {}) {
         await entrar(); const ate = Number(u.searchParams.get('desde') || 0), serie = u.searchParams.get('serie') || '', nome = u.pathname.slice(12), o = nome === 'kpi' ? kpi : exp; if (!Number.isFinite(ate) || ate < 0) throw new Falha(400, 'pedido inválido'); vigia.olhar();
         const chave = [nome, ate, serie, o.estado()].join('|'), feito = prontas.get(chave); if (feito && o.pronta()) return responder(req, res, 200, feito);   // muita gente abrindo junto: o mesmo texto, comprimido uma vez só
         const j = { texto: o.ver({ ate, serie }) }; if (o.pronta() && j.texto.length > 50e3) { prontas.set(chave, j); if (prontas.size > 4) prontas.delete(prontas.keys().next().value); } return responder(req, res, 200, j);
+      }
+      if (u.pathname.startsWith('/api/m/')) {   // a tela pronta de um módulo de indicadores (sempre com a leitura do sistema, a mesma para todos)
+        await entrar(); vigia.olhar(); const q = u.searchParams, f = {}; for (const [k, v] of q) if (/^f\.[a-z]{1,12}$/.test(k) && v.length <= 80) f[k.slice(2)] = v;
+        const r = modulos.ver(u.pathname.slice(7), { de: q.get('de') || '', ate: q.get('ate') || '', aba: (q.get('aba') || '').slice(0, 20), f, v: q.get('v') || '' }); return responder(req, res, 200, r.texto ? r : JSON.stringify(r));
       }
       if (u.pathname === '/api/planilha') {
         await entrar();

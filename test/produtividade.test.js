@@ -261,3 +261,9 @@ test('logo depois das 22h: o dia novo já desconta o que chegou na véspera, mes
     for (let i = 0; i < 40 && (await api.rodada()); i++); const p = banco.get('pisoAgora'); assert.deepEqual([...p.faltamDias], [], 'o resto da véspera é lido depois'); assert.equal(banco.get('dia:' + hoje).rec.semAnterior, false);
   }));
 });
+
+test('piso: ensacado é o que está num lote BR, o resto é solto, e as duas partes somam o piso', () => {
+  const x = vm.createContext({}); vm.runInContext(fs.readFileSync(path.join(PUB, PASTA, 'calculo.js'), 'utf8') + ';globalThis.api = { somarPiso, somaDia };', x); const { somarPiso } = x.api, t = Date.now(), n = (b, tipo, saca, dest) => [b, t, tipo, saca, t, dest, t, {}], dia = new Date(t - 108e5).toISOString().slice(0, 10);
+  const r = JSON.parse(JSON.stringify(somarPiso({ [dia]: { b: [n('1', 'saca', 'BR00000000001', 'A'), n('2', 'saca', 'BR00000000001', 'B'), n('3', 'saca', 'BR00000000002', 'A'), n('4', 'dws', '', 'A'), n('5', 'rej', '', 'C'), n('6', 'sor', '', 'B'), n('7', 'des', '', 'A')], fora: [] } }, [dia], dia, [])));
+  assert.deepEqual([r.total, r.porTipo.saca, r.sacas, r.porBaseE, r.porBase], [6, 3, 2, { A: 2, B: 1 }, { A: 3, B: 2, C: 1 }]); assert.deepEqual(r.lotes, [['A', 'B'], ['A']], 'saca com duas bases aparece nas duas, mas é uma só no total'); assert.equal(r.porTipo.dws + r.porTipo.rej + r.porTipo.sor, r.total - r.porTipo.saca);
+});

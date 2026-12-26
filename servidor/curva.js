@@ -12,10 +12,15 @@ const DIA = 864e5, nBloco = (d) => Math.floor(Date.parse(d + 'T00:00:00Z') / DIA
 
 const linha = (r, sec) => {
   const o = { id: txt(r.shipmentNo).toUpperCase(), sec, st: Number(r.shipmentState), de: txt(r.startCode), para: txt(r.endCode), o: semHtml(r.startName), plan: txt(r.plannedArrivalTime), cheg: txt(r.actualArrivalTime), desl: txt(r.actualUnlockTime) || txt(r.unlockTime) };
-  o.s = createHash('sha256').update(JSON.stringify([o.st, o.plan, o.cheg, o.desl, num(r.scanMainWaybillNum), txt(r.updateTime)])).digest('hex').slice(0, 10); return o;
+  o.s = createHash('sha256').update(JSON.stringify(['2', o.st, o.plan, o.cheg, o.desl, num(r.scanMainWaybillNum), txt(r.updateTime)])).digest('hex').slice(0, 10); return o;
 };
 const interessa = (r) => r.st !== CANCELADA && r.de !== BASE && (!r.sec || r.para === BASE), ultima = (r) => [r.plan, r.cheg, r.desl].sort().pop() || '';
 const firme = (r, agora) => r.st === CONCLUIDA && !!ultima(r) && ultima(r) < soma(agora, -FIRME_DIAS * 1440);
+
+/** listas inteiras de pacotes: duas por vez, para não encher a memória do servidor */
+let abertas = 0; const vezDe = []; async function pesada(f) { if (abertas >= PESADAS) await new Promise((ok) => vezDe.push(ok)); else abertas++; try { return await f(); } finally { const p = vezDe.shift(); if (p) p(); else abertas--; } }
+
+const contarCerto = (api, v) => pesada(() => cargaPorBase(api, { id: v.id, rota: v.rota, direto: false, aqui: v.dc }, v.l));
 
 /** paradas e bipes de uma viagem -> o que regras.js usa. null = não para no CGE, ou sai dele */
 async function lerViagem(api, r, agora) {
@@ -29,8 +34,9 @@ async function lerViagem(api, r, agora) {
     const chegou = v.cheg || v.desl; if (!chegou) for (const cod of new Set(antes)) { const n = await total(pre(r.sec) + 'loading/scan/page', cod); if (n > (car.get(cod) || 0)) car.set(cod, n); }
     if (chegou || v.dc) for (const p of r.sec ? [PRIMARIA, SECUNDARIA] : [PRIMARIA]) v.dc = Math.max(v.dc, await total(p, BASE));
   }
-  const s = (m) => [...m.values()].reduce((a, b) => a + b, 0); v.car = s(car); v.fora = s(fora); v.l = [...car].map(([k, n]) => ['1', k, n]).concat([...fora].map(([k, n]) => ['2', k, n])).sort((a, b) => (a.join() < b.join() ? -1 : 1)); v.k = createHash('sha256').update(JSON.stringify(v.l)).digest('hex').slice(0, 10); v.rota = antes;
-  if (passa && !v.fim && !v.sai && !firme(r, agora) && v.car) v.prev = (await cargaPorBase(api, { id: r.id, rota: antes, direto: false }, v.l)).q;   // ainda não descarregou: o que ela traz com destino CGE
+  const s = (m) => [...m.values()].reduce((a, b) => a + b, 0); v.car = s(car); v.fora = s(fora); v.l = [...car].map(([k, n]) => ['1', k, n]).concat([...fora].map(([k, n]) => ['2', k, n])).sort((a, b) => (a.join() < b.join() ? -1 : 1)); v.k = createHash('sha256').update(JSON.stringify(!r.sec && antes.length > 1 ? [v.l, v.dc] : v.l)).digest('hex').slice(0, 10); v.rota = antes;
+  if (passa && !v.fim && !v.sai && !firme(r, agora) && v.car) v.prev = (await pesada(() => cargaPorBase(api, { id: r.id, rota: antes, direto: false }, v.l))).q;   // ainda não descarregou: o que ela traz com destino CGE
+  if (!passa && !r.sec && antes.length > 1 && v.car) { if (firme(r, agora)) v.falta = 1; else v.certo = (await contarCerto(api, v)).q; }   // parou no caminho: pacote a pacote, sem o que era das outras paradas. Nas firmes isso vem depois, em segundo plano
   return v;
 }
 
@@ -45,7 +51,7 @@ async function lerDescarga(api, id, sec) {
 
 /** agoraDe() = hora de Brasília em texto. api(consulta, dados) devolve o "data" do JMS e estoura com status 401 se o token não vale */
 function criarCurva(agoraDe, relogio = Date.now) {
-  const blocos = new Map(), lidas = new Map(), fila = new Map(), falhas = new Map(), pesos = new Map(), filaP = new Map(); let api = null, barrado = null;
+  const blocos = new Map(), lidas = new Map(), fila = new Map(), falhas = new Map(), pesos = new Map(), filaP = new Map(), filaC = new Map(); let api = null, barrado = null;
   const barrou = (e) => { if (e.status === 401) barrado = e; return e.status === 401; };
   /** trabalha uma fila enquanto houver alguém com a página aberta esperando por ela */
   function operar(f, n, um) {
@@ -56,9 +62,11 @@ function criarCurva(agoraDe, relogio = Date.now) {
       }
     };
   }
-  const andar = operar(fila, PARALELO, async (x) => { const v = await lerViagem(api, x.r, agoraDe()); lidas.set(x.k, { s: x.r.s, em: relogio(), v }); });
+  const andar = operar(fila, PARALELO, async (x) => { const v = await lerViagem(api, x.r, agoraDe()), a = lidas.get(x.k); if (v && v.falta && a && a.v && a.v.k === v.k && a.v.certo !== undefined) { v.certo = a.v.certo; delete v.falta; } lidas.set(x.k, { s: x.r.s, em: relogio(), v }); });
+  /** as firmes que passaram por outra base: a diferença é pequena (até 0,2% em 24 viagens de 12/2026) e a lista é grande, então a tela não espera por ela */
+  const andarC = operar(filaC, 1, async (x) => { const g = lidas.get(x.id); if (!g || !g.v || !g.v.falta) return; const q = (await contarCerto(api, g.v)).q; g.v.certo = q; delete g.v.falta; });
   const andarP = operar(filaP, PESADAS, async (x) => {
-    let g; if (x.tipo === 'd') g = await lerDescarga(api, x.id, /^S[ER]TR/i.test(x.id)); else { const l = lidas.get(x.id) || lidas.set(x.id, { s: x.id, em: 0, v: await lerViagem(api, await umaLinha(x.id), agoraDe()) }).get(x.id); if (!l.v) throw new Error('a viagem não passa pelo CGE'); x.t = l.v.k; g = await cargaPorBase(api, { id: x.id, rota: l.v.rota, direto: l.v.t === 'D' && l.v.rota.length <= 1 }, l.v.l); }
+    let g; if (x.tipo === 'd') g = await lerDescarga(api, x.id, /^S[ER]TR/i.test(x.id)); else { const l = lidas.get(x.id) || lidas.set(x.id, { s: x.id, em: 0, v: await lerViagem(api, await umaLinha(x.id), agoraDe()) }).get(x.id); if (!l.v) throw new Error('a viagem não passa pelo CGE'); x.t = l.v.k; g = await cargaPorBase(api, { id: x.id, rota: l.v.rota, direto: l.v.t === 'D' && l.v.rota.length <= 1, aqui: l.v.t === 'D' ? l.v.dc : 0 }, l.v.l); }
     pesos.delete(x.k); pesos.set(x.k, Object.assign({}, g, { k: x.t, em: relogio() })); for (const k of pesos.keys()) { if (pesos.size <= MAX_PESADAS) break; pesos.delete(k); }
   });
   const umaLinha = async (id) => { for (const b of blocos.values()) { const r = (b.l || []).find((x) => x.id === id); if (r) return r; } throw new Error('viagem fora do período aberto'); };
@@ -73,7 +81,7 @@ function criarCurva(agoraDe, relogio = Date.now) {
   const pronto = (b) => !!b.l && relogio() - b.em < (b.novo ? VELHA : 2 * VALE_BLOCO_VELHO), cair = () => { if (barrado) { const e = barrado; barrado = null; throw e; } };
   const validade = (r, v, agora) => (firme(r, agora) ? 12 * 60 * MIN : r.st === CONCLUIDA ? 10 * MIN : v && (v.cheg || v.desl) ? 1.5 * MIN : r.st >= 1 ? 3 * MIN : 8 * MIN);
 
-  /** viagens com alguma data em [de, ate]. tenho = { id: assinatura } das firmes que o aparelho já guarda; guarda = manda também as firmes que não caem no período (nada = não para no CGE), para ele não fazer ler de novo; fins = Map id -> término da descarga no controle de pátio, para quem não tem o do JMS. Volta em até 2,5 s, pronta ou com o andamento */
+  /** viagens com alguma data em [de, ate] e as que ficaram de antes (no pátio ou atrasadas na estrada). tenho = { id: assinatura } das firmes que o aparelho já guarda; guarda = manda também as firmes que não caem no período (nada = não para no CGE), para ele não fazer ler de novo; fins = Map id -> término da descarga no controle de pátio, para quem não tem o do JMS. Volta em até 2,5 s, pronta ou com o andamento */
   async function viagens(chamar, { de, ate, tenho = {}, guarda = false, fins = new Map() }) {
     api = chamar; const agora = agoraDe(), hoje = agora.slice(0, 10), t0 = Date.now(), bl = []; for (let n = nBloco(somaDia(de, -ANTES)); n <= nBloco(somaDia(ate, 1)); n++) bl.push(garantir('P', n, hoje), garantir('S', n, hoje));
     while (!bl.every(pronto) && !barrado && Date.now() - t0 < ESPERA) await dormir(60); cair();
@@ -81,11 +89,11 @@ function criarCurva(agoraDe, relogio = Date.now) {
     const rs = new Map(); for (const b of bl) for (const r of b.l) rs.set(r.id, r);
     const l = [...rs.values()].filter((r) => !(ultima(r) < somaDia(de, -FIRME_DIAS) && r.st === CONCLUIDA && ultima(r))).sort((a, b) => (a.plan < b.plan ? 1 : -1)), iguais = [], alvo = [];   // concluída bem antes do período: nada dela cai aqui
     for (const r of l) if (firme(r, agora) && tenho[r.id] === r.s) iguais.push(r.id); else alvo.push(r);
-    const boa = (r) => { const g = lidas.get(r.id); return !!g && (g.s === r.s ? firme(r, agora) || relogio() - g.em < VELHA + validade(r, g.v, agora) : false); };
+    const boa = (r) => { const g = lidas.get(r.id); return !!g && ((g.s === r.s && firme(r, agora)) || relogio() - g.em < VELHA + validade(r, g.v, agora)); };   // mudou no JMS: relê já, e até lá vale a leitura de instantes atrás
     for (const r of alvo) { const g = lidas.get(r.id); if (desistiu(r.id) || (g && g.s === r.s && relogio() - g.em < validade(r, g.v, agora))) continue; const f = fila.get(r.id) || { k: r.id }; f.r = r; f.ate = relogio() + INTERESSE; fila.set(r.id, f); }
     andar(); const falta = () => alvo.filter((r) => !boa(r) && !desistiu(r.id)).length; while (falta() && !barrado && Date.now() - t0 < ESPERA) await dormir(80); cair();
     const n = falta(), sem = alvo.filter((r) => !boa(r) && desistiu(r.id)).map((r) => r.id); if (n) return Object.assign(base, { pronta: false, lidas: [alvo.length - n - sem.length, alvo.length], erro: [...falhas.values()].filter((x) => x.n < DESISTE).map((x) => x.msg).pop() || '' });
-    const em = Math.min(...bl.filter((b) => b.novo).map((b) => b.em), relogio()), vs = []; for (const r of alvo) { const g = lidas.get(r.id), f = firme(r, agora); if (!g || !boa(r)) continue; if (!g.v) { if (f && guarda) vs.push({ id: r.id, s: r.s, firme: 1, nada: 1, plan: ultima(r) }); continue; } const { l: _, rota: __, ...v } = g.v; if (!v.fim && fins.has(r.id)) v.fimP = fins.get(r.id); if (!CONTAS.toca(CONTAS.ver(v, agora), de, ate) && !(f && guarda)) continue; vs.push(f ? Object.assign(v, { firme: 1 }) : v); }
+    const em = Math.min(...bl.filter((b) => b.novo).map((b) => b.em), relogio()), vs = []; for (const r of alvo) { const g = lidas.get(r.id), f = firme(r, agora); if (!g || !boa(r)) continue; if (!g.v) { if (f && guarda) vs.push({ id: r.id, s: r.s, firme: 1, nada: 1, plan: ultima(r) }); continue; } const { l: _, rota: __, falta, ...v } = g.v; if (falta) { const k = 'q:' + r.id, y = filaC.get(k) || filaC.set(k, { k, id: r.id }).get(k); y.ate = relogio() + INTERESSE; } if (!v.fim && fins.has(r.id)) v.fimP = fins.get(r.id); if (!CONTAS.doPeriodo(CONTAS.ver(v, agora), de, ate) && !(f && guarda)) continue; vs.push(f && !falta ? Object.assign(v, { firme: 1 }) : v); } andarC();
     for (const id of lidas.keys()) { if (lidas.size <= 2500) break; lidas.delete(id); }
     return Object.assign(base, { pronta: true, em, lidas: [alvo.length, alvo.length], v: vs, iguais, fins: Object.fromEntries(iguais.filter((id) => fins.has(id)).map((id) => [id, fins.get(id)])), sem });
   }

@@ -8,7 +8,7 @@
   const agoraBR = (t = Date.now()) => new Date(t - 3 * 3600e3).toISOString().slice(0, 19).replace('T', ' '), dm = (s) => s.slice(8, 10) + '/' + s.slice(5, 7), dma = (s) => dm(s) + '/' + s.slice(0, 4), hm = (s) => s.slice(11, 16), dh = (s) => (s ? dm(s) + ' ' + hm(s) : ''), por = (el, h) => { if (el.__h !== h) { el.innerHTML = h; el.__h = h; return true; } return false; }, periodo = (a, b) => (a === b ? dma(a) : `${dm(a)} a ${dma(b)}`);
   const hoje = () => agoraBR().slice(0, 10), inicio = () => C.somaDia(hoje(), -DIAS), limite = () => C.somaDia(hoje(), 3);
   const V = new Map(), Cg = new Map(), Ds = new Map(), sem = new Map(), lidos = []; let grupo = null, grupos = [], gruposEm = 0, lendoG = false, andouG = null, em = 0, erro = '', erroCg = '', perdidas = [], abertos = new Set(), autorizado = new Set(), agora = agoraBR(), X = [], div = C.divisor(Cg);
-  const F = { dia: { de: C.somaDia(hoje(), -29), ate: hoje(), grupo: '' }, hora: { de: hoje(), ate: hoje(), grupo: '' }, ori: { de: '', ate: '' }, emb: { curva: 'plano', fluxo: '', grupo: '', base: '', ids: '' }, ids: { grupo: '', base: '' } }; let ontem = hoje();
+  const F = { res: { de: hoje(), ate: hoje(), conta: 'todas' }, dia: { de: C.somaDia(hoje(), -29), ate: hoje(), grupo: '' }, hora: { de: hoje(), ate: hoje(), grupo: '' }, ori: { de: '', ate: '' }, emb: { curva: 'plano', fluxo: '', grupo: '', base: '', ids: '' }, ids: { grupo: '', base: '' } }; let ontem = hoje();
   const doOri = () => (F.ori.de ? F.ori : F.hora);
 
   // ---------- o que este aparelho guarda ----------
@@ -29,7 +29,7 @@
   }
   const dormir = (t) => new Promise((ok) => setTimeout(ok, t));
   /** períodos que a tela mostra, juntando os que se encostam */
-  function faixas() { const l = [[F.dia.de, F.dia.ate], [F.hora.de, F.hora.ate], [doOri().de, doOri().ate]].sort((a, b) => (a[0] < b[0] ? -1 : 1)), o = []; for (const [a, b] of l) { const u = o[o.length - 1]; if (u && a <= C.somaDia(u[1], 8)) { if (b > u[1]) u[1] = b; } else o.push([a, b]); } return o; }
+  function faixas() { const l = [[F.res.de, F.res.ate], [F.dia.de, F.dia.ate], [F.hora.de, F.hora.ate], [doOri().de, doOri().ate]].sort((a, b) => (a[0] < b[0] ? -1 : 1)), o = []; for (const [a, b] of l) { const u = o[o.length - 1]; if (u && a <= C.somaDia(u[1], 8)) { if (b > u[1]) u[1] = b; } else o.push([a, b]); } return o; }
   const coberta = ([a, b]) => lidos.some((x) => x.de <= a && x.ate >= b);
   const passos = (j) => [{ n: 'Lista de viagens do JMS', feito: j ? j.listas[0] : 0, de: j ? j.listas[1] : 1, erro: j && j.listas[0] < j.listas[1] ? j.erro : '' }, { n: 'Viagens: paradas, horários e bipes', feito: j ? j.lidas[0] : 0, de: j && j.lidas[1] ? j.lidas[1] : 1, erro: j && j.lidas[1] ? j.erro : '', nota: j && j.lidas[1] ? '' : 'na fila' }];
   let vez = 0;
@@ -40,7 +40,7 @@
       for (;;) { j = await pedir('/api/curva', { de, ate, tenho, guarda: true }); if (minha !== vez) return false; if (!Tela.aberta()) Tela.por('jms', passos(j), false); if (j.pronta) break; await dormir(250); }
       for (const id of j.iguais) { const g = V.get(id); if (g) g.fimP = j.fins[id] || ''; }
       const vieram = new Set([...j.iguais, ...j.v.map((v) => v.id)]), novas = []; for (const v of j.v) { const g = V.get(v.id); if (v.firme && !(g && g.firme && g.s === v.s)) novas.push(['v:' + v.id, v]); V.set(v.id, v); }
-      const sumiram = []; for (const v of V.values()) if (!v.nada && !vieram.has(v.id) && !j.sem.includes(v.id) && C.toca(C.ver(v, j.agora), de, ate)) { V.delete(v.id); sumiram.push('v:' + v.id); }   // cancelada ou mudou de dia
+      const sumiram = []; for (const v of V.values()) if (!v.nada && !vieram.has(v.id) && !j.sem.includes(v.id) && C.doPeriodo(C.ver(v, j.agora), de, ate)) { V.delete(v.id); sumiram.push('v:' + v.id); }   // cancelada ou mudou de dia
       if (novas.length || sumiram.length) guardar(novas, sumiram); ems.push(j.em); falhou = falhou.concat(j.sem); const i = lidos.findIndex((x) => x.de === de && x.ate === ate); if (i >= 0) lidos.splice(i, 1); lidos.push({ de, ate }); if (lidos.length > 6) lidos.shift();
     }
     em = Math.min(...ems); perdidas = [...new Set(falhou)]; return true;
@@ -85,6 +85,20 @@
     return `<div class="lendo" role="status"><b>${oque}</b><p>Lendo no JMS, pacote a pacote: ${fmt(feito)} de ${plural(p.total, 'viagem', 'viagens')}${p.falta.length > 12 ? `, cerca de ${min} min` : ''}.${erroCg ? ' ' + esc(erroCg[0].toUpperCase() + erroCg.slice(1)) + ', tentando de novo.' : ''}</p><div class="tr"><i style="width:${p.total ? 100 * feito / p.total : 0}%"></i></div></div>`;
   }
   const naoVeio = (l, q) => { const f = l.filter((x) => q(x) && (sem.get('c:' + x.id) > Date.now()) && !div.tem(x)); return f.length ? `<p class="aviso">O JMS não entregou a carga de ${plural(f.length, 'viagem', 'viagens')} (${f.map((x) => esc(x.id)).join(', ')}): faltam ${fmt(f.reduce((n, x) => n + x.q, 0))} pacotes nesta divisão. O sistema tenta de novo em alguns minutos.</p>` : ''; };
+
+  // ---------- o dia inteiro: plano e pátio, duas contas que fecham, e cada viagem embaixo ----------
+  const CONTA = [['Plano do dia', [['planejadas', '', 'Planejados para o dia'], ['ja', '=', 'Já chegaram'], ['venceu', '+', 'Passaram da hora'], ['noPrazo', '+', 'Ainda no prazo']]],
+    ['Pátio no dia', [['estava', '', 'Já estavam no pátio'], ['chegou', '+', 'Chegaram no dia'], ['descarregou', '−', 'Descarregados no dia'], ['ficou', '=', 'No pátio agora']]]], durar = (m) => { const x = Math.abs(m); return x < 60 ? x + ' min' : x < 1440 ? Math.floor(x / 60) + 'h' + String(x % 60).padStart(2, '0') : Math.floor(x / 1440) + 'd ' + Math.floor((x % 1440) / 60) + 'h'; };
+  const FONTE = { patio: 'controle de pátio', saida: 'saída do CGE', prazo: 'sem lançamento' }, ORDEM_S = ['Atrasada, não chegou', 'Atrasada, não saiu da origem', 'Descarregando', 'No pátio, lacrada', 'Sem fim da descarga', 'A caminho, no prazo', 'Ainda não saiu da origem', 'Descarregada'];
+  function oDia() {
+    const f = F.res, el = document.querySelector('[data-c=res]'), r = C.doDia(X, f.de, f.ate, agora), junta = (a, b) => ({ viagens: a.viagens.concat(b.viagens), ids: a.ids + b.ids, q: a.q + b.q }), futuro = f.de > agora.slice(0, 10); r.ja = junta(r.noHorario, r.atrasadas);
+    const passado = f.ate < agora.slice(0, 10), bot = ([k, s, t]) => `<button type="button" class="conta${k === 'venceu' && r[k].ids ? ' mau' : ''}" data-conta="${k}" aria-pressed="${f.conta === k}"><span>${s ? `<i>${s}</i>` : ''}${k === 'ficou' && passado ? 'Ficaram no pátio' : t}</span><b>${fmt(r[k].q)}</b><small>${plural(r[k].ids, 'viagem', 'viagens')}${k === 'ja' && r.ja.ids ? ` · ${fmt(r.noHorario.ids)} no horário, ${fmt(r.atrasadas.ids)} atrasada${r.atrasadas.ids === 1 ? '' : 's'}` : ''}</small></button>`;
+    const linha = (k, t, quando) => (r[k].ids ? `<button type="button" class="faixa${k === 'deAntes' ? ' mau' : ''}" data-conta="${k}" aria-pressed="${f.conta === k}"><b>${plural(r[k].ids, 'viagem', 'viagens')}</b> ${t} <b>${fmt(r[k].q)}</b> pacotes${quando || ''}</button>` : '');
+    const l = r[f.conta].viagens.map((x) => ({ x, d: C.noDiaDe(x, f.de, f.ate, agora) })).sort((a, b) => ORDEM_S.indexOf(a.d.sit) - ORDEM_S.indexOf(b.d.sit) || (a.x.plan < b.x.plan ? -1 : 1)), q = l.reduce((n, y) => n + y.x.q, 0), dc = l.reduce((n, y) => n + y.x.dc, 0);
+    const dif = ({ x, d }) => (d.min === null ? '' : x.ch ? (C.noHorarioDe(x) ? (d.min < -3 ? 'adiantou ' + durar(d.min) : 'no horário') : `<b class="neg">atrasou ${durar(d.min)}</b>`) : `<b class="neg">há ${durar(d.min)}</b>`);
+    por(el, CONTA.map(([t, c]) => `<h3 class="ct3">${t}</h3><div class="contas">${c.map(bot).join('')}</div>`).join('') + `<div class="faixas">${linha('deAntes', 'de dias anteriores ainda não chegaram:')}${linha('velhas', 'das que chegaram no dia eram de dias anteriores:')}${linha('adiantadas', 'das que chegaram no dia vieram adiantadas, de dias seguintes:')}${linha('chegaramAntes', 'das planejadas para o dia já tinham chegado antes:')}${linha('semPlano', 'chegaram sem plano no JMS:')}</div>`
+      + (!l.length ? `<p class="nada">${futuro ? 'Nenhuma viagem planejada para este dia ainda.' : 'Nenhuma viagem nesta conta.'}</p>` : `<div class="q" tabindex="0"><table><thead><tr><th class="fx" scope="col">Viagem</th><th class="e" scope="col">Origem</th><th class="e" scope="col">Situação no dia</th><th class="e" scope="col">Plano</th><th class="e" scope="col">Chegada planejada</th><th class="e" scope="col">Chegada</th><th class="e" scope="col">Diferença</th><th class="e" scope="col">Deslacre</th><th class="e" scope="col">Fim da descarga</th><th scope="col">Pacotes</th><th scope="col">Bipados na descarga</th></tr></thead><tbody>${l.map(({ x, d }) => `<tr><th class="fx" scope="row">${esc(x.id)}</th><td class="e">${esc(x.o)}</td><td class="e"><span class="tag ${d.tom}">${d.sit}</span></td><td class="e">${d.plano}</td><td class="e">${dh(x.plan)}</td><td class="e">${dh(x.ch)}${x.por === 'deslacre' ? '<small class="obs">sem check-in: deslacre</small>' : x.por === 'bipe' ? '<small class="obs">sem check-in: 1º bipe</small>' : ''}</td><td class="e">${dif({ x, d })}</td><td class="e">${dh(x.desl)}</td><td class="e">${dh(x.rec)}${FONTE[x.fonteFim] ? `<small class="obs">${FONTE[x.fonteFim]}</small>` : ''}</td>${cel(x.q)}${cel(x.dc)}</tr>`).join('')}<tr class="tt"><th class="fx" scope="row">${plural(l.length, 'viagem', 'viagens')}</th>${'<td></td>'.repeat(8)}<td>${fmt(q)}</td><td>${fmt(dc)}</td></tr></tbody></table></div>`));
+  }
 
   // ---------- visão diária e hora a hora ----------
   function visao(k, eixo) {
@@ -152,6 +166,7 @@
     for (const k of ['dia', 'ori']) { const acha = (l) => (l.find(([v]) => v.slice(0, 10) === F[k].de && topo(v.slice(10)) === F[k].ate) || [''])[0], f = form(k); opcoes(f.semana, [['', 'Escolha']].concat(sem1), acha(sem1)); opcoes(f.mes, [['', 'Escolha']].concat(mes), acha(mes)); }
     for (const k of ['dia', 'hora', 'emb', 'ids']) opcoes(form(k).grupo, g, F[k].grupo); opcoes(form('emb').fluxo, [['', 'Todos']].concat(C.FLUXOS.map((x) => [x, x])), F.emb.fluxo); form('emb').curva.value = F.emb.curva;
     const bases = new Map(); for (const x of noP(X, F.hora)) for (const [b] of div.de(x)) if (grupo && !bases.has(b)) bases.set(b, grupo(b)); for (const k of ['emb', 'ids']) { const l = [...bases].filter(([, y]) => !F[k].grupo || y === F[k].grupo).map(([b]) => [b, b === '—' ? 'Sem base no JMS' : b]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')); if (F[k].base && !l.some((x) => x[0] === F[k].base) && l.length) F[k].base = ''; opcoes(form(k).base, [['', 'Todas']].concat(l), F[k].base); }
+    { const f = form('res'), i = f.um; i.min = inicio(); i.max = limite(); if (document.activeElement !== i) i.value = F.res.de; f.antes.disabled = F.res.de <= inicio(); f.depois.disabled = F.res.de >= limite(); f.hojeRes.hidden = F.res.de === hoje(); document.querySelector('[data-p=res]').textContent = dma(F.res.de) + (F.res.de === hoje() ? ', até agora' : '') + ', da 0h às 24h'; }
     form('ori').segue.hidden = !F.ori.de; document.querySelectorAll('[data-p=hora]').forEach((e) => { e.textContent = periodo(F.hora.de, F.hora.ate); }); document.querySelector('[data-p=ori]').textContent = periodo(doOri().de, doOri().ate) + (F.ori.de ? '' : ', como na visão hora a hora');
   }
   /** mudou alguma data: o que não foi lido ainda cobre a tela até ler */
@@ -161,7 +176,8 @@
   }
   function mexeu(e) {
     const f = e.target.closest('form[data-f]'); if (!f) return; const k = f.dataset.f, n = e.target.name, v = e.target.value, antes = JSON.stringify(F), valido = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= inicio() && d <= limite();
-    if (n === 'de' || n === 'ate') { if (!valido(v)) return; F[k][n] = v; if (F[k].de > F[k].ate) F[k][n === 'de' ? 'ate' : 'de'] = v; }
+    if (n === 'um') { if (!valido(v)) return; F.res.de = F.res.ate = v; }
+    else if (n === 'de' || n === 'ate') { if (!valido(v)) return; F[k][n] = v; if (F[k].de > F[k].ate) F[k][n === 'de' ? 'ate' : 'de'] = v; }
     else if (n === 'dia') { if (v && !valido(v)) return; F.ori.de = F.ori.ate = v; }
     else if (n === 'semana' || n === 'mes') { if (!v) { if (k === 'ori') F.ori.de = F.ori.ate = ''; else return; } else { const b = v.slice(10); F[k].de = v.slice(0, 10); F[k].ate = b > limite() ? limite() : b; } }
     else { F[k][n] = v; if (n === 'grupo' && 'base' in F[k]) F[k].base = ''; desenhar(); if (n === 'grupo') lerCargas(); return; }
@@ -171,12 +187,14 @@
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return; const antes = JSON.stringify(F);
     if (b.dataset.ler) { autorizado.add(b.dataset.ler); desenhar(); lerCargas(); } else if (b.dataset.g) { const g = b.dataset.g; if (!abertos.delete(g)) abertos.add(g); embarque(); }
+    else if (b.dataset.conta) { F.res.conta = F.res.conta === b.dataset.conta ? 'todas' : b.dataset.conta; oDia(); }
+    else if (b.name === 'antes' || b.name === 'depois' || b.name === 'hojeRes') { const d = b.name === 'hojeRes' ? hoje() : C.somaDia(F.res.de, b.name === 'antes' ? -1 : 1); if (d < inicio() || d > limite()) return; F.res.de = F.res.ate = d; F.res.conta = 'todas'; mudou(antes); }
     else if (b.name === 'tudo') { F.dia.de = inicio(); F.dia.ate = hoje(); mudou(antes); } else if (b.name === 'hoje') { F.hora.de = F.hora.ate = hoje(); mudou(antes); } else if (b.name === 'segue') { F.ori.de = F.ori.ate = ''; mudou(antes); }
   });
 
   // ---------- desenho e ciclo ----------
   function desenhar() {
-    if (!Tela.aberta()) return; agora = agoraBR(); X = [...V.values()].filter((v) => !v.nada).map((v) => C.ver(v, agora)); div = C.divisor(Cg); filtros(); visao('dia', 'dia'); visao('hora', 'hora'); origem(); embarque(); viagens(); porDia();
+    if (!Tela.aberta()) return; agora = agoraBR(); X = [...V.values()].filter((v) => !v.nada).map((v) => C.ver(v, agora)); div = C.divisor(Cg); filtros(); oDia(); visao('dia', 'dia'); visao('hora', 'hora'); origem(); embarque(); viagens(); porDia();
     const p = precisa(), falta = p.hora.falta.length + p.ori.falta.length, velha = Date.now() - em > 5 * MIN; $('lido').textContent = `Última atualização: ${dh(agoraBR(em)).replace(' ', ' às ')}. Lê o JMS de novo a cada minuto.`;
     por($('fontes'), `<li class="${velha ? 'ruim' : ''}">Viagens do JMS ${velha ? 'paradas desde ' : ''}${hm(agoraBR(em))}</li><li class="${falta ? 'ler' : ''}">Carga por base ${falta ? (lendoCg ? 'lendo…' : 'falta ler') : 'lida'}</li>`);
     const t = [erro && `Não leu o JMS agora: ${erro}. Tentando de novo.`, perdidas.length && `O JMS não entregou ${plural(perdidas.length, 'viagem', 'viagens')} deste período (${perdidas.join(', ')}): elas estão fora da conta. O sistema tenta de novo em alguns minutos.`].filter(Boolean).join(' '); $('erro').hidden = !t; $('erro').textContent = t;
@@ -184,7 +202,7 @@
   let rodando = false, ultimo = 0;
   async function ciclo(ja) {
     if (T.estado() !== 'ok') return;   // o menu já pede o token por cima da tela de carregamento
-    if (hoje() !== ontem) { for (const k of ['dia', 'hora']) if (F[k].ate === ontem) { if (F[k].de === ontem) F[k].de = hoje(); F[k].ate = hoje(); } ontem = hoje(); }   // virou o dia com a página aberta
+    if (hoje() !== ontem) { for (const k of ['res', 'dia', 'hora']) if (F[k].ate === ontem) { if (F[k].de === ontem) F[k].de = hoje(); F[k].ate = hoje(); } ontem = hoje(); }   // virou o dia com a página aberta
     if (rodando) { if (ja) vez++; else return; } if (!ja && (document.hidden || Date.now() - ultimo < (erro ? 15e3 : MIN))) return; rodando = true; ultimo = Date.now(); Tela.motivo('');
     try { lerGrupos(); if (await lerViagens()) { erro = ''; if (!Tela.aberta()) Tela.por('jms', passos(null).map((p) => Object.assign(p, { feito: 1, de: 1 })), true); rodando = false; desenhar(); lerCargas(); } } catch (e) { erro = e.message; if (!Tela.aberta() && !(e instanceof SemToken)) Tela.por('jms', passos(null).map((p, i) => (i ? p : Object.assign(p, { erro: e.message }))), false); desenhar(); } finally { rodando = false; }
   }

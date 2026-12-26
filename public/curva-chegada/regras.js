@@ -1,12 +1,13 @@
 'use strict';
 /* CURVA DE CHEGADA, as contas. Sem tela e sem rede: a página e os testes usam o mesmo arquivo. Tudo vem do JMS (servidor/curva.js), menos fimP. Horas em texto, no horário de Brasília.
-   v = viagem lida: { id, st, o: origem, t: 'D' destino CGE | 'P' só para no CGE | 'S' linha secundária, plan, cheg, desl, fim, fimP, sai, car, fora, dc, b1, prev }
+   v = viagem lida: { id, st, o: origem, t: 'D' destino CGE | 'P' só para no CGE | 'S' linha secundária, plan, cheg, desl, fim, fimP, sai, car, fora, dc, b1, prev, certo }
      plan  "Horário planejado de chegada" no CGE            cheg  "Tempo real de chegada"           desl  deslacre        fim  "Hora de término do descarregamento da operação"
      fimP  TÉRMINO DESCARGA do controle de pátio, só quando o JMS não tem o fim (de 544 viagens recebidas em 30 dias, 373 não tinham: contadas na chegada, 104 caíam no dia errado)
      sai   "Saída" do CGE (só quem segue viagem)            car   bipados no carregamento           fora  descarregados em paradas antes do CGE
+     certo carga com destino CGE, contada pacote a pacote, de quem passou por outra base antes de terminar aqui
      dc    bipados na descarga no CGE                       b1    1º bipe de descarga no CGE        prev  carga com destino CGE de quem ainda vai parar aqui */
 (function (root, f) { if (typeof module !== 'undefined' && module.exports) module.exports = f(); else root.CURVA = f(); })(typeof self !== 'undefined' ? self : this, function () {
-  const CONCLUIDO = 4, PROVA = 0.1, DESCARGA_MIN = 300, SEM_FIM_MIN = 4 * 1440, TOL_FIM = 5, SEM = 'Sem grupo', SCSC = 'MG CHV', OUTROS = 'Outros estados', ESTADOS = ['Planejado', 'Programado', 'Carregando', 'Em trânsito', 'Descarregando', 'Descarga finalizada', 'Concluído'], ORDEM = [...ESTADOS.slice(0, 4), 'No pátio', ...ESTADOS.slice(4)], FLUXOS = ['SC-SC', 'SC-DC', SEM], TURNOS = ['T01', 'T02', 'T03'];
+  const CONCLUIDO = 4, PROVA = 0.1, METADE = 0.5, ESQUECIDA = 7, DESCARGA_MIN = 300, SEM_FIM_MIN = 4 * 1440, TOL_FIM = 5, SEM = 'Sem grupo', SCSC = 'MG CHV', OUTROS = 'Outros estados', ESTADOS = ['Planejado', 'Programado', 'Carregando', 'Em trânsito', 'Descarregando', 'Descarga finalizada', 'Concluído'], ORDEM = [...ESTADOS.slice(0, 4), 'No pátio', ...ESTADOS.slice(4)], FLUXOS = ['SC-SC', 'SC-DC', SEM], TURNOS = ['T01', 'T02', 'T03'];
   const ms = (s) => Date.parse(s.slice(0, 19).replace(' ', 'T') + 'Z'), entre = (a, b) => (ms(b) - ms(a)) / 60e3, dia = (s) => s.slice(0, 10), hora = (s) => Number(s.slice(11, 13)), soma = (l, f) => l.reduce((n, x) => n + f(x), 0);
   const somaDia = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10), dias = (de, ate) => { const l = []; for (let d = de; d <= ate && l.length < 400; d = somaDia(d, 1)) l.push(d); return l; };
   /** turnos da página original, os mesmos da Produtividade: 06 às 13, 13 às 22, 22 às 06 */
@@ -14,16 +15,19 @@
 
   /** as datas e o volume que valem em cada viagem, numa regra só */
   function ver(v, agora) {
-    const conc = v.st === CONCLUIDO, carga = Math.max(0, v.car - v.fora), prova = v.b1 && v.dc > 0 && v.dc >= PROVA * (carga || v.dc) && (conc || v.t === 'S') ? v.b1 : '';   // bipe solto no CGE em viagem que nem saiu da origem não é chegada
+    const conc = v.st === CONCLUIDO, carga = v.certo !== undefined ? v.certo : Math.max(0, v.car - v.fora), metade = carga > 0 && v.dc >= METADE * carga, prova = v.b1 && v.dc > 0 && v.dc >= PROVA * (carga || v.dc) && (conc || v.t === 'S' || metade) ? v.b1 : '';   // bipe solto no CGE em viagem que nem saiu da origem não é chegada; metade da carga descarregada aqui é, mesmo que o JMS siga dizendo "em trânsito"
     const ch = v.cheg || v.desl || prova, por = v.cheg ? 'jms' : v.desl ? 'deslacre' : ch ? 'bipe' : '', abriu = v.desl > ch ? v.desl : ch;
     /* recebida quando a descarga termina, como na TV: o término da operação no JMS; sem ele, o do controle de pátio (antes do deslacre ou no futuro é erro de digitação) e a saída do CGE de quem segue viagem.
        Sem nenhum continua descarregando. Depois de 4 dias ninguém mais vai lançar: vale o deslacre. O JMS não fecha a linha secundária: nela vale o fim do prazo de 5 h da descarga já bipada */
     const digitado = v.fimP && ch && v.fimP <= agora && entre(v.desl || ch, v.fimP) >= -TOL_FIM ? v.fimP : '', saiu = v.sai && !(v.desl > v.sai) ? v.sai : '';
-    const rec = v.fim || digitado || saiu || (ch && (v.t === 'S' ? (conc || v.dc > 0) && entre(ch, agora) >= DESCARGA_MIN : conc && entre(abriu, agora) >= SEM_FIM_MIN) ? abriu : ''), de = v.desl || (rec ? ch : '') || (prova && ch);
-    const q = v.t === 'P' ? (rec || !v.prev ? v.dc : Math.max(v.prev, v.dc)) : carga || (ch ? v.dc : 0);
+    const rec = v.fim || digitado || saiu || (ch && (v.t === 'S' ? (conc || v.dc > 0) && entre(ch, agora) >= DESCARGA_MIN : (conc || metade) && entre(abriu, agora) >= SEM_FIM_MIN) ? abriu : ''), de = v.desl || (rec ? ch : '') || (prova && ch);
+    const q = v.t === 'P' ? (rec || !v.prev ? v.dc : Math.max(v.prev, v.dc)) : v.certo !== undefined ? carga : carga || (ch ? v.dc : 0);
     return Object.assign({}, v, { ch, por, de, rec, q, real: rec ? ch || rec : '', fonteFim: !rec ? '' : v.fim ? 'jms' : digitado ? 'patio' : saiu ? 'saida' : 'prazo', estado: rec ? (conc ? 'Concluído' : 'Descarga finalizada') : de ? 'Descarregando' : ch ? 'No pátio' : conc ? 'Concluído' : ESTADOS[v.st] || 'Planejado', desvio: ch && v.plan ? Math.round(entre(v.plan, ch) / 6) / 10 : null });
   }
   const noPeriodo = (s, de, ate) => !!s && dia(s) >= de && dia(s) <= ate, toca = (x, de, ate) => [x.plan, x.ch, x.de, x.rec].some((s) => noPeriodo(s, de, ate));
+  /** ficou de antes: já estava no pátio quando o período começou, ou era para ter chegado antes e continua na estrada. Planejada que nunca saiu e não tem pacote não é atraso: é viagem que não aconteceu. Aberta há mais de 7 dias do plano também não: ficou esquecida no JMS */
+  const tarde = (x, de) => !!x.plan && x.plan < de + ' 00:00:00' && dia(x.plan) >= somaDia(de, -ESQUECIDA) && (!!x.ch || ((x.st === 3 || x.q > 0) && x.st !== CONCLUIDO)), pendente = (x, de, ate) => (x.ch && x.ch <= ate + ' 23:59:59' ? x.ch < de + ' 00:00:00' && (!x.rec || x.rec >= de + ' 00:00:00') : tarde(x, de));
+  const doPeriodo = (x, de, ate) => toca(x, de, ate) || pendente(x, de, ate);
   /** chegou até a hora planejada. O desvio é em décimos de hora: até 3 minutos depois ainda é no horário */
   const noHorario = (x) => x.desvio !== null && x.desvio <= 0;
 
@@ -45,6 +49,27 @@
     });
     const [p, c, d, r] = itens.map((x) => x.q), plan = itens[0].viagens, sem = itens[3].viagens.filter((x) => !x.cheg), div = (a, b) => (b ? a / b : null);
     return { itens, gap: { planejamento: [c - p, div(c, p)], docagem: [d - c, div(d, c)], recebimento: [r - c, div(r, c)], volume: r - p, aderencia: div(r, p) }, noHorario: plan.filter(noHorario).length, planejadas: plan.length, semChegada: { ids: sem.length, q: soma(sem, peso) } };
+  }
+
+  /** o período inteiro em contas que fecham, cada viagem uma vez em cada conta (até agora, quando o período ainda não acabou):
+        plano   planejadas = chegou no horário + chegou atrasada + falta e já passou da hora + falta e está no prazo;  deAntes = de dias anteriores que ainda não chegaram;  antes = das planejadas, as que chegaram antes do período
+        pátio   já estava + chegou - descarregou = ficou
+        chegou  do plano do período + atrasadas de dias anteriores + adiantadas de dias seguintes + sem plano */
+  function doDia(l, de, ate, agora, peso = (x) => x.q) {
+    const a = de + ' 00:00:00', z = ate + ' 23:59:59' < agora ? ate + ' 23:59:59' : agora, g = (f) => { const v = l.filter(f); return { viagens: v, ids: v.length, q: soma(v, peso) }; };
+    const veio = (x) => x.ch || x.rec, foi = (x) => (x.rec && x.rec < veio(x) ? veio(x) : x.rec), ja = (x) => !!veio(x) && veio(x) <= z, noDia = (x) => ja(x) && veio(x) >= a, plano = (x) => noPeriodo(x.plan, de, ate), acabou = (x) => !!foi(x) && foi(x) <= z;
+    return { ate: z, planejadas: g(plano), noHorario: g((x) => plano(x) && ja(x) && noHorario(x)), atrasadas: g((x) => plano(x) && ja(x) && !noHorario(x)), venceu: g((x) => plano(x) && !ja(x) && x.plan < z), noPrazo: g((x) => plano(x) && !ja(x) && x.plan >= z), chegaramAntes: g((x) => plano(x) && ja(x) && veio(x) < a),
+      deAntes: g((x) => !ja(x) && tarde(x, de)),
+      estava: g((x) => ja(x) && veio(x) < a && !(foi(x) && foi(x) < a)), chegou: g(noDia), descarregou: g((x) => ja(x) && acabou(x) && foi(x) >= a), ficou: g((x) => ja(x) && !acabou(x)),
+      doPlano: g((x) => noDia(x) && plano(x)), velhas: g((x) => noDia(x) && !!x.plan && x.plan < a), adiantadas: g((x) => noDia(x) && !!x.plan && x.plan > ate + ' 23:59:59'), semPlano: g((x) => noDia(x) && !x.plan), todas: g((x) => plano(x) || noDia(x) || (ja(x) && !(foi(x) && foi(x) < a)) || (!ja(x) && tarde(x, de))) };
+  }
+
+  /** o que cada viagem é no período, em palavras: { plano, sit, tom, min } min = atraso em minutos (negativo = adiantou; de quem não chegou, até agora) */
+  function noDiaDe(x, de, ate, agora) {
+    const z = ate + ' 23:59:59' < agora ? ate + ' 23:59:59' : agora, veio = x.ch || x.rec, ja = !!veio && veio <= z, fim = x.rec && x.rec >= veio ? x.rec : x.rec && veio, saiu = x.st >= 3 || x.q > 0, d = x.plan ? dia(x.plan) : '';
+    const plano = !d ? 'Sem plano no JMS' : d < de ? 'De dia anterior' : d > ate ? 'De dia seguinte' : 'Do dia', min = !x.plan ? null : ja ? Math.round(entre(x.plan, veio)) : x.plan < z ? Math.round(entre(x.plan, z)) : null;
+    if (!ja) return { plano, min, sit: x.plan && x.plan < z ? (saiu ? 'Atrasada, não chegou' : 'Atrasada, não saiu da origem') : saiu ? 'A caminho, no prazo' : 'Ainda não saiu da origem', tom: x.plan && x.plan < z ? 'mau' : 'vai' };
+    return fim && fim <= z ? { plano, min, sit: 'Descarregada', tom: 'ok' } : { plano, min, sit: x.de && x.de <= z ? (x.st === CONCLUIDO ? 'Sem fim da descarga' : 'Descarregando') : 'No pátio, lacrada', tom: 'des' };
   }
 
   // ---------- para onde vai: a carga real de cada viagem, por base ----------
@@ -122,5 +147,5 @@
   function semanas(ini, fim) { const l = []; let f = fim; while (new Date(f + 'T00:00:00Z').getUTCDay() !== 0) f = somaDia(f, 1); for (; f >= ini; f = somaDia(f, -7)) l.push([somaDia(f, -6) < ini ? ini : somaDia(f, -6), f]); return l; }
   function meses(ini, fim) { const l = []; for (let m = fim.slice(0, 7); m >= ini.slice(0, 7);) { const a = m + '-01', b = somaDia(somaDia(a, 31).slice(0, 7) + '-01', -1); l.push([a < ini ? ini : a, b, m]); m = somaDia(a, -1).slice(0, 7); } return l; }
 
-  return { ver, toca, curva, acumulado, cartoes, agrupador, fluxo, repartir, divisor, pesoDe, porFluxo, veiculo, embarques, origens, lista, situacao, porDia, semanas, meses, dias, somaDia, entre, turno, noPeriodo, ESTADOS, FLUXOS, TURNOS, SEM };
+  return { ver, toca, pendente, doPeriodo, doDia, noDiaDe, noHorarioDe: noHorario, curva, acumulado, cartoes, agrupador, fluxo, repartir, divisor, pesoDe, porFluxo, veiculo, embarques, origens, lista, situacao, porDia, semanas, meses, dias, somaDia, entre, turno, noPeriodo, ESTADOS, FLUXOS, TURNOS, SEM };
 });

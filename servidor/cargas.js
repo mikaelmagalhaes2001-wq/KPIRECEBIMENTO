@@ -11,20 +11,22 @@ async function inteira(api, caminho, id, codigo, total) {
   throw new Error('o JMS entregou a carga de ' + id + ' pela metade');
 }
 
-/** o que a viagem traz para o CGE, por base de destino, cada pacote uma vez. a = { id, rota: [códigos das paradas antes do CGE], direto }; l = [[tipo ('1' carga, '2' descarga), código, bipes]] fora do CGE */
+/** o que a viagem traz para o CGE, por base de destino, cada pacote uma vez. O que ia para uma parada do caminho só conta se foi bipado na descarga daqui: em 26/12/2026 uma viagem passou direto pela parada e
+    trouxe os 342 dela. a = { id, rota: [códigos das paradas antes do CGE], direto, aqui: bipes de descarga no CGE }; l = [[tipo ('1' carga, '2' descarga), código, bipes]] fora do CGE */
 async function cargaPorBase(api, a, l) {
   const sec = ehSec(a.id);
   if (!sec && !a.rota) {   // já descarregada: o servidor não acompanha mais as paradas dela
     const det = await api('tmsShipment/traceDetail', { shipmentNo: a.id }), ps = ((((det || {}).shipmentDetail || {}).tmsShipmentStopVOList) || []).slice().sort((x, y) => num(x.sortNum) - num(y.sortNum)).map((x) => txt(x.networkCode)), i = ps.indexOf(BASE);
     a = { id: a.id, rota: ps.slice(0, Math.max(0, i)), direto: ps.length <= 2 && i === ps.length - 1 };
   }
-  const rota = a.rota || [], pacotes = new Map(), outras = {};
+  const rota = a.rota || [], pacotes = new Map(), outras = {}, daOutra = new Map();
   for (const [, cod, n] of l.filter((x) => x[0] === '1')) for (const x of await inteira(api, pre(sec) + 'loading/scan/page', a.id, cod, n)) {
     const b = txt(x.billCode); if (!b || SACA.test(b) || pacotes.has(b)) continue;
-    if (!sec && !a.direto && txt(x.nextStation) && !ehCGE(x.nextStation)) { const k = txt(x.nextStation); outras[k] = (outras[k] || 0) + 1; continue; }   // segue para outra base: não desce aqui
+    if (!sec && !a.direto && txt(x.nextStation) && !ehCGE(x.nextStation)) { const k = txt(x.nextStation); outras[k] = (outras[k] || 0) + 1; daOutra.set(b, txt(x.destsite) || '—'); continue; }   // segue para outra base: não desce aqui
     pacotes.set(b, [txt(x.destsite) || '—', rota.indexOf(cod)]);
   }
-  if (!sec) for (const [, cod, n] of l.filter((x) => x[0] === '2' && rota.indexOf(x[1]) > 0)) for (const x of await inteira(api, PRIMARIA, a.id, cod, n)) { const p = pacotes.get(txt(x.billCode)); if (p && p[1] < rota.indexOf(cod)) pacotes.delete(txt(x.billCode)); }   // desceu no caminho
+  if (!sec) for (const [, cod, n] of l.filter((x) => x[0] === '2' && rota.indexOf(x[1]) > 0)) for (const x of await inteira(api, PRIMARIA, a.id, cod, n)) { const p = pacotes.get(txt(x.billCode)); if (p && p[1] < rota.indexOf(cod)) { pacotes.delete(txt(x.billCode)); daOutra.set(txt(x.billCode), p[0]); } }   // desceu no caminho
+  if (daOutra.size && a.aqui > 0) for (const x of await inteira(api, PRIMARIA, a.id, BASE, a.aqui)) { const b = txt(x.billCode), t = daOutra.get(b); if (t && !pacotes.has(b)) pacotes.set(b, [t, 0]); }
   const d = {}; for (const [b] of pacotes.values()) d[b] = (d[b] || 0) + 1;
   return { q: pacotes.size, d, o: Object.entries(outras).sort((x, y) => y[1] - x[1])[0] || null };
 }
@@ -34,9 +36,9 @@ function criarCargas(relogio = Date.now) {
 
   /** a = { id, rota: [códigos das paradas antes do CGE], direto } */
   async function uma(api, a) {
-    const sec = ehSec(a.id), resumo = await api(pre(sec) + 'loading/scan/list', { shipmentNo: a.id }), l = (Array.isArray(resumo) ? resumo : []).map((x) => [String(x.loadingTypeName), String(x.scanNetworkCode), num(x.scanWaybillNum)]).filter((x) => x[1] !== BASE && x[2] > 0).sort((x, y) => (x.join() < y.join() ? -1 : 1));
-    const g = lidas.get(a.id), sig = JSON.stringify(l); if (g && !g.erro && g.sig === sig) { g.em = relogio(); return false; }
-    lidas.set(a.id, Object.assign({ sig, em: relogio() }, await cargaPorBase(api, a, l))); return true;
+    const sec = ehSec(a.id), resumo = await api(pre(sec) + 'loading/scan/list', { shipmentNo: a.id }), aqui = (Array.isArray(resumo) ? resumo : []).filter((x) => String(x.loadingTypeName) === '2' && String(x.scanNetworkCode) === BASE).reduce((n, x) => n + num(x.scanWaybillNum), 0), l = (Array.isArray(resumo) ? resumo : []).map((x) => [String(x.loadingTypeName), String(x.scanNetworkCode), num(x.scanWaybillNum)]).filter((x) => x[1] !== BASE && x[2] > 0).sort((x, y) => (x.join() < y.join() ? -1 : 1));
+    const g = lidas.get(a.id), sig = JSON.stringify(l); if (g && !g.erro && g.sig === sig && (g.aqui === aqui || (!g.o && (a.rota || []).length <= 1))) { g.em = relogio(); return false; }
+    lidas.set(a.id, Object.assign({ sig, aqui, em: relogio() }, await cargaPorBase(api, Object.assign({}, a, { aqui }), l))); return true;
   }
   /** alvos na ordem de leitura. Devolve quantas falharam */
   async function ler(api, alvos, avisar = () => {}) {

@@ -61,6 +61,9 @@
 .tbl td{padding:8px;border-bottom:1px solid var(--rule-2);vertical-align:top;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tbl td.i{background:rgba(244,245,247,.6)}.tbl td small{display:block;color:var(--ink-3);font-size:12.5px}.tbl td.q{color:var(--ink-4)}
 .tbl tbody tr:hover td{background:var(--hover)}
+@media (min-width:901px){.tbl th{white-space:normal;line-height:16px;vertical-align:bottom}.tbl td small.ln{max-width:178px;overflow:hidden;text-overflow:ellipsis}.tbl :is(th,td){padding-inline:7px}.tbl :is(th,td):first-child{padding-left:16px}.tbl :is(th,td):last-child{padding-right:16px}}.tbl td,.tbl td small,.tg{line-height:18px}
+/* chegada: a hora que vale em cima e o quadro embaixo, sempre no mesmo ponto e do mesmo tamanho */
+.chg .hf{display:block;white-space:nowrap}.chg .nao{color:var(--ink-3)}.chg .ck{display:block;width:214px;margin-top:5px;box-sizing:border-box}.chg .ckh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.chg .ckh>span{padding:3px 8px}.chg .ck small{font-size:11px;line-height:14px}.chg .ck b{display:block;font-size:13.5px;line-height:17px}.chg .ck em{overflow:hidden;padding:2px 8px;font-size:11.5px;line-height:15px;white-space:nowrap;text-overflow:ellipsis}.chg .ck.antes,.chg .ck.longe{border-width:1px;box-shadow:inset 0 0 0 1px #C4141C}
 .tg{display:inline-flex;align-items:center;gap:6px;font-weight:650;color:var(--ink)}.tg.sem,.tg.inv{font-weight:500;color:var(--ink-3)}.tg.inv{max-width:124px;white-space:normal;align-items:flex-start;line-height:1.3}
 .vazio{text-align:center!important;color:var(--ink-3);padding:36px 12px!important}
 #mais{display:block;margin:12px auto}#mais[hidden],#limpar[hidden]{display:none}
@@ -113,6 +116,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:man
   .tbl tbody tr{display:grid;grid-template-columns:minmax(0,1.04fr) minmax(0,.96fr) minmax(0,1.27fr);gap:12px 8px;align-content:start;padding:12px;border:1px solid var(--rule);border-radius:14px;background:#fff}
   .tbl td,.tbl td.i,.tbl tbody tr:hover td{min-width:0;padding:0;border:0;background:none;white-space:normal;overflow-wrap:anywhere}
   .tbl td::before{content:attr(data-l);display:block;margin-bottom:2px;color:var(--ink-3);font-size:12.5px;line-height:1.3}
+  .tbl tbody tr{grid-auto-flow:row dense}.tbl td.chg{grid-column:1/-1}.chg .hf{display:inline-block}.tbl .chg .ck{width:100%}.tbl td.chg+td{grid-column:span 2}   /* a chegada ocupa a linha inteira, com o quadro do mesmo tamanho em todos os cartões */
   .tbl td:nth-child(1),.tbl td:nth-child(10),.tbl td:nth-child(12){grid-column:span 2}.tbl td:first-child::before{display:none}.tbl td:first-child b{font-size:15px}
   .abas{align-self:stretch;height:auto;overflow-x:auto;scrollbar-width:none}.abas button{flex:none;height:42px;padding:0 14px}#abreExp,.gd button.ghost,.cx button.ghost{height:auto;min-height:40px}.inds{height:auto}.cx summary{padding:10px 0}
   .nt .mid{white-space:normal;text-align:left;padding:0}.tira{display:flex;align-items:center;gap:5px;width:auto;height:auto;min-height:36px;margin:-4px 0 -4px;font-size:12.5px;font-weight:500}.tira span{display:inline}

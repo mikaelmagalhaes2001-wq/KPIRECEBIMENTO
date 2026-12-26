@@ -1,0 +1,67 @@
+'use strict';
+/* Os módulos de indicadores (servidor/mod/*.js), todos com o mesmo motor: o servidor lê o JMS dia por dia, guarda e monta a tela pronta; quem entra vê a última leitura na hora.
+   Um módulo é { nome, periodo, ritmo?, marca, ler, montar }:
+     periodo   { padrao(hoje) -> [de, ate], max: dias, vivo?: true (sem data: é a foto de agora) }
+     marca     (api, dia) -> texto. Consulta leve, a cada volta: se não mudou, não relê nada
+     ler       (api, dia, avisar, ctx) -> dados do dia (qualquer JSON)
+     partes    { nome: ler(api, dia, avisar, ctx, dados do dia) }: leitura pesada, só feita quando alguém abre uma aba que precisa dela: precisa(aba, f) -> [nomes]
+     montar    ({ dias: [{ dia, abrir(parte?) }], aba, f, hoje, agora, ctx }) -> { frase, cards, filtros, abas, blocos, notas }. Conta pura, sem rede
+   Os dados de cada dia ficam comprimidos, com um teto de memória: o que ninguém abre há mais tempo sai primeiro e é relido se alguém pedir. */
+const zlib = require('node:zlib'), { createHash } = require('node:crypto');
+const { somaDia } = require('../public/analiserecebcore.js');
+const TETO = 90 * 2 ** 20, TELAS = 40, ERRO_ESPERA = 20e3, VISTO = 30e3, VELHO = 10 * 60e3, FECHADO = 3 * 3600e3, DIA = /^\d{4}-\d{2}-\d{2}$/;
+const diasEntre = (de, ate) => { const l = []; for (let d = de; d <= ate && l.length < 400; d = somaDia(d, 1)) l.push(d); return l; };
+
+/** op = { api, agora: () => 'AAAA-MM-DD HH:MM:SS', relogio, lista: [módulos], ctx } */
+function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha) {
+  const M = new Map(lista.map((m) => [m.nome, m])), dias = new Map(), telas = new Map(), fila = []; let rodando = 0, usado = 0, numero = 0;
+  const chave = (m, dia, parte) => m.nome + '|' + dia + (parte ? '|' + parte : ''), abre = (g) => JSON.parse(zlib.gunzipSync(g.gz).toString()), padrao = (m) => (m.periodo.vivo ? ['agora', 'agora'] : m.periodo.padrao(agora().slice(0, 10))), dosDias = (m, de, ate) => (m.periodo.vivo ? ['agora'] : diasEntre(de, ate));
+  /** de quanto em quanto tempo vale perguntar de novo ao JMS se o dia mudou: os recentes a cada volta, os antigos quase nunca */
+  const ritmo = (m, dia) => { if (m.ritmo) return m.ritmo(dia, agora().slice(0, 10)); if (dia === 'agora') return VISTO; const h = agora().slice(0, 10); return dia >= somaDia(h, -1) ? VISTO : dia >= somaDia(h, -3) ? VELHO : FECHADO; };
+
+  function guardar(g, dados) {
+    const texto = JSON.stringify(dados), novo = createHash('sha256').update(texto).digest('hex').slice(0, 12); if (novo !== g.selo) { usado -= g.gz ? g.gz.length : 0; g.gz = zlib.gzipSync(texto, { level: 3 }); usado += g.gz.length; g.selo = novo; g.v = ++numero; }
+    if (usado > TETO) for (const [k, x] of [...dias].sort((a, b) => a[1].usado - b[1].usado)) { if (usado <= TETO) break; if (x === g || x.lendo || !x.gz) continue; usado -= x.gz.length; dias.delete(k); }
+  }
+  async function trabalhar(m, dia, g, parte) {
+    g.lendo = true;
+    try {
+      const avisar = (feito, de) => { g.passo = [feito, de]; }, pai = parte && dias.get(chave(m, dia)), marca = parte ? pai.selo : await m.marca(api, dia, ctx);
+      if (!g.gz || marca !== g.marca) { g.passo = [0, 0]; guardar(g, parte ? await m.partes[parte](api, dia, avisar, ctx, abre(pai)) : await m.ler(api, dia, avisar, ctx)); g.marca = marca; }
+      g.em = agora(); g.visto = relogio(); g.erro = '';
+    } catch (e) { g.erro = e.message; g.status = e.status; g.visto = relogio() - Math.max(0, ritmo(m, dia) - ERRO_ESPERA); g.falhou = relogio(); }
+    finally { g.lendo = false; g.passo = null; }
+  }
+  /** põe na fila; urgente = tem alguém esperando na tela: passa na frente e pode andar junto com a leitura de rotina */
+  function pedir(m, dia, urgente, parte) {
+    const k = chave(m, dia, parte); let g = dias.get(k); if (!g) dias.set(k, (g = { gz: null, em: '', visto: 0, v: 0, usado: relogio() })); if (g.lendo) return g;
+    const i = fila.findIndex((x) => x.g === g); if (i >= 0) { if (urgente && !fila[i].urgente) { fila[i].urgente = true; fila.sort((a, b) => b.urgente - a.urgente); } return g; }
+    if (g.falhou && relogio() - g.falhou < ERRO_ESPERA) return g; fila.push({ m, dia, g, parte, urgente: !!urgente }); fila.sort((a, b) => b.urgente - a.urgente); andar(); return g;
+  }
+  function andar() { while (fila.length && rodando < (fila[0].urgente ? 2 : 1)) { const x = fila.shift(); rodando++; trabalhar(x.m, x.dia, x.g, x.parte).finally(() => { rodando--; andar(); }); } }
+  const velho = (m, dia, parte) => { const g = dias.get(chave(m, dia, parte)); return !g || (!g.lendo && (parte ? !g.gz || g.marca !== dias.get(chave(m, dia)).selo : relogio() - g.visto >= ritmo(m, dia))); };
+
+  /** uma volta do vigia: confere o período que cada módulo mostra ao abrir. false = ainda tem coisa a ler */
+  function volta() { let falta = false; for (const m of M.values()) for (const d of dosDias(m, ...padrao(m)).reverse()) { if (velho(m, d)) pedir(m, d); const g = dias.get(chave(m, d)); if (!g.gz && !g.erro) falta = true; } return !falta; }
+  const dataBr = (d) => (d === 'agora' ? 'Situação de agora' : d.split('-').reverse().slice(0, 2).join('/'));
+
+  /** a tela de um módulo: { pronta, passos } enquanto lê; depois { texto, v } */
+  function ver(nome, { de, ate, aba = '', f = {}, v = '' } = {}) {
+    const m = M.get(nome); if (!m) throw new Falha(404, 'módulo não encontrado'); const [pd, pa] = padrao(m), hoje = agora().slice(0, 10); de = de || pd; ate = ate || pa;
+    if (!m.periodo.vivo && (!DIA.test(de) || !DIA.test(ate) || de > ate || ate > hoje || diasEntre(de, ate).length > m.periodo.max)) throw new Falha(400, `período inválido: escolha até ${m.periodo.max} dia(s)`);
+    const l = dosDias(m, de, ate), junta = (parte) => l.map((d) => { const g = velho(m, d, parte) ? pedir(m, d, true, parte) : dias.get(chave(m, d, parte)); g.usado = relogio(); return g; }), base = junta(), mais = base.every((g) => g.gz) && m.precisa ? m.precisa(aba, f) : [], extras = mais.map(junta), gs = [base, ...extras].flat(), falta = gs.filter((g) => !g.gz);
+    if (falta.length) { const ruim = falta.find((g) => g.status === 401); if (ruim) throw new Falha(401, ruim.erro); gs.forEach((g, i) => { if (!g.gz) pedir(m, l[i % l.length], true, mais[Math.floor(i / l.length) - 1]); });
+      return { pronta: false, passos: gs.length > 14 ? [{ n: 'Dias lidos no JMS', feito: gs.length - falta.length, de: gs.length, vai: true, erro: (falta.find((g) => g.erro) || {}).erro }] : gs.map((g, i) => ({ n: dataBr(l[i % l.length]) + (i >= l.length ? ' · ' + (m.nomes || {})[mais[Math.floor(i / l.length) - 1]] : ''), feito: g.gz ? 1 : g.passo && g.passo[1] ? g.passo[0] : 0, de: g.gz ? 1 : g.passo && g.passo[1] ? Math.max(g.passo[1], g.passo[0] + 1) : 1, vai: !!g.lendo, erro: g.erro || undefined })) }; }
+    const extra = m.extra ? m.extra(ctx) : '', selo = gs.map((g) => g.v).join('.') + '|' + extra + '|' + hoje, lidoEm = base.map((g) => g.em).sort()[0], k = JSON.stringify([nome, de, ate, aba, Object.entries(f).sort()]); let t = telas.get(k);
+    if (!t || t.selo !== selo) {
+      const d = m.montar({ dias: base.map((g, i) => ({ dia: l[i], abrir: (parte) => abre(parte ? extras[mais.indexOf(parte)][i] : g) })), de, ate, aba, f, hoje, agora: agora(), ctx });
+      t = { selo, corpo: JSON.stringify({ nome, de, ate, max: m.periodo.max, vivo: !!m.periodo.vivo, padrao: [pd, pa], ...d }) }; t.v = createHash('sha256').update(t.corpo).digest('hex').slice(0, 12); telas.delete(k); telas.set(k, t); if (telas.size > TELAS) telas.delete(telas.keys().next().value);
+    }
+    if (v === t.v) return { pronta: true, igual: true, v, lidoEm };
+    if (t.lidoEm !== lidoEm) { t.lidoEm = lidoEm; t.saida = { texto: `{"pronta":true,"v":"${t.v}","lidoEm":"${lidoEm}","tela":${t.corpo}}` }; }
+    return t.saida;
+  }
+  const recomecar = () => { for (const g of dias.values()) { g.falhou = 0; g.erro = ''; g.status = 0; } };
+  return { ver, volta, recomecar, estado: () => ({ dias: dias.size, mb: Math.round(usado / 2 ** 20), fila: fila.length }), tem: (n) => M.has(n) };
+}
+module.exports = { criarModulos, diasEntre };

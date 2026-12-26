@@ -49,12 +49,12 @@ function linhasPiso(listas, hoje, agora) {
 }
 /** listas: dia -> { b: linhas, fora }; faltam: dias que ainda não foram lidos até o fim */
 function somarPiso(listas, dias, hoje, faltam) {
-  const r = { v: PEND, at: Date.now(), total: 0, conferidas: 0, porTipo: { saca: 0, sor: 0, dws: 0, rej: 0 }, porTurno: { T1: 0, T2: 0, T3: 0 }, porDia: dias.map((dia, idade) => ({ dia, idade, n: 0 })), antigas: 0, porBase: {}, sacas: 0, faltamDias: faltam, semProc: 0, problema: 0, semBipe: 0 }, sacas = new Set();
+  const r = { v: PEND, at: Date.now(), total: 0, conferidas: 0, porTipo: { saca: 0, sor: 0, dws: 0, rej: 0 }, porTurno: { T1: 0, T2: 0, T3: 0 }, porDia: dias.map((dia, idade) => ({ dia, idade, n: 0 })), antigas: 0, porBase: {}, porBaseE: {}, lotes: [], sacas: 0, faltamDias: faltam, semProc: 0, problema: 0, semBipe: 0 }, sacas = new Map();   // porBaseE = das remessas de cada base, as ensacadas (em lote BR…), o resto está solto; lotes = as bases que cada saca traz
   for (const { idade, l } of linhasPiso(listas, hoje, r.at)) for (const x of l) {
     const [, ms, tipo, saca, conf, dest, , o] = x; if (tipo === 'des') { r.semProc++; continue; }
-    r.total++; r.porTipo[tipo]++; r.porTurno[turno(ms)]++; if (idade < DIAS_PISO) r.porDia[idade].n++; else r.antigas++; if (saca) sacas.add(saca); if (conf || recenteDe(x, r.at)) r.conferidas++; if (o && o.p) r.problema++; r.porBase[dest || ''] = (r.porBase[dest || ''] || 0) + 1;
+    r.total++; r.porTipo[tipo]++; r.porTurno[turno(ms)]++; if (idade < DIAS_PISO) r.porDia[idade].n++; else r.antigas++; if (tipo === 'saca') r.porBaseE[dest || ''] = (r.porBaseE[dest || ''] || 0) + 1; if (saca) (sacas.get(saca) || sacas.set(saca, new Set()).get(saca)).add(dest || ''); if (conf || recenteDe(x, r.at)) r.conferidas++; if (o && o.p) r.problema++; r.porBase[dest || ''] = (r.porBase[dest || ''] || 0) + 1;
   }
-  for (const d in listas) for (const x of listas[d].fora) if (semCarga(x)) r.semBipe++; r.sacas = sacas.size; return r;
+  for (const d in listas) for (const x of listas[d].fora) if (semCarga(x)) r.semBipe++; r.sacas = sacas.size; r.lotes = [...sacas.values()].map((s) => [...s]); return r;
 }
 // IDs dos veículos (número da tarefa no bipe): [id, remessas, sacas, 1º bipe, último bipe, parada anterior/próxima]
 /** caminhões de verdade do dia: 50 bipes ou mais. Em 24/12/2026 havia 258 viagens nos bipes de descarga, e 227 delas eram antigas, com 1 a 41 pacotes soltos */

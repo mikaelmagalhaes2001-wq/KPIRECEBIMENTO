@@ -36,7 +36,7 @@
       : p.sit === 'semTechis' ? (p.ruim ? 'A hora da Techis não cabe na viagem: não dá para comparar' : 'Techis sem hora de chegada: não dá para comparar') : '';
   }
   /** a mesma coisa em poucas palavras, para a TV e a tabela */
-  const dizCurto = (p) => (p.sit === 'longe' ? `Check-in sem chegada: a ${p.km} km` : p.sit === 'semTechis' ? 'Techis sem hora de chegada' : p.sit === 'sem' ? 'Chegou sem check-in' : diz(p));
+  const dizCurto = (p) => (p.sit === 'longe' ? `Check-in sem chegada: a ${p.km} km` : p.sit === 'semTechis' ? (p.ruim ? 'Techis com hora impossível' : 'Techis sem hora de chegada') : p.sit === 'depois' ? `Check-in ${dura(p.dif)} após chegar` : p.sit === 'sem' ? 'Chegou sem check-in' : diz(p));
   /** hora curta: só HH:MM quando é do dia de agora */
   const curta = (h, agora) => (!h ? '—' : (agora && h.slice(0, 10) === agora.slice(0, 10) ? '' : h.slice(8, 10) + '/' + h.slice(5, 7) + ' ') + h.slice(11, 16));
   /** os dois horários em evidência (o visual está em menu.css, que toda página carrega). Só recebe hora e número: nada aqui vem de texto digitado. ≤ = já estava no pátio nessa hora, mas pode ter chegado antes */
