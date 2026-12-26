@@ -227,7 +227,7 @@ function avisos(s) {
     if (p.sorterFontes && p.sorterFontes.vivo && s.horas.some((h) => p.horas[h].f === 'vivo')) l.push('<b>Lendo o resultado do sorter:</b> o rejeito das horas marcadas com “lendo” aparece em instantes.');
     if (s.v === VERSAO && s.rec.semAqui && !s.rec.semAnterior && !s.jms.faltam) l.push(s.aoVivo ? 'O recebido ainda pode cair um pouco: falta conferir os pacotes que já estavam no CGE e passaram de novo.' : 'Este dia foi lido sem conferir os pacotes que já estavam no CGE e passaram de novo: o recebido pode estar cerca de 1% acima.');
     if (s.jms.inexatos) l.push(`<b>${plural(s.jms.inexatos, 'bloco de 10 minutos', 'blocos de 10 minutos')}</b> ${s.jms.inexatos === 1 ? 'que o JMS não entregou inteiro: será relido' : 'que o JMS não entregou inteiros: serão relidos'}.`);
-    if (s.v === VERSAO && s.rec.semAnterior && !s.jms.faltam) l.push('O recebido ainda pode cair um pouco: falta ler o dia anterior, para não contar de novo o que já tinha chegado nele.');
+    if (s.v === VERSAO && s.rec.semAnterior && !s.jms.faltam) l.push('O recebido ainda pode cair um pouco: falta conferir os pacotes que já estavam no CGE, para não contar de novo.');
     if (!s.jms.faltam && s.aoVivo && !s.rec.total && !p.total && !s.car.total) l.push('<b>Nenhum bipe neste período até agora.</b> Use ‹ para ver o dia anterior.');
   }
   $('aviso').hidden = !l.length; por($('aviso'), l.join(' ')); const e = falhou || (s && s.jms.erro && !/token/i.test(s.jms.erro) ? 'O JMS falhou na última leitura: ' + s.jms.erro + '. Tento de novo sozinho.' : ''); $('erro').hidden = !e; $('erro').textContent = e;
@@ -239,7 +239,7 @@ function carga() {
   if (abertoDia === selDia) return; const d = dia && dia.dia === selDia ? dia : null, lido = !!d && d.v === VERSAO && !d.jms.faltam, ant = lido && d.rec.semAnterior; if (!ant) esperaAnt = 0; else if (!esperaAnt) esperaAnt = Date.now();
   const n = d && d.v === VERSAO ? d.jms.blocos || 1 : 1, erro = d && d.jms.erro && !/token/i.test(d.jms.erro) ? d.jms.erro : '', pronto = cedo() || (lido && (!ant || Date.now() - esperaAnt > 6 * 60e3)), P = prog && prog.fase && prog.total ? `${fmt(prog.feito)} de ${fmt(prog.total)}` : 'lendo';
   if (!pronto && Carga.aberta()) { const de = abertoDia; Carga.cobrir('prod'); if (de) Carga.voltar('Voltar para ' + br(de), () => { selDia = de; selT = 'dia'; aplicar().then(() => Carga.por('prod', [], true)); }); }   // já estava lido: abre na hora
-  Carga.por('prod', [{ n: `Bipes de ${br(selDia)} no JMS: descarga, produção e carregamento`, feito: cedo() ? n : d && d.v === VERSAO ? n - d.jms.faltam : 0, de: n, erro }, { n: 'Recebido do dia anterior, para não contar duas vezes', feito: cedo() || (lido && !ant) ? 1 : 0, de: 1, nota: ant ? P : 'na fila' }], pronto); if (pronto) abertoDia = selDia;
+  Carga.por('prod', [{ n: `Bipes de ${br(selDia)} no JMS: descarga, produção e carregamento`, feito: cedo() ? n : d && d.v === VERSAO ? n - d.jms.faltam : 0, de: n, erro }, { n: 'Pacotes que já estavam no CGE, para não contar duas vezes', feito: cedo() || (lido && !ant) ? 1 : 0, de: 1, nota: ant ? P : 'na fila' }], pronto); if (pronto) abertoDia = selDia;
 }
 /** o piso só aparece quando os três dias foram lidos e quase todas as remessas paradas foram conferidas no histórico do JMS */
 const pisoPronto = () => !!piso && !piso.faltamDias.length && (!piso.total || piso.conferidas / piso.total >= 0.95);

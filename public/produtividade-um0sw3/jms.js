@@ -22,7 +22,7 @@ const Jms = {
   backlog: (token) => Jms.pedir('/api/backlog', { headers: { authToken: token } }),
   /** a regra dos grupos de embarque, a mesma da Ordem de descarga: { base: [grupo, doca] } */
   grupos: async (token) => (await Jms.pedir('/api/grupos', { headers: { authToken: token } })).bases,
-  /** { pronto, l: [remessas] }: bipadas neste dia e que já estavam no CGE antes do dia anterior; a TV e o Início fazem a mesma conta (servidor/recebidos.js) */
+  /** { pronto, l: [remessas] }: bipadas neste dia e que já estavam no CGE antes dele; a TV e o Início fazem a mesma conta (servidor/recebidos.js) */
   jaEstavam: (token, dia) => Jms.pedir('/api/recebidos?dia=' + dia, { headers: { authToken: token } }),
   /** números oficiais do sorter por hora, de até 3 dias do calendário (/api/sorter) */
   async sorter(token, dias) {

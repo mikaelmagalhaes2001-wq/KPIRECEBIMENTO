@@ -81,7 +81,7 @@
   const cabeGps = (h, saiu, teto) => H.cabe(h, saiu, teto);
   /** em que pé o caminhão está: { sit, fSit, fim, parado }. Quem diz é o JMS. RECEBENDO (descg) começa no deslacre e só termina quando o JMS mostra o fim da descarga da
       operação (pedido de 25/12/2026). Esse campo só é preenchido em metade das viagens (27 de 54, de 21 a 24/12/2026), então quem já parou e ninguém finalizou continua em
-      Recebendo com "parado": a hora do término na planilha ou, sem ela, do último bipe, se já veio quase tudo ou passou das 5 h do deslacre e há 1 h não entra bipe.
+      Recebendo com "parado": a hora do término na planilha ou, sem ela, do último bipe, se já veio quase tudo ou passou das 5 h do deslacre e há 1 h não entra bipe. Pacote solto (menos de 50 depois de 1 h parado) não é a descarga voltando: b.cheio, do servidor.
       O volume dele fica no dia em que parou. Sem deslacre nem bipe no JMS, responde a planilha */
   function situar(x, j, b, agora, prev) {
     const p = x ? x.sit : '', bipando = !!b && b.q >= DOCA_BIPES, desl = (j && j.deslacre) || '', de = (sit, fSit, fim, parado) => ({ sit, fSit, fim: fim || '', parado: parado || '' });
@@ -91,7 +91,7 @@
     if (!desl && x && x.fim) return de('feito', 'planilha', x.fim);
     if (!desl && p === 'feito') return de('feito', 'planilha');
     if (!desl && !bipando) return de(p || 'viaj', p ? 'planilha' : 'JMS');
-    const mudo = !b || !b.ult || entre(b.ult, agora) >= PAROU_MIN, fimP = x && x.fim && mudo ? x.fim : '', sozinho = bipando && mudo && ((prev > 0 && b.q >= prev * QUASE_TUDO) || (desl && entre(desl, agora) >= ENC_PRAZO_MIN)) ? b.ult : '';
+    const ult = b ? b.cheio || b.ult : '', mudo = !ult || entre(ult, agora) >= PAROU_MIN, fimP = x && x.fim && mudo ? x.fim : '', sozinho = bipando && mudo && ((prev > 0 && b.q >= prev * QUASE_TUDO) || (desl && entre(desl, agora) >= ENC_PRAZO_MIN)) ? ult : '';
     return de('descg', 'JMS', '', fimP || sozinho);
   }
   /** a descarga acabou? pelo JMS ou parada sem ninguém finalizar */
@@ -304,6 +304,6 @@
     return [...m.values()];
   }
 
-  const API = { situar, controleDe, acabou, fimDe, emDoca, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, previsao, juntar, conta, pertence, cartoes, aCaminho, agoraNoCge, fila, foraDaPlanilha, cruzar, conhecem, durar, alertas };
+  const API = { situar, controleDe, acabou, fimDe, emDoca, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, DOCA_BIPES, PAROU_MIN, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, previsao, juntar, conta, pertence, cartoes, aCaminho, agoraNoCge, fila, foraDaPlanilha, cruzar, conhecem, durar, alertas };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.TV = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -124,10 +124,10 @@ async function conferirPiso(hoje, abortar) {
 // ---------- remessas com descarga no dia: não contam de novo como recebidas no dia seguinte ----------
 const lerVeio = async (dia) => { const l = await Guarda.ler('veio:' + dia); return l && l.k === chaveTurnos() ? l : null; };
 const ANTES = { dia: '', em: 0, set: null };               // a do último dia usado, para não reler a cada ciclo
-/** o que já estava no CGE = descarga no dia anterior + a lista do servidor (guardada: ele a esquece ao reiniciar) */
+/** o que já estava no CGE = a lista do servidor (guardada: ele a esquece ao reiniciar) + a descarga do dia anterior, se este aparelho já a leu. Uma das duas basta para contar */
 async function antesDe(dia) {
-  const v = await daVespera(dia); if (!v) return v; const a = await Guarda.ler('aqui:' + dia), s = a && a.k === chaveTurnos() ? new Set(a.l) : null;
-  return { semAqui: !s, has: (b) => v.has(b) || !!s && s.has(b), get: (b) => v.get(b) };
+  const v = await daVespera(dia), a = await Guarda.ler('aqui:' + dia), s = a && a.k === chaveTurnos() ? new Set(a.l) : null; if (!v && !s) return undefined;
+  return { semAqui: !s, has: (b) => (!!s && s.has(b)) || (!!v && v.has(b)), get: (b) => (v ? v.get(b) : undefined) };
 }
 async function buscarAqui(dia) {
   if (dia < somaDia(diaAtualOp(), -1) || dia > diaAtualOp()) return;

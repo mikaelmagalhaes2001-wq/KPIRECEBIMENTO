@@ -51,6 +51,14 @@ test('TV: previsto = antes + hoje + pendente + faltou + sem conta, em qualquer d
   for (const esc of ['DIA', 'T1', 'T2', 'T3']) for (const dia of [D, '2026-12-24', '2026-12-23']) { const x = R.cartoes(l, dia, esc, D); assert.equal(x.previsto, x.antes + x.noPrevisto + x.pendente + x.faltou + x.semConta, dia + ' ' + esc); }
 });
 
+test('TV: pacote solto não reabre caminhão que já parou: 5 bipes hoje não trazem para o dia a carga descarregada há dois dias', () => {
+  const { contar } = require('../servidor/descargas.js'), bipes = (n, h, k = 0) => Array.from({ length: n }, (_, i) => ({ billCode: String(888000000000000 + k + i), scanTime: `${h}:${String(i % 60).padStart(2, '0')}` })), j = { deslacre: '2026-12-24 03:44:00' }, x = (b, agora) => R.situar(null, j, b, agora, 1000);
+  const velho = bipes(900, '2026-12-24 05:10'), b = contar(velho.concat(bipes(5, '2026-12-26 08:00', 5000))); assert.deepEqual([b.q, b.ult.slice(0, 13), b.cheio], [905, '2026-12-26 08', '2026-12-24 05:10:59']);
+  const s = x(b, '2026-12-26 08:10:00'); assert.deepEqual([s.sit, s.parado], ['descg', '2026-12-24 05:10:59'], 'continua em Recebendo, no dia em que parou');
+  const volta = contar(velho.concat(bipes(60, '2026-12-26 08:00', 5000))); assert.equal(x(volta, '2026-12-26 08:10:00').parado, '', 'com 50 ou mais a descarga voltou mesmo'); assert.equal(x(volta, '2026-12-26 09:30:00').parado, '2026-12-26 08:00:59');
+  const pouco = contar(bipes(10, '2026-12-26 08:00')); assert.equal(pouco.cheio, pouco.ult, 'começo de descarga: vale o último bipe'); assert.equal(contar([]).cheio, '');
+});
+
 test('TV: quem está na doca, no pátio e a caminho sai de uma conta só, e bate com a Ordem de descarga', () => {
   const agora = R.agoraBR(), hoje = R.diaOp(agora), l = R.juntar(cheio.dados, agora), x = R.agoraNoCge(l, hoje, []), O = require('../public/ordem-descarga/regras.js'), o = O.calcular(R.juntar(cheio.dados, agora, null, true), {}, agora, {}, []), ids = (y) => y.map((z) => (z.v || z).id).sort();
   assert.equal(x.doca.length, x.descarregando.length + x.parados.length); assert.deepEqual(ids(x.patio), ids(o.patio)); assert.deepEqual(ids(x.vem), ids(o.caminho)); assert.ok(x.vem.length && x.patio.length && x.doca.length); assert.equal(x.vem.length + x.depois.length, R.aCaminho(l, hoje, 'DIA', hoje).length);
@@ -68,7 +76,7 @@ test('recebidos do dia: cada pacote uma vez, sem o que já estava no CGE (dia an
   bipar('2026-12-26 07:04:00', N(5)); bipar('2026-12-26 07:05:00', N(6)); bipar('2026-12-26 07:06:00', N(7), 'DESCONHECIDO');   // sem caminhão: quem responde é o histórico
   const viu = (v, n) => (v !== 'A' ? null : n === Number(N(4)) ? R.ms('2026-12-23 09:00:00') / 1000 : R.ms('2026-12-26 07:00:00') / 1000), rec = criarRecebidos(bipes, () => R.ms(br) + 3 * 3600e3);
   assert.deepEqual(rec.ver().dias, {}, 'nada antes de ler'); assert.ok(rec.ver().lidos[0] < rec.ver().lidos[1]); await rec.ler(null, viu);
-  assert.deepEqual(rec.ver().dias['2026-12-26'], { total: 4, turnos: { T1: 3, T2: 0, T3: 1 }, semVeiculo: 1 }); assert.equal(rec.ver().lidos[0], rec.ver().lidos[1]); assert.deepEqual(perguntas.sort(), [N(5), N(6), N(7)]); assert.deepEqual(rec.jaEstavam('2026-12-26').sort(), [N(4), N(6)], 'o que a Produtividade também tira'); assert.equal(rec.ver().dias['2026-12-25'], undefined, 'ontem só com a conta feita');
+  assert.deepEqual(rec.ver().dias['2026-12-26'], { total: 4, turnos: { T1: 3, T2: 0, T3: 1 }, semVeiculo: 1 }); assert.equal(rec.ver().lidos[0], rec.ver().lidos[1]); assert.deepEqual(perguntas.sort(), [N(5), N(6), N(7)]); assert.deepEqual(rec.jaEstavam('2026-12-26').sort(), [N(3), N(4), N(6)], 'o que a Produtividade também tira'); assert.equal(rec.ver().dias['2026-12-25'], undefined, 'ontem só com a conta feita');
   const antes = pedidos.length; bipar('2026-12-26 08:01:00', N(8), 'A'); br = '2026-12-26 08:06:00'; await rec.ler(null, viu); assert.equal(rec.ver().dias['2026-12-26'].total, 5); assert.ok(pedidos.length - antes < 8, 'só relê os blocos que ainda mudam');
   br = '2026-12-26 22:10:00'; bipar('2026-12-26 21:55:00', N(9)); await rec.ler(null, viu); assert.equal(rec.ver().dias['2026-12-26'].total, 6, 'bipe que chegou atrasado ao JMS entra no dia dele'); assert.equal(rec.ver().dias['2026-12-27'].total, 0, 'às 22h começa outro dia');
 });
@@ -86,7 +94,7 @@ test('TV: recebido sai dos bipes do JMS: cada pacote uma vez, sem etiqueta de sa
 test('TV: contagem dos bipes por dia e turno da operação (o dia começa às 22h)', () => {
   const x = (billCode, scanTime, scanUser) => ({ billCode, scanTime, scanUser });
   assert.deepEqual(contar([x('1', '2026-12-24 21:59:59'), x('2', '2026-12-24 22:00:00'), x('2', '2026-12-25 07:00:00'), x('3', '2026-12-25 06:00:00'), x('4', '2026-12-25 05:00:00', 'BALANCA CGE 01'), x('5', '2026-12-25 05:10:00', 'BALANÇA CGE 01'), x('5', '2026-12-25 15:00:00', 'COLETOR'), x('BR00000000001', '2026-12-25 05:00:00'), x('', '2026-12-25 05:00:00'), x('9', '')]),
-    { q: 5, t: { '2026-12-24 T2': 1, '2026-12-25 T3': 3, '2026-12-25 T1': 1 }, ini: '2026-12-24 21:59:59', ult: '2026-12-25 06:00:00' });
+    { q: 5, t: { '2026-12-24 T2': 1, '2026-12-25 T3': 3, '2026-12-25 T1': 1 }, ini: '2026-12-24 21:59:59', ult: '2026-12-25 06:00:00', cheio: '2026-12-25 06:00:00' });
 });
 
 test('TV: a lista de bipes só é relida quando o total muda, e a secundária junta os dois endereços', async () => {

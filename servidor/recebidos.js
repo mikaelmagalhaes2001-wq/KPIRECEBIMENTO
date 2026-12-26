@@ -61,8 +61,8 @@ function criarRecebidos(bipes, relogio = Date.now) {
       const br = R.agoraBR(relogio()), agora = ms(br), hoje = R.diaOp(br), d = abrir(hoje), o = abrir(R.somaDia(hoje, -1)), falta = (x) => inicios(x, agora).filter((t) => !x.blocos.has(t) && agora - t > 60e3).length, de = inicios(d, agora).length + inicios(o, agora).length + 1;
       return { em, lidos: [de - falta(d) - falta(o) - (d.pronto ? 0 : 1), de], dias: Object.fromEntries([d, o].filter((x) => x.pronto).map((x) => [x.dia, { total: x.novas, turnos: { ...x.turnos }, semVeiculo: x.semVeiculo }])) };
     },
-    /** pacotes bipados neste dia que já estavam no CGE, menos os do dia anterior (que a Produtividade já tira) */
-    jaEstavam(dia) { const d = dias.get(dia), o = dias.get(R.somaDia(dia, -1)); return d ? [...d.velhas].filter((n) => !(o && o.p.has(n)) && (n > 0 || d.nomes.has(n))).map((n) => (n < 0 ? d.nomes.get(n) : String(n))) : []; }
+    /** pacotes bipados neste dia que já estavam no CGE: a Produtividade os tira da conta dela sem precisar ler o dia anterior */
+    jaEstavam(dia) { const d = dias.get(dia); return d ? [...d.velhas].filter((n) => n > 0 || d.nomes.has(n)).map((n) => (n < 0 ? d.nomes.get(n) : String(n))) : []; }
   };
 }
 module.exports = { criarRecebidos };
