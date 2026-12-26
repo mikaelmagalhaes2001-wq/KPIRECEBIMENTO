@@ -46,7 +46,7 @@ async function planilha(linhas, cab = ['No.', 'Waybill No.', 'feeding time', 'di
   const w = new ExcelJS.Workbook(), a = w.addWorksheet('Sheet1'); a.addRow(cab); linhas.forEach(([e, d, x], i) => a.addRow([String(i + 1), '888' + i, e, d, x]));
   return new Blob([await w.xlsx.writeBuffer()]);
 }
-const c = vm.createContext({ Blob, DecompressionStream, TextDecoderStream, TextDecoder }); vm.runInContext(['calculo.js', 'planilha.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + ';globalThis.api = { lerTrace, somadorTrace, juntarSorter, aplicarSorter, sorterDoJms, janelaDia };', c);
+const c = vm.createContext({ Blob, DecompressionStream, TextDecoderStream, TextDecoder }); vm.runInContext(['calculo.js', 'planilha.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + ';globalThis.api = { lerTrace, somadorTrace, juntarSorter, aplicarSorter, sorterDoJms, janelaDia, turno };', c);
 const { api } = c, DIA = '2026-01-10', [ini, fim] = api.janelaDia(DIA);
 const ler = async (linhas, em = fim) => { const s = api.somadorTrace(); await api.lerTrace(await planilha(linhas), s.peca); return new Map([...s.fim(em)].map(([k, v]) => [k, api.juntarSorter(undefined, v)])); };
 const resumo = (sc) => { const h = [ini, ini + 8 * 3600e3, fim - 3600e3]; return api.aplicarSorter({ dia: DIA, horas: h, prod: { manual: 5, rejManual: 2, horas: Object.fromEntries(h.map((x, i) => [x, { manual: i ? 0 : 5, rejManual: i ? 2 * (i === 1) : 0 }])) } }, sc); };
@@ -86,6 +86,15 @@ test('rejeito do sorter ao vivo: na hora que o oficial ainda não tem, vem do re
   const H = 3600e3, horas = Array.from({ length: 24 }, (_, i) => ini + i * H), sj = api.sorterDoJms(DIA, { a: { dia: '2026-01-09', em: ini + H, fechado: false, h: {}, vivo: { falta: 0, h: { 22: { tot: 90, abn: 9, blk: 2 } } } }, b: { dia: DIA, em: ini + H, fechado: false, h: {} } });
   const p = api.aplicarSorter({ dia: DIA, horas, prod: { manual: 0, rejManual: 0, vivo: { [ini]: 100, [ini + H]: 50 }, horas: Object.fromEntries(horas.map((x) => [x, { manual: 0, rejManual: 0 }])) } }, undefined, sj).prod;
   assert.deepEqual([p.sorterTotal, p.rejSorter, p.bloqueio, p.horas[ini].f, p.horas[ini + H].f, p.sorterOk], [150, 9, 2, 'agora', 'vivo', false]);
+});
+
+test('turnos: a mesma hora cai no mesmo turno na TV, no Expedido, na Curva e na Produtividade (T1 06h às 13h, T2 13h às 22h, T3 22h às 06h)', () => {
+  const R = require('../public/tv-q7m4xk/regras.js'), E = require('../public/expedido-n5qnad/core.js'), C = require('../public/curva-chegada/regras.js'), D = '2026-01-10';
+  for (let h = 0; h < 24; h++) for (const m of ['00:00', '59:59']) {
+    const s = `${D} ${String(h).padStart(2, '0')}:${m}`, t = h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; assert.deepEqual([R.turno(s), E.turno(s), 'T' + (C.turno(s) + 1), api.turno(new Date(s.replace(' ', 'T')).getTime())], [t, t, t, t], s);
+    const dia = R.diaOp(s); for (const k of ['T1', 'T2', 'T3']) { const j = R.janela(dia, k); assert.equal(s >= j.ini && s < j.fim, k === t, `${s} na janela do ${k}`); }
+  }
+  assert.deepEqual(E.TURNOS.map((x) => x[1]), ['06h às 13h', '13h às 22h', '22h às 06h']);
 });
 
 test('planilha do sorter: data do Excel serve; arquivo errado é explicado', async () => {

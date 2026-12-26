@@ -5,7 +5,7 @@
    EM QUE PÉ estão (pátio, doca, terminado): JMS pelo deslacre, pelo fim da descarga e pelos bipes; o STATUS da planilha só vale onde o JMS não diz nada (25/12/2026).
    RECEBIDO: bipes de descarga da viagem no JMS, na hora de cada bipe; sem eles, a QTD RECEBIDA da planilha, na hora do término. A QTD PREVISTA nunca passa por
    recebido: nas finalizadas de 21 a 25/12/2026 ela somava 23% a mais do que chegou de verdade.
-   O dia da operação vai das 22:00 da véspera às 22:00: T3 = 22h às 06h, T1 = 06h às 14h, T2 = 14h às 22h. */
+   O dia da operação vai das 22:00 da véspera às 22:00: T3 = 22h às 06h, T1 = 06h às 13h, T2 = 13h às 22h, como em todo o sistema. */
 (function (root) {
   const H = typeof module === 'object' && module.exports ? require('../chegada.js') : root.CHEGADA;
   const CGE = { lat: -19.8985, lng: -44.0615 };   // média das 34 chegadas reais que a Techis registrou no pátio (dez/2026); o ponto antigo da extensão ficava 3 km ao lado
@@ -29,12 +29,12 @@
 
   // ---------- dia e turno ----------
   const diaOp = (s) => soma(s, ADIANTA_MIN).slice(0, 10);
-  const turno = (s) => { const h = Number(s.slice(11, 13)); return h >= 6 && h < 14 ? 'T1' : h >= 14 && h < 22 ? 'T2' : 'T3'; };
+  const turno = (s) => { const h = Number(s.slice(11, 13)); return h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; };
   const noDia = (s, dia, esc) => !!s && diaOp(s) === dia && (esc === 'DIA' || turno(s) === esc);
   /** turno em que um horário conta no dia: o que é de antes do dia já estava pendente quando ele começou (T3) */
   const turnoNoDia = (s, dia) => (diaOp(s) < dia ? 'T3' : turno(s));
   /** começo e fim do dia (ou do turno) da operação */
-  const janela = (dia, esc) => { const i = somaDia(dia, -1) + ' 22:00:00', de = { DIA: 0, T3: 0, T1: 480, T2: 960 }[esc], n = esc === 'DIA' ? 1440 : 480; return { ini: soma(i, de), fim: soma(i, de + n) }; };
+  const janela = (dia, esc) => { const i = somaDia(dia, -1) + ' 22:00:00', [de, n] = { DIA: [0, 1440], T3: [0, 480], T1: [480, 420], T2: [900, 540] }[esc]; return { ini: soma(i, de), fim: soma(i, de + n) }; };
 
   // ---------- planilha ----------
   function hora(x) {

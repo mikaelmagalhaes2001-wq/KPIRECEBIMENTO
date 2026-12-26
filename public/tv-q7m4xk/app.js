@@ -110,7 +110,7 @@
   // ---------- recebido por turno ----------
   function turnos() {
     const el = $('horas'), W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
-    const L = [['DIA', W < 420 ? 'Dia' : 'Dia todo', ''], ['T1', 'T1', '06h às 14h'], ['T2', 'T2', '14h às 22h'], ['T3', 'T3', '22h às 06h']], v = L.map(([k]) => R.cartoes(l, dia, k, hoje, C.recebidos())), mx = Math.max(1, ...v.map((x) => x.previsto));
+    const L = [['DIA', W < 420 ? 'Dia' : 'Dia todo', ''], ['T1', 'T1', '06h às 13h'], ['T2', 'T2', '13h às 22h'], ['T3', 'T3', '22h às 06h']], v = L.map(([k]) => R.cartoes(l, dia, k, hoje, C.recebidos())), mx = Math.max(1, ...v.map((x) => x.previsto));
     const topo = 52, pe = 50, alt = H - topo - pe, base = topo + alt, vao = 18, passo = (W - vao) / 4, g = passo * 0.86, w = g / 2 - 3, tam = Math.max(12, Math.min(26, w / 2.9));
     const t = (x, y, s, cls, anc, st) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="${cls}" text-anchor="${anc || 'middle'}"${st ? ` style="${st}"` : ''}>${s}</text>`, r = (x, y, a, b, cor) => `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${a.toFixed(1)}" height="${b.toFixed(1)}" rx="3" fill="${cor}"/>`;
     let s = r(4, 5, 12, 12, 'var(--previsto)') + t(22, 16, 'previsto', 'leg', 'start') + r(110, 5, 12, 12, 'var(--ok)') + t(128, 16, 'recebido', 'leg', 'start') + (W > 480 ? t(206, 16, '% = do previsto, o que já entrou', 'leg', 'start') : '');

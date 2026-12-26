@@ -19,11 +19,11 @@
   const msBR = (s) => { const m = /(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(?::(\d\d))?/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] + 3, +m[5], +(m[6] || 0)) : null; };
   const agoraBR = (ms) => new Date((ms === undefined ? Date.now() : ms) - 3 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
   const somaDia = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
-  // dia operacional: das 06:00 às 06:00 do dia seguinte; T1 06-14, T2 14-22, T3 22-06 (a madrugada é do T3 do dia anterior)
+  // dia operacional: das 06:00 às 06:00 do dia seguinte; T1 06-13, T2 13-22, T3 22-06 (a madrugada é do T3 do dia anterior)
   const VIRA = 6;
   const diaOp = (s) => { const m = msBR(s); return m === null ? '' : agoraBR(m - VIRA * 3600e3).slice(0, 10); };
-  const TURNOS = [['T1', '06h às 14h'], ['T2', '14h às 22h'], ['T3', '22h às 06h']];
-  const turno = (s) => { const m = msBR(s); if (m === null) return ''; const h = Number(agoraBR(m).slice(11, 13)); return h >= 6 && h < 14 ? 'T1' : h >= 14 && h < 22 ? 'T2' : 'T3'; };
+  const TURNOS = [['T1', '06h às 13h'], ['T2', '13h às 22h'], ['T3', '22h às 06h']];
+  const turno = (s) => { const m = msBR(s); if (m === null) return ''; const h = Number(agoraBR(m).slice(11, 13)); return h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; };
   const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
   /** lê uma lista em uma página só (paginando, o JMS repete umas linhas e pula outras); se não couber, divide o período */

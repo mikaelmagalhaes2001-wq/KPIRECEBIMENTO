@@ -337,7 +337,7 @@
   /** os três turnos sempre na tela, pela hora do deslacre */
   const porTurno = (dir) => { const l = agrupar(dir, (t, p, c) => [[E.turno(c.deslacre), c]]); return E.TURNOS.map(([k, h]) => Object.assign(l.find((g) => g.k === k) || vazio(), { k: k + ' · ' + h, espera: naoComecou(k) })); };
   /** olhando só o dia de hoje: turno que ainda vai abrir (o dia abre no T1 às 06h; o T3 é o da noite de hoje, até as 06h de amanhã) */
-  const naoComecou = (k) => { const h = hoje(), um = S.aba === 'tv' || (diaTela() === h && (S.aba === 'painel' || $('de').value === h)); return um && k > E.turno(E.agoraBR()) ? 'começa às ' + (k === 'T2' ? '14h' : '22h') : ''; };
+  const naoComecou = (k) => { const h = hoje(), um = S.aba === 'tv' || (diaTela() === h && (S.aba === 'painel' || $('de').value === h)); return um && k > E.turno(E.agoraBR()) ? 'começa às ' + (k === 'T2' ? '13h' : '22h') : ''; };
   const ord = (l) => l.sort((x, y) => y.falta - x.falta || y.aberto - x.aberto);
   const porOrigem = () => ord(agrupar('chega', (t, p, c) => [[p.origem, c]]));
   const porDestino = () => ord(agrupar('sai', (t, p) => p.grupos.filter((g) => g.deslacre).map((g) => [g.destino, { [E.situacao(t, p, g).fechado ? 'falta' : 'aberto']: g.itens.length }]))).filter((g) => g.falta || g.aberto);
