@@ -1,0 +1,81 @@
+'use strict';
+/* KPI RECEBIMENTO e EXPEDIDO E NÃO CHEGOU, lidos pelo servidor (somente leitura). As contas são as das páginas (public/analiserecebcore.js e public/expedido-n5qnad/core.js); aqui só muda quem lê:
+   um lê, todos recebem pronto. Antes cada aparelho lia as mesmas viagens no JMS ao abrir a página.
+   A página pede "o que mudou desde a última vez" e guarda; o que saiu do JMS (viagem cancelada) vem numa lista à parte. */
+const A = require('../public/analiserecebcore.js'), E = require('../public/expedido-n5qnad/core.js'), { linha } = require('./curva.js');
+const MIN = 60e3, JUNTAS = 5, IDS_TECHIS = 40, MESES = 3, SEMANA = 7;
+
+/** f em cada item, n por vez. Token recusado para tudo; outro erro conta como falha e segue */
+async function emFila(l, n, f) { let i = 0, falhas = 0; await Promise.all(Array.from({ length: Math.min(n, l.length) }, async () => { while (i < l.length) { const x = l[i++]; try { await f(x); } catch (e) { if (e.status === 401) { i = l.length; throw e; } falhas++; } } })); return falhas; }
+
+/** o que as páginas guardam, com a hora em que cada coisa mudou */
+function criarBau(relogio) {
+  const m = new Map(), idas = new Map(); let ult = 0; const hora = () => (ult = Math.max(relogio(), ult + 1));   // sempre crescente: duas gravações no mesmo instante não se confundem
+  return {
+    tem: (k) => m.has(k), ler: (k) => (m.get(k) || {}).v, por(k, v) { const t = JSON.stringify(v), a = m.get(k); if (a && a.t === t) return false; m.set(k, { v, t, em: hora() }); idas.delete(k); return true; },
+    ultima: () => ult, tirar(k) { if (m.delete(k)) idas.set(k, hora()); }, chaves: () => [...m.keys()],
+    /** { agora, m: [[chave, valor]], fora: [chaves] } do que mudou depois de desde, já em texto */
+    desde(desde, so = () => true) { let em = desde; const l = []; for (const [k, x] of m) { if (x.em > em) em = Math.max(em, x.em); if (x.em > desde && so(k, x.v)) l.push('[' + JSON.stringify(k) + ',' + x.t + ']'); } const fora = []; for (const [k, h] of idas) if (h > desde) { fora.push(k); em = Math.max(em, h); } return { agora: em, m: '[' + l.join() + ']', fora }; }
+  };
+}
+
+/** op = { api(consulta, dados) -> data do JMS, techis: { chegadas(ids) } | null, relogio? } */
+function criarKpi(op) {
+  const agora = op.relogio || Date.now, serie = agora().toString(36), bau = criarBau(agora), lido = new Map(), meses = {}, tch = new Map(); let hojeEm = 0, faltas = 0, lidas = [0, 1], listou = false, tcErro = '', tcEm = 0, inteiro = '', semana = [0, 1], tentou = 0;   // inteiro: deste dia até hoje está tudo lido; lido: id -> { s: assinatura da linha, em }; tch: id -> quando a Techis respondeu
+  const hoje = () => A.agoraBR(agora()).slice(0, 10), V = (id) => bau.ler('v:' + id);
+  /** a viagem precisa do detalhe de novo? Mudou na lista, ou ainda corre e a última leitura já tem uns minutos */
+  function vencida(r, h) {
+    const g = lido.get(r.shipmentNo), v = V(r.shipmentNo); if (!g) return true; if (g.s !== linha(r).s) return true; if (v === null) return false; const idade = agora() - g.em;
+    if (!v.dia) return idade > 3 * MIN; if (A.completa(v)) return idade > 6 * 60 * MIN && v.dia >= A.somaDia(h, -2); return idade > (v.dia >= A.somaDia(h, -1) ? MIN : v.dia >= A.somaDia(h, -4) ? 30 * MIN : 12 * 60 * MIN);
+  }
+  /** lê a faixa de dias de chegada; max = quantas viagens nesta volta. Volta quantas ainda faltam */
+  async function faixa(de, ate, max = Infinity, conta = false) {
+    const h = hoje(), lista = await A.listar(op.api, de, ate), tem = new Set(lista.map((r) => r.shipmentNo)), a = A.somaDia(de, 1 - A.ANTES), b = A.somaDia(ate, A.DEPOIS - 1);
+    for (const k of bau.chaves()) if (k.startsWith('v:')) { const v = bau.ler(k), id = k.slice(2); if (v && v.partida && v.partida.slice(0, 10) >= a && v.partida.slice(0, 10) <= b && !tem.has(id)) { bau.tirar(k); bau.tirar('t:' + id); lido.delete(id); } }   // cancelada no JMS
+    const fila = lista.filter((r) => vencida(r, h)), agr = fila.slice(0, max); if (conta) { listou = true; lidas = [0, Math.max(1, agr.length)]; }
+    const falhas = await emFila(agr, JUNTAS, async (r) => { const v = await A.ler(op.api, r); if (v) v.em = agora(); const antes = V(r.shipmentNo); if (v && antes && JSON.stringify(Object.assign({}, antes, { em: 0 })) === JSON.stringify(Object.assign({}, v, { em: 0 }))) antes.em = v.em; else bau.por('v:' + r.shipmentNo, v); lido.set(r.shipmentNo, { s: linha(r).s, em: agora() }); if (conta) lidas[0]++; });
+    return { faltam: fila.length - agr.length, falhas };
+  }
+  /** a hora em que o caminhão chegou, pela Techis: de quem chegou de ontem para cá (e quem ainda vem) a cada volta; de quem já terminou, uma vez */
+  async function techis(serve) {
+    if (!op.techis) return; const t = agora(), ids = []; for (const k of bau.chaves()) if (k.startsWith('v:')) { const v = bau.ler(k); if (!v || !serve(v)) continue; const x = bau.ler('t:' + v.id), em = tch.get(v.id) || 0; if (!x || t - em > (x.fim && x.chegadas.length ? 6 * 60 * MIN : 45e3)) ids.push(v.id); }
+    try { for (let i = 0; i < ids.length; i += IDS_TECHIS) for (const [id, x] of Object.entries(await op.techis.chegadas(ids.slice(i, i + IDS_TECHIS)))) { const n = { chegadas: x.chegadas, fim: x.fim, achou: x.achou, pos: x.pos }, g = bau.ler('t:' + id); tch.set(id, agora()); if (g && JSON.stringify(Object.assign({}, g, { em: 0 })) === JSON.stringify(Object.assign({}, n, { em: 0 }))) continue; bau.por('t:' + id, Object.assign(n, { em: agora() })); } tcErro = ''; tcEm = agora(); } catch (e) { tcErro = String((e && e.message) || e); }
+  }
+  const correndo = (v) => { const ontem = A.somaDia(hoje(), -1); return v.dia ? v.dia >= ontem : (v.saida || v.lacre) && (v.saida || v.lacre).slice(0, 10) >= A.somaDia(ontem, 1 - A.ANTES); };
+  return {
+    /** hoje: a cada volta */
+    async volta() { const h = hoje(), r = await faixa(h, h, Infinity, !hojeEm); await techis(correndo); faltas = r.falhas; hojeEm = agora(); return !r.falhas; },
+    /** aos poucos, do mais novo ao mais velho: a semana (é como o KPI abre) e os três últimos meses. Mês relido depois de 10 dias do fim não muda mais */
+    async mes() {
+      const h = hoje(); if (!inteiro) { const de = A.somaDia(h, -SEMANA), r = await faixa(de, h, 30), l = [...lido.keys()].length; semana = [l, l + r.faltam]; if (r.faltam || (r.falhas && ++tentou < 4)) return false; await techis((v) => v.dia && v.dia >= de); inteiro = de; return false; }
+      const ms = Array.from({ length: MESES }, (_, i) => A.somaMes(h.slice(0, 7), -i)); for (const m of Object.keys(meses)) if (!ms.includes(m)) delete meses[m];
+      const vence = (m) => { const x = meses[m]; if (!x) return true; const idade = agora() - x.em; return x.falhas ? idade > 5 * MIN : A.agoraBR(x.em).slice(0, 10) > A.somaDia(A.fimMes(m), 10) ? false : idade > (m === ms[0] ? 10 : 6 * 60) * MIN; }, m = ms.find(vence); if (!m) return true;
+      const r = await faixa(m + '-01', A.fimMes(m) < h ? A.fimMes(m) : h, 30); if (r.faltam) return false; await techis((v) => v.dia && v.dia.slice(0, 7) === m); meses[m] = { em: agora(), falhas: r.falhas }; if (!r.falhas && m + '-01' < inteiro && A.fimMes(m) >= A.somaDia(inteiro, -1)) inteiro = m + '-01'; return false;
+    },
+    /** texto JSON para a página: o que mudou depois da marca dela. Marca de antes de o servidor reiniciar não vale: vai tudo */
+    ver(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, d = bau.desde(cheio ? 0 : marca.ate), pronta = hojeEm > 0; return `{"serie":"${serie}","cheio":${cheio},"versao":${A.VERSAO},"pronta":${pronta},"em":${hojeEm},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"inteiro":${JSON.stringify(inteiro)},"semana":${JSON.stringify(semana)},"techis":${JSON.stringify({ em: tcEm, erro: op.techis ? tcErro : 'Techis desligada no servidor' })},"meses":${JSON.stringify(meses)},"ate":${d.agora},"m":${pronta ? d.m : '[]'},"fora":${JSON.stringify(d.fora)}}`; },
+    pronta: () => hojeEm > 0, estado: () => `${hojeEm}|${bau.ultima()}|${JSON.stringify(meses).length}|${inteiro}|${semana}`
+  };
+}
+
+/** op = { api, chegou(base, lista), planilha() -> Map ID -> { deslacre, fim }, relogio? } */
+function criarExp(op) {
+  const agora = op.relogio || Date.now, serie = agora().toString(36), bau = criarBau(agora), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], conferiu = 0;
+  const br = () => E.agoraBR(agora()), api = (c, rota, { q, corpo } = {}) => op.api(c, corpo || q), V = (id) => bau.ler('v:' + id);
+  const com = (t, m) => { const x = m.get(t.id.toUpperCase()) || {}; return E.comPlanilha(Object.assign({}, t, { deslPlan: x.deslacre || '', fimPlan: x.fim || '', enc: 0 }), br()); };
+  return {
+    async volta() {
+      const cal = br().slice(0, 10), h = E.diaOp(br()), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = (m.get(v.id.toUpperCase()) || {}).deslacre || '';
+      const peso = new Map(lista.map((v) => [v.id, E.prioridade(v, h, h, h)])), fila = lista.filter((v) => { const t = V(v.id); return peso.get(v.id) !== null && E.precisaReler(t && com(t, m), v, br()); }).sort((a, b) => peso.get(a.id) - peso.get(b.id)), primeiras = fila.filter((v) => peso.get(v.id) < 3).length; ids = lista.map((v) => v.id);
+      if (!em) { listou = true; lidas = [0, Math.max(1, primeiras)]; }
+      const vivos = new Set(ids); for (const k of bau.chaves()) if (!vivos.has(k.slice(2))) { bau.tirar(k); sabe.delete(k.slice(2)); } for (const k in prazo) if (!vivos.has(k.split('|')[0]) && prazo[k].em < E.somaDia(cal, -8)) delete prazo[k];
+      const falhas = await emFila(fila, 3, async (v) => { const t = await E.ler(api, v, V(v.id)); bau.por('v:' + v.id, t); for (const x of E.linhas([com(t, m)], br())) if (x.sit.fase === 'vencido' && !prazo[x.chave]) prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens }; if (peso.get(v.id) < 3 && !em) lidas[0]++; });
+      const viagens = ids.map(V).filter(Boolean).map((t) => com(t, m)).map((t) => E.recorte(t, h, h, h)).filter(Boolean);
+      const ruins = await E.conferir({ viagens, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [Math.max(0, Math.max(confere[1], n) - n), Math.max(confere[1], n)]; } }); confere = [0, 0];
+      faltas = falhas + ruins; em = conferiu = agora(); return !faltas;
+    },
+    ver(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, d = bau.desde(cheio ? 0 : marca.ate), pronta = em > 0; return `{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":${pronta ? d.m : '[]'},"fora":${JSON.stringify(d.fora)}}`; },
+    pronta: () => em > 0, estado: () => `${em}|${bau.ultima()}`
+  };
+}
+module.exports = { criarKpi, criarExp, criarBau };

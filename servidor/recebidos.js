@@ -16,12 +16,12 @@ const NADA = { p: new Map() }, ms = (s) => Date.parse(s.replace(' ', 'T') + 'Z')
 /** f em cada item, n por vez */
 async function emFila(l, n, f) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, l.length) }, async () => { while (i < l.length) await f(l[i++]); })); }
 
-/** bipes = criarBipes(); relogio = agora em ms */
-function criarRecebidos(bipes, relogio = Date.now) {
-  /* dia -> { ini, blocos: Map(início -> { total, em, fim }), p: Map(pacote -> segundo do 1º bipe * VS + índice do veículo), vs: [veículos, '' = sem ID], nomes: Map(pacote -> código), fila: [pacotes por decidir], velhas: Set,
+/** bipes = criarBipes(); relogio = agora em ms; listas = Map viagem -> { c: [pacotes], s: [segundo do 1º bipe de cada um] } dos caminhões acompanhados (descargas.js) */
+function criarRecebidos(bipes, relogio = Date.now, listas = new Map()) {
+  /* dia -> { ini, blocos: Map(início -> { total, em, fim }), p: Map(pacote -> segundo do 1º bipe * VS + índice do veículo), vs: [veículos, '' = sem ID], nomes: Map(pacote -> código), fila: Set(pacotes por decidir), velhas: Set,
      soma: Map(chave -> [com ID T1, T2, T3, sem ID T1, T2, T3]), via: Map(pacote -> chave de quem não tem viagem) }. chave = ID da viagem, 'b:BASE' (saiu de lá sem bipe de carregamento) ou '' (nada no histórico) */
   const dias = new Map(); let em = 0;
-  const abrir = (dia) => { let d = dias.get(dia); if (!d) { d = { dia, ini: ms(dia + ' 22:00:00') - DIA, blocos: new Map(), p: new Map(), vs: [''], vi: new Map([['', 0]]), nomes: new Map(), fila: [], pronto: false, velhas: new Set(), soma: new Map(), via: new Map() }; dias.set(dia, d); } return d; };
+  const abrir = (dia) => { let d = dias.get(dia); if (!d) { d = { dia, ini: ms(dia + ' 22:00:00') - DIA, blocos: new Map(), p: new Map(), vs: [''], vi: new Map([['', 0]]), nomes: new Map(), fila: new Set(), pronto: false, velhas: new Set(), soma: new Map(), via: new Map() }; dias.set(dia, d); } return d; };
   const inicios = (d, agora) => { const l = []; for (let t = d.ini; t < d.ini + DIA && t < agora; t += BLOCO) l.push(t); return l; };
   const indice = (d, v) => { let i = d.vi.get(v); if (i === undefined) { i = d.vs.length < VS ? d.vs.push(v) - 1 : 0; d.vi.set(v, i); } return i; }, veiculo = (d, x) => d.vs[x % VS], quando = (d, x) => hora(d.ini + Math.floor(x / VS) * 1000);
   const contar = (d, chave, x, sem, n = 1) => { const s = d.soma.get(chave) || d.soma.set(chave, [0, 0, 0, 0, 0, 0]).get(chave); s[TURNOS.indexOf(R.turno(quando(d, x))) + (sem ? 3 : 0)] += n; };
@@ -29,7 +29,7 @@ function criarRecebidos(bipes, relogio = Date.now) {
     const vs = j.t.map((v) => R.up(v));
     for (let i = 0; i < j.b.length; i++) {
       const b = j.b[i]; if (SACA.test(b)) continue; const n = numero(b), s = Math.max(0, (t - d.ini) / 1000 + j.s[i]), v = indice(d, vs[j.v[i]] || ''), x = d.p.get(n);
-      if (x === undefined) { d.p.set(n, s * VS + v); if (n < 0) d.nomes.set(n, b); d.fila.push(n); continue; }
+      if (x === undefined) { d.p.set(n, s * VS + v); if (n < 0) d.nomes.set(n, b); d.fila.add(n); continue; }
       const y = Math.min(s, Math.floor(x / VS)) * VS + (x % VS || v); if (y === x) continue; d.p.set(n, y);
       if (!(x % VS) && v && d.via.has(n)) { contar(d, d.via.get(n), x, true, -1); d.via.delete(n); contar(d, d.vs[v], x, false); }   // bipado de novo, agora com o ID do caminhão
     }
@@ -46,40 +46,46 @@ function criarRecebidos(bipes, relogio = Date.now) {
   /** decide pacote por pacote se chegou neste dia e de quem é. viu(veículo, pacote) = segundo do 1º bipe dele na lista do caminhão; 0 = o caminhão é acompanhado e o pacote não está na lista; null = caminhão desconhecido.
       passaAqui(viagens) = Set das que param no CGE: carregamento para outra base só vale se a viagem passa por aqui */
   async function decidir(api, d, ontem, viu, passaAqui, avisar) {
-    const fila = d.fila.splice(0), duvida = [], ini = d.ini / 1000;
-    for (const n of fila) {
-      const x = d.p.get(n); if (ontem.p.has(n)) { d.velhas.add(n); continue; }
-      const v = veiculo(d, x), s = v ? viu(v, n) : null; if (s === null) duvida.push(n); else if (s && s < ini) d.velhas.add(n); else contar(d, v, x, false);
+    const duvida = [], ini = d.ini / 1000, decidiu = (n, f) => { d.fila.delete(n); f(); };   // fica na fila até ser decidido: se o JMS falhar no meio, o que sobrou continua lá
+    for (const n of [...d.fila]) {
+      const x = d.p.get(n), v = veiculo(d, x), velha = ontem.p.has(n), s = v && !velha ? viu(v, n) : null; if (velha || (s && s < ini)) decidiu(n, () => d.velhas.add(n)); else if (s === null) duvida.push(n); else decidiu(n, () => contar(d, v, x, false));
     }
     const lotes = []; for (let i = 0; i < duvida.length; i += LOTE) lotes.push(duvida.slice(i, i + LOTE)); const nome = (n) => (n < 0 ? d.nomes.get(n) : String(n));
-    try {
-      while (lotes.length) {
-        const l = lotes[0], por = new Map(l.map((n) => [nome(n), n])), r = await bipes.deOnde(api, [...por.keys()], hora(d.ini), (b) => quando(d, d.p.get(por.get(b)))), longe = new Set(); for (const o of r.values()) if (o.v && !o.cge) longe.add(o.v); const passa = longe.size ? await passaAqui([...longe]) : longe;
-        lotes.shift(); for (const n of l) {
-          const o = r.get(nome(n)), x = d.p.get(n), v = veiculo(d, x); if (o === 'aqui') { d.velhas.add(n); continue; }
-          if (o.v && (o.cge || passa.has(o.v))) contar(d, o.v, x, o.v !== v); else if (v) contar(d, v, x, false); else { const k = o.de ? 'b:' + o.de : ''; d.via.set(n, k); contar(d, k, x, true); }
-        } avisar();
-      }
-    } finally { for (const l of lotes) d.fila.push(...l); }   // o JMS falhou no meio: o que sobrou volta para a fila
+    while (lotes.length) {
+      const l = lotes[0], por = new Map(l.map((n) => [nome(n), n])), r = await bipes.deOnde(api, [...por.keys()], hora(d.ini), (b) => quando(d, d.p.get(por.get(b)))), longe = new Set(); for (const o of r.values()) if (o.v && !o.cge) longe.add(o.v); const passa = longe.size ? await passaAqui([...longe]) : longe;
+      lotes.shift(); for (const n of l) {
+        const o = r.get(nome(n)), x = d.p.get(n), v = veiculo(d, x); d.fila.delete(n); if (o === 'aqui') { d.velhas.add(n); continue; }
+        if (o.v && (o.cge || passa.has(o.v))) contar(d, o.v, x, o.v !== v); else if (v) contar(d, v, x, false); else { const k = o.de ? 'b:' + o.de : ''; d.via.set(n, k); contar(d, k, x, true); }
+      } avisar();
+    }
     d.pronto = true;
   }
+  /** pacotes que a lista do caminhão já traz e os blocos de 10 minutos ainda não: contam já, pela mesma regra (não estava aqui na véspera; em dois caminhões, vale o primeiro). Sem isto,
+      um caminhão descarregando mostrava os pacotes dos últimos minutos como "já tinham entrado antes" (26/12/2026: 682). Lista já olhada: só o que faltava nela é olhado de novo */
+  const olhadas = new WeakMap();
+  function porContar(d, ontem) {
+    const ini = d.ini / 1000, m = new Map(); for (const [id, g] of listas) {
+      const falta = [], ver = (i) => { const n = g.c[i], s = g.s[i]; if (s < ini || ontem.p.has(n) || (d.p.has(n) && !d.fila.has(n))) return; falta.push(i); const x = m.get(n); if (!x || s < x.s) m.set(n, { s, id }); }, antes = olhadas.get(g);
+      if (antes) antes.forEach(ver); else for (let i = 0; i < g.c.length; i++) ver(i); olhadas.set(g, falta);
+    } return m;
+  }
   /** o dia para as telas: { total, turnos, v: { viagem: [com T1, T2, T3, sem T1, T2, T3] }, b: { base: [T1, T2, T3] }, n: [T1, T2, T3] sem nenhum registro anterior } */
-  function resumo(d) {
-    const o = { total: 0, turnos: { T1: 0, T2: 0, T3: 0 }, v: {}, b: {}, n: [0, 0, 0] };
-    for (const [k, s] of d.soma) { let q = 0; TURNOS.forEach((t, i) => { q += s[i] + s[i + 3]; o.turnos[t] += s[i] + s[i + 3]; }); if (!q) continue; o.total += q; if (!k) o.n = s.slice(3); else if (k.startsWith('b:')) o.b[k.slice(2)] = s.slice(3); else o.v[k] = s.slice(); } return o;
+  function resumo(d, novos = new Map()) {
+    const o = { total: 0, turnos: { T1: 0, T2: 0, T3: 0 }, v: {}, b: {}, n: [0, 0, 0] }, somas = new Map(d.soma), mexidas = new Set(); for (const { s, id } of novos.values()) { if (!mexidas.has(id)) { mexidas.add(id); somas.set(id, (somas.get(id) || [0, 0, 0, 0, 0, 0]).slice()); } somas.get(id)[TURNOS.indexOf(R.turno(hora(s * 1000)))]++; }
+    for (const [k, s] of somas) { let q = 0; TURNOS.forEach((t, i) => { q += s[i] + s[i + 3]; o.turnos[t] += s[i] + s[i + 3]; }); if (!q) continue; o.total += q; if (!k) o.n = s.slice(3); else if (k.startsWith('b:')) o.b[k.slice(2)] = s.slice(3); else o.v[k] = s.slice(); } return o;
   }
   return {
     /** uma volta: lê o que mudou e decide o que é novo. listas() = espera as listas de bipes dos caminhões, que só a decisão usa */
     async ler(api, viu, listas = async () => {}, avisar = () => {}, passaAqui = async () => new Set()) {
       const hoje = R.diaOp(R.agoraBR(relogio())), antes = R.somaDia(hoje, -1), d = abrir(hoje), o = abrir(antes); for (const k of dias.keys()) if (k !== hoje && k !== antes) dias.delete(k);
       await lerDia(api, d, avisar); await lerDia(api, o, avisar); await listas();
-      if (o.pronto) await decidir(api, o, NADA, viu, passaAqui, avisar); else { o.fila.length = 0; o.nomes.clear(); }   // bipe que chegou atrasado ao JMS ainda entra no dia que acabou
-      await decidir(api, d, o, viu, passaAqui, avisar); em = relogio();
+      if (o.pronto) await decidir(api, o, NADA, viu, passaAqui, avisar); else { o.fila.clear(); o.nomes.clear(); }   // bipe que chegou atrasado ao JMS ainda entra no dia que acabou
+      await decidir(api, d, o, viu, passaAqui, avisar); em = relogio(); avisar();
     },
     /** { em, lidos: [n, m], dias: { dia: resumo } }: só os dias contados até o fim (hoje e, se este servidor já rodava, ontem) */
     ver() {
       const br = R.agoraBR(relogio()), agora = ms(br), hoje = R.diaOp(br), d = abrir(hoje), o = abrir(R.somaDia(hoje, -1)), falta = (x) => inicios(x, agora).filter((t) => !x.blocos.has(t) && agora - t > 60e3).length, de = inicios(d, agora).length + inicios(o, agora).length + 1;
-      return { em, lidos: [de - falta(d) - falta(o) - (d.pronto ? 0 : 1), de], dias: Object.fromEntries([d, o].filter((x) => x.pronto).map((x) => [x.dia, resumo(x)])) };
+      return { em, lidos: [de - falta(d) - falta(o) - (d.pronto ? 0 : 1), de], dias: Object.fromEntries([d, o].filter((x) => x.pronto).map((x) => [x.dia, resumo(x, x === d ? porContar(d, o) : undefined)])) };
     },
     /** pacotes bipados neste dia que já estavam no CGE: a Produtividade os tira da conta dela sem precisar ler o dia anterior */
     jaEstavam(dia) { const d = dias.get(dia); return d ? [...d.velhas].filter((n) => n > 0 || d.nomes.has(n)).map((n) => (n < 0 ? d.nomes.get(n) : String(n))) : []; }

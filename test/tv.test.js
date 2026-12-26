@@ -87,6 +87,17 @@ test('recebidos do dia: cada pacote uma vez, sem o que já estava no CGE (dia an
   br = '2026-12-26 22:10:00'; bipar('2026-12-26 21:55:00', N(9)); await rec.ler(null, viu); assert.equal(rec.ver().dias['2026-12-26'].total, 6, 'bipe que chegou atrasado ao JMS entra no dia dele'); assert.equal(rec.ver().dias['2026-12-27'].total, 0, 'às 22h começa outro dia');
 });
 
+test('recebidos do dia: o que a lista do caminhão já traz e os blocos ainda não conta como recebido agora, nunca como "já tinha entrado antes"', async () => {
+  const { criarRecebidos, casar } = require('../servidor/recebidos.js'), zlib = require('node:zlib'), hoje = '2026-12-26', bl = {}, seg = (h) => R.ms(h) / 1000, N = (n) => 888000000000 + n, lista = (l) => ({ c: l.map((x) => N(x[0])), s: l.map((x) => seg(x[1])) }), listas = new Map();
+  const bipes = { ler: async (api, tipo, de) => { const l = bl[de] || []; return { total: l.length, gz: zlib.gzipSync(JSON.stringify({ b: l.map((x) => String(N(x[0]))), s: l.map((x) => seg(x[1]) - seg(de)), v: l.map(() => 0), t: ['A'] })) }; }, deOnde: async () => new Map() };
+  bl[hoje + ' 07:00:00'] = [[1, hoje + ' 07:01:00']]; bl['2026-12-25 10:00:00'] = [[2, '2026-12-25 10:01:00']]; listas.set('A', lista([[1, hoje + ' 07:01:00']]));
+  const viu = (v, n) => { const g = listas.get(v), i = g ? g.c.indexOf(n) : -1; return g ? (i < 0 ? 0 : g.s[i]) : null; }, rec = criarRecebidos(bipes, () => R.ms(hoje + ' 07:30:00') + 3 * 3600e3, listas); await rec.ler(null, viu); assert.equal(rec.ver().dias[hoje].total, 1);
+  listas.set('A', lista([[1, hoje + ' 07:01:00'], [2, hoje + ' 07:29:00'], [3, hoje + ' 07:29:10'], [4, hoje + ' 07:29:20'], [5, '2026-12-25 21:00:00']])); listas.set('B', lista([[4, hoje + ' 07:29:30']]));   // 2 já estava aqui ontem; 4 aparece nos dois: vale o primeiro bipe; 5 é da véspera
+  const dia = rec.ver().dias; assert.deepEqual([dia[hoje].total, dia[hoje].v], [3, { A: [3, 0, 0, 0, 0, 0] }]); assert.deepEqual(rec.ver().dias, dia, 'olhar de novo não muda a conta');
+  const c = casar({ A: { q: 5, t: { [hoje + ' T1']: 4, '2026-12-25 T2': 1 } } }, dia).A; assert.deepEqual([c.t[hoje + ' T1'], c.rep], [4, { [hoje + ' T1']: 1 }], 'só o que já estava no CGE fica como repetido');
+  bl[hoje + ' 07:20:00'] = [[3, hoje + ' 07:29:10'], [4, hoje + ' 07:29:20'], [2, hoje + ' 07:29:00']]; await rec.ler(null, viu); assert.deepEqual([rec.ver().dias[hoje].total, rec.ver().dias[hoje].v.A], [3, [3, 0, 0, 0, 0, 0]], 'o bloco chegou: ninguém conta duas vezes');
+});
+
 test('TV: recebido sai dos bipes do JMS: cada pacote uma vez, sem etiqueta de saca, com a balança', async () => {
   const d = cheio.dados, b = (n) => d.bipes['TSTX26000000' + String(n).padStart(3, '0')];
   assert.equal(b(1).q, 12420); assert.equal(b(1).fechado, true); assert.equal(b(3).q, 3250); assert.equal(Object.values(b(1).t).reduce((x, y) => x + y, 0), 12420, 'dias e turnos somam o total');

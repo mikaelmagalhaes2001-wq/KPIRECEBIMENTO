@@ -73,7 +73,7 @@ test('planilha: segredo colado com aspas, espaço ou a linha inteira do arquivo 
 });
 
 test('/saude diz se a planilha abriu, sem dados nem segredo', async () => {
-  const saude = async (x) => { const b = await abrir(cfg(x)); let j; for (let i = 0; i < 40; i++) { j = (await pega(b + '/saude')).j; if (j.planilha !== 'ainda não lida') break; await new Promise((ok) => setTimeout(ok, 25)); } return j; };
+  const saude = async (x) => { const b = await abrir(cfg(x)); let j; for (let i = 0; i < 40; i++) { j = (await pega(b + '/saude')).j; if (j.planilha !== 'ainda não lida') break; await new Promise((ok) => setTimeout(ok, 25)); } const { token, ligado, memoria, heap, cpu, tarefas, ...resto } = j; assert.equal(token, 'falta'); for (const x of [ligado, memoria, heap, cpu]) assert.equal(typeof x, 'number'); for (const t of Object.values(tarefas)) assert.deepEqual(Object.keys(t).sort(), ['durou', 'falhas', 'ha', 'lendo', 'ritmo', 'voltas'], 'só tempos'); return resto; };
   assert.deepEqual(await saude({ aquecer: true }), { ok: true, planilha: 'lida', techis: 'desligado' });
   assert.deepEqual(await saude({ aquecer: true, secret: 'errado' }), { ok: true, planilha: 'erro', codigo: 10014, techis: 'desligado' });
   assert.deepEqual(await saude({ aquecer: true, secret: '' }), { ok: true, planilha: 'desligada', techis: 'desligado' });

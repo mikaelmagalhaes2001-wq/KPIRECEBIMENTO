@@ -11,8 +11,8 @@
    Tudo isso só anda enquanto o sistema tiver um token do JMS que vale. As telas mandam authToken: sistema e o servidor põe o verdadeiro, que nunca vai para a página.
    O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');
-const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarDocas } = require('./docas.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js');
-const { BASE, agoraBR, somaDia } = require('../public/analiserecebcore.js');
+const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarDocas } = require('./docas.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js'), { criarKpi, criarExp } = require('./prontos.js'), { criarVigia } = require('./vigia.js');
+const { BASE, agoraBR, somaDia, horarios } = require('../public/analiserecebcore.js');
 
 const PUBLICO = path.join(__dirname, '..', 'public');
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -45,7 +45,7 @@ const SO_TV = new Map(Object.entries({
   [PRIMARIA]: { url: '/transportation/' + PRIMARIA, rota: 'monitoringSearchUnLoading', prazo: 90 }, [SECUNDARIA]: { url: '/transportation/' + SECUNDARIA, rota: 'brancTaskTrackSearchView', prazo: 90 }
 }));
 const LISTA = CONSULTAS.get('tmsShipment/page'), MAX_CORPO = 64 * 1024;
-const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 5 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 60e3;
+const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 5 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 60e3, RITMO = 30e3, ACORDADO = 10 * 60e3;
 const TOKEN_RUIM = /token|login|expir|登录/i;
 
 const resumoDe = (token) => createHash('sha256').update(token).digest('hex');
@@ -83,7 +83,7 @@ function criarServidor(op = {}) {
   const [usuario, senha] = [op.usuarioTechis, op.senhaTechis].map(limpaValor), lerTechis = usuario && senha ? criarTechis({ usuario, senha, base: op.techis }) : null;
   const lerTV = lerREC ? criarLeitor({ appId, secret, planilha: link, base: op.feishu, colunas: COLUNAS_TV, obriga: OBRIGA_TV }) : null;
   const tokensBons = new Map(); // resumo do token -> até quando vale sem perguntar de novo ao JMS
-  const cofre = criarCofre({ segredo: limpaValor(op.chaveTv) || secret, relogio: op.relogio, conferir: (t, denovo) => { if (denovo) tokensBons.delete(resumoDe(t)); return exigirToken(t); }, aoTrocar: () => tv.recomecar() }, Falha);
+  const cofre = criarCofre({ segredo: limpaValor(op.chaveTv) || secret, relogio: op.relogio, conferir: (t, denovo) => { if (denovo) tokensBons.delete(resumoDe(t)); return exigirToken(t); }, aoTrocar: () => { tv.recomecar(); vigia.recomecar(); } }, Falha);
   const lerGrupos = appId && secret ? criarDocas({ appId, secret, planilha: limpaValor(op.docas), base: op.feishu }) : null; let grupos = { em: 0, p: null };   // regra dos grupos de embarque, para a Ordem e para a Produtividade
   const lerDocas = lerGrupos && (() => { const agora = (op.relogio || Date.now)(); if (!grupos.p || agora - grupos.em > VALE_GRUPOS) { const p = lerGrupos(); grupos = { em: agora, p }; p.catch(() => { if (grupos.p === p) grupos.p = null; }); } return grupos.p; });
   const agoraDe = () => agoraBR((op.relogio || Date.now)()), bipes = criarBipes(agoraDe, op.relogio);
@@ -94,6 +94,14 @@ function criarServidor(op = {}) {
   const sorter = criarSorter(op.relogio), backlog = criarBacklog(agoraDe, op.relogio), curva = criarCurva(agoraDe, op.relogio);
   /** consulta de SO_TV com o token do sistema (ou o que veio no pedido): devolve os dados ou estoura o motivo */
   const lerCom = (token) => async (c, o) => { const k = SO_TV.get(c) || CONSULTAS.get(c), d = k.corpo ? o : new URLSearchParams(o), foi = (x) => recusou(x.status, x.json, x.json && x.json.code !== 1 ? String(x.json.msg || '') : '') || semAcesso(x.json), r = token === SISTEMA ? await cofre.usar((t) => jms(k, d, t), foi, k.url) : await jms(k, d, token); if (token !== SISTEMA && foi(r)) throw new Falha(401, 'o JMS recusou o token'); if (!r.json || r.json.code !== 1) throw new Falha(502, 'o JMS recusou a consulta: ' + (String((r.json && r.json.msg) || '').slice(0, 120) || r.status)); return r.json.data; };
+  // KPI e Expedido, lidos aqui para todos (prontos.js), e o vigia, que mantém tudo lido sem ninguém com a página aberta (vigia.js)
+  const doSistema = lerCom(SISTEMA), daPlanilha = async () => (lerREC ? horarios((await planilha()).linhas) : new Map()), kpi = criarKpi({ api: doSistema, techis: lerTechis, relogio: op.relogio }), exp = criarExp({ api: doSistema, planilha: () => daPlanilha().catch(() => new Map()), chegou: (base, l) => bipes.chegou(doSistema, base, l), relogio: op.relogio });
+  const vigia = criarVigia([
+    { nome: 'tv', cada: 5e3, volta: async () => tv.vigiar() },
+    { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: h, ate: h, fins: await lerFins() })).pronta; } },
+    { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: () => exp.volta() },
+    { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.mes() }
+  ], { pode: () => !!cofre.atual(), relogio: op.relogio });
   let rec = { em: 0, pedido: null };
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
 
@@ -127,6 +135,9 @@ function criarServidor(op = {}) {
     return (rec = novo).pedido;
   }
 
+  /** término da descarga de cada viagem no controle de pátio: só completa o que o JMS não tem. A planilha falhou? Vale a última leitura */
+  let fins = null; const lerFins = async () => { if (!lerREC) return new Map(); try { fins = new Map([...horarios((await planilha()).linhas)].filter(([, x]) => x.fim).map(([id, x]) => [id, x.fim])); } catch (e) { if (!fins) throw e; } return fins; };
+
   /** relatório de bipes: 100 linhas por página e milhares de páginas por dia, então só segue o que a tela usa */
   function enxugar({ json, texto }, campos) {
     if (!campos || json.code !== 1 || !json.data || !Array.isArray(json.data.records)) return texto;
@@ -134,11 +145,16 @@ function criarServidor(op = {}) {
     return JSON.stringify({ code: 1, data: { total, pages, records: records.map((x) => Object.fromEntries(campos.map((c) => [c, x[c]]))) } });
   }
 
-  function responder(req, res, status, texto, mais) {
+  const prontas = new Map();
+  /** texto, ou { texto } para guardar a versão comprimida e usar de novo */
+  function responder(req, res, status, dado, mais) {
+    const guarda = typeof dado === 'string' ? {} : dado, texto = typeof dado === 'string' ? dado : dado.texto;
     const h = Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' }, SEGURANCA, mais);
-    if (texto.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) return zlib.gzip(texto, (e, gz) => { if (e) { res.writeHead(500).end(); return; } res.writeHead(status, Object.assign(h, { 'Content-Encoding': 'gzip' })).end(gz); });
+    if (texto.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { guarda.gz = guarda.gz || new Promise((ok) => zlib.gzip(texto, { level: texto.length > 1e6 ? 3 : 6 }, (e, gz) => ok(e ? null : gz))); return guarda.gz.then((gz) => { if (!gz) return res.writeHead(500).end(); res.writeHead(status, Object.assign(h, { 'Content-Encoding': 'gzip' })).end(gz); }); }
     res.writeHead(status, h).end(texto);
   }
+  /** só tempos e consumo, para saber quanto a hospedagem aguenta: em /saude, sem dado nenhum da operação */
+  let cpu = { em: Date.now(), uso: process.cpuUsage(), pc: 0 }; const medida = () => { const t = Date.now(); if (t - cpu.em > 5e3) { const u = process.cpuUsage(cpu.uso); cpu = { em: t, uso: process.cpuUsage(), pc: Math.round((u.user + u.system) / (t - cpu.em)) / 10 }; } const m = process.memoryUsage(); return { ligado: Math.round(process.uptime()), memoria: Math.round(m.rss / 1048576), heap: Math.round(m.heapUsed / 1048576), cpu: cpu.pc, tarefas: Object.fromEntries(Object.entries(vigia.ver()).map(([k, { erro, em, ...x }]) => [k, Object.assign(x, { ha: em ? Math.round((Date.now() - em) / 1000) : null })])) }; };
   function arquivo(req, res, caminho) {
     const a = arquivos.get(caminho);
     if (!a && arquivos.has(caminho + '/')) return res.writeHead(308, Object.assign({ Location: caminho + '/' }, SEGURANCA)).end();
@@ -150,6 +166,7 @@ function criarServidor(op = {}) {
     res.writeHead(200, h).end(req.method === 'HEAD' ? undefined : corpo);
   }
 
+  if (op.vigiar) { vigia.ligar(); if (op.publico) setInterval(() => { if (cofre.atual()) fetch(op.publico + '/saude', { signal: AbortSignal.timeout(60e3) }).catch(() => {}); }, ACORDADO).unref(); }   // a hospedagem grátis dorme depois de 15 min sem visita e perde tudo o que leu: enquanto houver token, o servidor visita a si mesmo
   if (op.aquecer && lerREC) planilha().catch((e) => console.log('Planilha do Feishu não lida: ' + e.message));
 
   return http.createServer(async (req, res) => {
@@ -161,7 +178,12 @@ function criarServidor(op = {}) {
       const post = !!(consulta && consulta.corpo) || ['/api/remessas', '/api/chegou', '/api/curva', '/api/curva/cargas'].includes(u.pathname);
       if (post ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') throw new Falha(405, 'só consulta');
       const token = String(req.headers.authtoken || '').trim() || (/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '') || [])[1] || '', agente = req.headers['user-agent'], entrar = () => (token === SISTEMA ? cofre.usar((t) => exigirToken(t, agente)) : exigirToken(token, agente));
-      if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado, techis: lerTechis ? 'ligado' : 'desligado' }));
+      if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado, techis: lerTechis ? 'ligado' : 'desligado', token: cofre.estado().estado, ...medida() }));
+      if (u.pathname === '/api/pronto/kpi' || u.pathname === '/api/pronto/exp') {   // o que mudou desde a última vez que este aparelho perguntou
+        await entrar(); const ate = Number(u.searchParams.get('desde') || 0), serie = u.searchParams.get('serie') || '', nome = u.pathname.slice(12), o = nome === 'kpi' ? kpi : exp; if (!Number.isFinite(ate) || ate < 0) throw new Falha(400, 'pedido inválido'); vigia.olhar();
+        const chave = [nome, ate, serie, o.estado()].join('|'), feito = prontas.get(chave); if (feito && o.pronta()) return responder(req, res, 200, feito);   // muita gente abrindo junto: o mesmo texto, comprimido uma vez só
+        const j = { texto: o.ver({ ate, serie }) }; if (o.pronta() && j.texto.length > 50e3) { prontas.set(chave, j); if (prontas.size > 4) prontas.delete(prontas.keys().next().value); } return responder(req, res, 200, j);
+      }
       if (u.pathname === '/api/planilha') {
         await entrar();
         return responder(req, res, 200, JSON.stringify(lerREC ? await planilha() : { configurada: false, linhas: [] }));
@@ -193,7 +215,7 @@ function criarServidor(op = {}) {
       }
       if (u.pathname === '/api/curva') {   // viagens de um período (POST só porque manda a lista das que o aparelho já tem)
         await entrar(); const { de, ate, tenho = {}, guarda } = await lerCorpo(req), hoje = agoraDe().slice(0, 10), dia = /^\d{4}-\d{2}-\d{2}$/; if (!dia.test(de) || !dia.test(ate) || de > ate || de < somaDia(hoje, -CURVA_DIAS) || ate > somaDia(hoje, 3) || !tenho || typeof tenho !== 'object' || Object.keys(tenho).length > 2000) throw new Falha(400, 'período inválido');
-        return responder(req, res, 200, JSON.stringify(await curva.viagens(lerCom(token), { de, ate, tenho, guarda: guarda === true }).catch((e) => { throw e instanceof Falha ? e : new Falha(502, e.message); })));
+        return responder(req, res, 200, JSON.stringify(await curva.viagens(lerCom(token), { de, ate, tenho, guarda: guarda === true, fins: await lerFins() }).catch((e) => { throw e instanceof Falha ? e : new Falha(502, e.message); })));
       }
       if (u.pathname === '/api/curva/cargas') {   // carga e descarga de cada viagem por base: só totais
         await entrar(); const { c = [], d = [] } = await lerCorpo(req), bom = (l) => Array.isArray(l) && l.length <= CURVA_VIAGENS && l.every((x) => Array.isArray(x) && ID.test(x[0]) && /^[0-9a-f]{1,12}$/.test(x[1])); if (!bom(c) || !bom(d) || !(c.length + d.length)) throw new Falha(400, 'pedido inválido');

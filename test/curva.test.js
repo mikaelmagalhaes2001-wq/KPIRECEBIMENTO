@@ -8,7 +8,14 @@ test('chegada: JMS, depois deslacre, depois o bipe de descarga, e bipe solto nã
   let x = ver('A', { cheg: D + ' 07:50:00', desl: D + ' 08:10:00' }); assert.deepEqual([x.ch, x.por, x.de, x.rec, x.estado], [D + ' 07:50:00', 'jms', D + ' 08:10:00', '', 'Descarregando']);
   x = ver('B', { desl: D + ' 08:10:00', fim: D + ' 10:00:00' }); assert.deepEqual([x.ch, x.por, x.rec, x.estado, x.desvio], [D + ' 08:10:00', 'deslacre', D + ' 10:00:00', 'Descarga finalizada', 0.2]);
   x = ver('C', { dc: 5, b1: D + ' 06:00:00' }); assert.deepEqual([x.ch, x.estado], ['', 'Em trânsito'], 'aberta: bipe solto no CGE não prova nada');
-  x = ver('E', { st: 4, dc: 60, b1: D + ' 06:00:00' }); assert.deepEqual([x.ch, x.por, x.rec, x.estado], [D + ' 06:00:00', 'bipe', D + ' 06:00:00', 'Concluído']); assert.equal(ver('F', { st: 4, dc: 5, b1: D + ' 06:00:00' }).ch, '', 'menos de 10% da carga');
+  x = ver('E', { st: 4, dc: 60, b1: D + ' 06:00:00' }); assert.deepEqual([x.ch, x.por, x.rec, x.estado], [D + ' 06:00:00', 'bipe', '', 'Descarregando'], 'concluída no JMS não quer dizer descarregada'); assert.equal(ver('F', { st: 4, dc: 5, b1: D + ' 06:00:00' }).ch, '', 'menos de 10% da carga');
+});
+
+test('recebida só quando a descarga termina: JMS, depois o controle de pátio, depois a saída; sem nenhum, continua descarregando', () => {
+  const r = (m) => { const x = ver('R', Object.assign({ st: 4, cheg: '2026-03-09 22:00:00', desl: D + ' 07:00:00' }, m)); return [x.rec, x.fonteFim, x.estado]; };
+  assert.deepEqual(r({ fim: D + ' 09:00:00', fimP: D + ' 09:20:00', sai: D + ' 10:00:00' }), [D + ' 09:00:00', 'jms', 'Concluído']); assert.deepEqual(r({ fimP: D + ' 09:20:00', sai: D + ' 10:00:00' }), [D + ' 09:20:00', 'patio', 'Concluído']); assert.deepEqual(r({ sai: D + ' 10:00:00' }), [D + ' 10:00:00', 'saida', 'Concluído']);
+  assert.deepEqual(r({}), ['', '', 'Descarregando']); assert.deepEqual(r({ desl: '' }), ['', '', 'No pátio']); assert.equal(ver('R', { st: 4, cheg: D + ' 07:00:00' }).de, '', 'chegou e segue lacrada'); assert.deepEqual(r({ fimP: '2026-03-09 23:00:00' })[0], '', 'término antes do deslacre é erro de digitação'); assert.deepEqual(r({ fimP: D + ' 23:00:00' })[0], '', 'no futuro também');
+  assert.deepEqual(r({ cheg: '2026-03-05 10:00:00', desl: '2026-03-06 08:00:00' }), ['2026-03-06 08:00:00', 'prazo', 'Concluído'], '4 dias sem ninguém lançar: vale o deslacre, nunca a chegada'); assert.equal(ver('N', { fimP: D + ' 09:00:00' }).rec, '', 'sem chegada nem deslacre no JMS o término digitado não prova nada');
 });
 
 test('linha secundária: chega no 1º bipe e fecha 5 h depois, porque o JMS não conclui', () => {
@@ -20,7 +27,7 @@ test('pacotes: carga menos o que desceu antes; sem bipe na origem, o que foi des
   assert.equal(ver('P', { t: 'P', prev: 60, dc: 10, cheg: D + ' 08:00:00' }).q, 60, 'descarregando: vale o que ela traz para cá'); assert.equal(ver('Q', { t: 'P', prev: 60, dc: 55, cheg: D + ' 08:00:00', sai: D + ' 09:00:00' }).q, 55, 'seguiu viagem: vale o que desceu');
 });
 
-const L = () => [ver('A', { cheg: D + ' 07:50:00', desl: D + ' 08:10:00', fim: D + ' 10:20:00' }), ver('B', { plan: D + ' 14:00:00', car: 200 }), ver('X', { plan: '2026-03-09 23:00:00', desl: D + ' 01:30:00', fim: D + ' 03:00:00', car: 50, o: 'BB SC' }), ver('Y', { plan: '2026-03-11 02:00:00', cheg: D + ' 17:00:00', desl: D + ' 17:10:00', st: 4, car: 30, o: 'BB SC' })];
+const L = () => [ver('A', { cheg: D + ' 07:50:00', desl: D + ' 08:10:00', fim: D + ' 10:20:00' }), ver('B', { plan: D + ' 14:00:00', car: 200 }), ver('X', { plan: '2026-03-09 23:00:00', desl: D + ' 01:30:00', fim: D + ' 03:00:00', car: 50, o: 'BB SC' }), ver('Y', { plan: '2026-03-11 02:00:00', cheg: D + ' 17:00:00', desl: D + ' 17:10:00', fimP: D + ' 17:50:00', st: 4, car: 30, o: 'BB SC' })];
 test('curva e cartões: cada pacote numa hora só, separado por plano, dias anteriores e antecipação', () => {
   const l = L(), c = C.curva(l, 'hora', D, D), s = (k) => c[k].reduce((a, b) => a + b, 0); assert.deepEqual([s('planejado'), s('chegada'), s('plano'), s('anteriores'), s('posteriores'), s('recebido')], [300, 180, 100, 50, 30, 180]); assert.deepEqual([c.planejado[8], c.planejado[14], c.chegada[7], c.plano[10], c.anteriores[3], c.posteriores[17]], [100, 200, 100, 100, 50, 30]);
   const k = C.cartoes(l, false, D, D), q = k.itens.map((i) => i.q); assert.deepEqual(q, [300, 100, 100, 100]); assert.deepEqual([k.gap.planejamento[0], k.gap.volume, k.noHorario, k.planejadas], [-200, -200, 1, 2]); assert.deepEqual(k.itens[0].turnos, [100, 200, 0]);

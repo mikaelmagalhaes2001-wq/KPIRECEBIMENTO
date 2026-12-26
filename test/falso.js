@@ -44,9 +44,10 @@ function historico(i, passo) {
 const paradas = (passo) => { const n = passo * 1000, a = Math.ceil((naive(A.agoraBR()) - 5 * 864e5) / n / 50) * 50; return [0, 10, 20, 30, 40, 60].map((k) => '888' + String(a + k).padStart(11, '0')); };
 /* Como o JMS de verdade: consulta por número de remessa ignora a data e a base (vem o carregamento da origem também), e lista de mais
    de uma página muda de ordem a cada pedido, então juntar as páginas repete uns bipes e perde outros. */
+const txtOk = (ms) => (Math.abs(ms) < 8e15 ? ms : NaN);   // número que não é destes bipes: o JMS responde vazio
 function bipes(q, passo) {
   const num = q.bilNos.length > 0, agora = naive(A.agoraBR()), de = num ? 0 : naive(q.startDates), ate = num ? agora : Math.min(naive(q.endDates), agora), n = passo * 1000, lista = [];
-  const indices = q.bilNos.length ? q.bilNos.map((b) => Number(b.replace(/^(BR|888)/, ''))) : Array.from({ length: Math.max(0, Math.floor(ate / n) - Math.ceil((de - 3 * 3600e3) / n) + 1) }, (_, k) => Math.ceil((de - 3 * 3600e3) / n) + k);
+  const indices = q.bilNos.length ? q.bilNos.map((b) => Number(b.replace(/^(BR|888)/, ''))).filter((i) => Number.isFinite(txtOk(i * n))) : Array.from({ length: Math.max(0, Math.floor(ate / n) - Math.ceil((de - 3 * 3600e3) / n) + 1) }, (_, k) => Math.ceil((de - 3 * 3600e3) / n) + k);
   for (const i of indices) for (const x of q.scanType ? bipe(q.scanType, i, passo, num) : historico(i, passo)) { const t = naive(x.scanDate); if (t >= de && t <= ate) lista.push(x); }
   return lista;
 }

@@ -13,7 +13,7 @@
   const rotulo = (k, dir) => (dir === 'sai' && k === 'vencido' ? 'Passou de 5 h' : ROTULO[k]);   // na saída não há prazo a cumprir: as 5 h só fecham a conta
   const ORDEM = { alerta: 0, vencido: 1, concluido: 2, prazo: 3, enc: 4, transito: 5, ok: 6 };
   const cartoes = matchMedia('(max-width:900px)');   // celular e tablet: cada veículo é um cartão
-  const CICLO = 2 * 60e3, PARALELO = 3;
+  const CICLO = 30e3, PARALELO = 3;
   const S = { aba: 'chega', cache: new Map(), ids: [], lendo: false, vez: 0, prog: 0, msg: '', erro: '', lidoEm: 0, avisados: {}, enc: {}, tocando: [], fimAlerta: 0, prazo: {}, vendo: null, voz: true, forcar: 0, listou: false, novos: new Set(), plan: {}, planErro: '', mostra: 30, sabe: new Map(), conferindo: 0 };
 
   // ---------- JMS (somente consulta) ----------
@@ -60,7 +60,7 @@
     for (const k in g) if (k.startsWith('v:')) { if (g[k].v === E.VERSAO && String(g[k].saida).slice(0, 10) >= corte) S.cache.set(k.slice(2), g[k]); else velhas.push(k); }
     for (const k in g) if (k.startsWith('c:')) { if (S.cache.has(k.slice(2))) S.sabe.set(k.slice(2), g[k]); else velhas.push(k); }
     if (velhas.length) Guarda.apagar(velhas);   // regra antiga ou mais de 35 dias
-    S.avisados = Object.fromEntries(Object.entries(g.avisados || {}).filter((x) => x[1] > Date.now() - 7 * 864e5)); S.enc = Object.fromEntries(Object.entries(g.enc || {}).filter((x) => x[1] > Date.now() - 35 * 864e5)); S.voz = g.voz !== false; S.prazo = g.regra === E.VERSAO ? g.prazo || {} : {}; S.ids = g.ids || []; S.plan = g.plan || {}; if (g.fins) Guarda.apagar(['fins']);
+    S.avisados = Object.fromEntries(Object.entries(g.avisados || {}).filter((x) => x[1] > Date.now() - 7 * 864e5)); S.enc = Object.fromEntries(Object.entries(g.enc || {}).filter((x) => x[1] > Date.now() - 35 * 864e5)); S.voz = g.voz !== false; S.prazo = g.regra === E.VERSAO ? g.prazo || {} : {}; S.ids = g.ids || []; S.marca = g.srv; S.plan = g.plan || {}; if (g.fins) Guarda.apagar(['fins']);
     if (g.regra !== E.VERSAO) Guarda.gravar({ regra: E.VERSAO, prazo: {} });
   }
   /** guarda o que faltava na primeira leitura depois do prazo: quem sumir da lista depois disso "chegou depois do prazo" */
@@ -101,11 +101,20 @@
     window.Carga.por('exp', [{ n: 'Lista de veículos no JMS', feito: lista ? 1 : 0, de: 1, erro: erro }, { n: 'Remessas de cada veículo no JMS', feito: faz, de: Math.max(1, tot), nota: lista ? '' : 'na fila', erro: S.falhou ? nf(S.falhou) + ' não lidos: tentando de novo' : '' }, { n: 'Remessas que faltam, procuradas uma a uma no JMS', feito: conf ? 1 : n ? n - S.conferindo : 0, de: conf ? 1 : n || 1, nota: n ? '' : 'na fila' }], pronto);
     if (pronto) S.aberta = k;
   }
+  /** hoje vem pronto do servidor, que lê para todos a cada 30 segundos (as remessas que faltam já procuradas). Outro período, ou sem o servidor, é lido por esta página */
+  async function doServidor() {
+    const o = { v: S.cache, sabe: S.sabe, prazo: S.prazo, marca: S.marca }, x = await window.Prontos.exp(o); if (!x) return ''; S.marca = o.marca; if (x.espera) { const { listou, lidas: [f, n], confere: [falta, tot] } = x.j; S.listou = listou; S.leu = listou ? chaveTela() : ''; S.totVeic = n; S.novos = new Set(Array(n - f).keys()); S.totRem = tot; S.conferindo = falta; return 'espera'; }
+    S.ids = x.j.ids; S.falhou = x.j.faltas; S.lidoEm = x.j.em; if ($('de').value !== hoje() || $('ate').value !== hoje()) return ''; const k = chaveTela(); S.listou = true; S.novos = new Set(); S.totVeic = 0; S.leu = S.conferiu = k; S.erro = ''; S.msg = x.j.faltas ? x.j.faltas + (x.j.faltas === 1 ? ' veículo não lido; tento de novo' : ' veículos não lidos; tento de novo') : ''; return 'ok';
+  }
   async function ler(tudo) {
     if (TokenJms.estado() === 'lendo') await TokenJms.conferir();   // primeira vez neste aparelho: o servidor diz se o sistema já tem token
     if (S.lendo && !tudo) return;
     diaAtual();
     const vez = ++S.vez, vale = () => vez === S.vez;
+    if (!tudo && await salvo()) {
+      S.lendo = true; if (S.aberta !== chaveTela()) { S.prog = 0.03; S.msg = 'lendo a lista de viagens…'; desenhar(); } const r = await doServidor(); if (!vale()) return;
+      if (r) { S.lendo = false; S.prog = 0; if (r === 'ok') { await lerPlanilha(); if (!vale()) return; avisar(); } desenhar(); if (r === 'espera') setTimeout(() => { if (vale()) ler(); }, 3e3); return; }
+    }
     // lê 6 dias antes do período (há viagem que leva quase 4 dias até o deslacre) e sempre os últimos dias, para o alerta não parar
     const cal = E.agoraBR().slice(0, 10), ateCal = E.somaDia($('ate').value, 1);   // o dia operacional termina às 06:00 do dia seguinte
     let faixas = [[E.somaDia($('de').value, -6), ateCal < cal ? ateCal : cal], [E.somaDia(cal, -6), cal]].sort();

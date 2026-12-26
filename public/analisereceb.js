@@ -45,7 +45,8 @@
   ];
 
   const S = { de: A.somaDia(hoje(), -6), ate: hoje(), origem: '', busca: '', f: null, ord: 'chegada', desc: true, mostra: PAGINA,
-    vista: 'periodo', viagens: [], viagensFora: [], todas: [], fora: [], cache: new Map(), meses: {}, pedidos: new Set(), naFila: new Set(), mesFech: '', mesCarta: '', ind: 's', fChk: '', tol: 10, inicio: Date.now(),
+    vista: 'periodo', viagens: [], viagensFora: [], todas: [], fora: [], cache: new Map(), meses: {}, pedidos: new Set(), naFila: new Set(), mesFech: '', mesCarta: '', ind: 's', fChk: '', tol: 10, inicio: Date.now(), srv: { marca: null, em: 0, indo: null, ok: false },   // ok: o servidor está lendo os meses, esta página não precisa
+   
     fs: { mapa: null, em: 0, erro: '', sem: false }, tc: { mapa: new Map(), lendo: false, falta: 0, erro: '', sem: false, em: 0 }, vez: 0, lendo: false, prog: 0, msg: '', erro: '', falhas: 0, lidoEm: 0, acao: '' };
 
   // ---------- JMS (somente consulta) ----------
@@ -130,11 +131,21 @@
   async function carregar() {
     try {
       const m = new Map(await Mem.tudo()), corte = A.somaMes(hoje().slice(0, 7), -12) + '-01', velhas = [];
-      if (m.get('versao') !== A.VERSAO) { await Mem.limpar(); await Mem.gravar([['versao', A.VERSAO]]); return; }   // guardadas com regra antiga: lê de novo
+      S.srv.marca = m.get('versao') === A.VERSAO ? m.get('srv') : null; if (m.get('versao') !== A.VERSAO) { await Mem.limpar(); await Mem.gravar([['versao', A.VERSAO]]); return; }   // guardadas com regra antiga: lê de novo
       for (const [k, x] of m) if (k.startsWith('t:') && x && x.chegadas) { if (x.em < Date.now() - 400 * 864e5) velhas.push(k); else S.tc.mapa.set(k.slice(2), x); }
       for (const [k, v] of m) if (k.startsWith('v:')) { if (v && v.dia && v.dia < corte) velhas.push(k); else if (!S.cache.has(k.slice(2))) S.cache.set(k.slice(2), v); }
       S.meses = Object.fromEntries(Object.entries(m.get('meses') || {}).filter(([x]) => x + '-01' >= corte)); if (velhas.length) await Mem.apagar(velhas);
     } catch (_) { S.semMemoria = true; }
+  }
+  /** o servidor lê para todos a cada 30 s: aqui se pega o que mudou. Hoje e os três últimos meses vêm prontos; fora disso, ou sem o servidor, esta página lê o JMS ela mesma */
+  async function doServidor() {
+    if (S.srv.indo) return S.srv.indo; S.srv.v = S.cache; S.srv.t = S.tc.mapa; S.srv.em = Date.now();
+    return S.srv.indo = window.Prontos.kpi(S.srv).then((x) => {
+      const j = x && !x.espera && x.j; S.srv.ok = !!x; if (!j) return false; let novo = j.m.length > 0; const T = S.tc; if (j.techis.em) { T.em = j.techis.em; T.erro = j.techis.erro; T.sem = false; for (const id of S.cache.keys()) { const t = T.mapa.get(id); if (t) t.em = Math.max(t.em, j.techis.em); } }
+      for (const [m, y] of Object.entries(j.meses)) if (!S.meses[m] || y.em > S.meses[m].em) { S.meses[m] = y; novo = true; } const h = hoje(); S.srv.semana = !j.inteiro && doPeriodo() && S.de < h && S.de >= A.somaDia(h, -7) ? j.semana : null;
+      if (S.ate <= h && (S.de === h || (j.inteiro && S.de >= j.inteiro))) { S.lidoPeriodo = S.de + S.ate; S.lidoEm = S.ate === h ? j.em : Date.now(); S.quantas = S.quantas || [1, 1]; S.falhas = S.ate === h ? j.faltas : 0; }
+      const m = A.mesDe(h); if (j.meses[m]) S.meses[m] = { em: Math.max(S.meses[m].em, j.em), falhas: j.meses[m].falhas }; return novo;   // o mês corrente está em dia enquanto o servidor estiver lendo hoje
+    }).finally(() => { S.srv.indo = null; });
   }
   const guardar = (pares) => Mem.gravar(pares).catch(() => { S.semMemoria = true; });
   const ateDe = (m) => (A.fimMes(m) < hoje() ? A.fimMes(m) : hoje());
@@ -148,7 +159,7 @@
   function tarefas(forcar) {
     const t = [], mes = (m, fundo) => ({ de: m + '-01', ate: ateDe(m), mes: m, fundo });
     if (doPeriodo()) t.push({ de: S.de, ate: S.ate }); else for (const m of G.meses()) if (forcar || vencido(m)) t.push(mes(m));
-    for (const m of [...S.pedidos, ...G.ultimos(3)]) if (vencido(m) && !t.some((x) => x.mes === m) && (!S.meses[m] || m !== hoje().slice(0, 7))) t.push(mes(m, true));   // o mês atual já lido só é relido quando está na tela
+    for (const m of [...S.pedidos, ...(S.srv.ok ? [] : G.ultimos(3))]) if (vencido(m) && !t.some((x) => x.mes === m) && (!S.meses[m] || m !== hoje().slice(0, 7))) t.push(mes(m, true));   // o mês atual já lido só é relido quando está na tela
     return t;
   }
   /** a tela mostra algo que ainda está sendo lido? */
@@ -189,6 +200,7 @@
     if (window.TokenJms.estado() === 'lendo') await window.TokenJms.conferir();   // primeira vez neste aparelho: o servidor diz se o sistema já tem token
     const vez = ++S.vez, vale = () => vez === S.vez, token = !!tkSalvo();
     if (token && !S.carregou) { S.carregou = S.lendo = true; andamento(); await carregar(); if (!vale()) return; juntar(); }
+    if (token) for (const t0 = Date.now(); ;) { await doServidor(); if (!vale()) return; if (!S.srv.semana || forcar || Date.now() - t0 > 4 * MIN) break; S.lendo = S.listou = true; S.quantas = S.srv.semana; S.msg = 'o servidor está lendo a semana para todos…'; juntar(); if (S.aberta === alvo()) desenhar(); else andamento(); await new Promise((ok) => setTimeout(ok, 2500)); if (!vale()) return; }   // servidor recém-ligado: um lê, todos esperam o mesmo
     const fila = tarefas(forcar); S.naFila = new Set(fila.map((t) => t.mes).filter(Boolean)); S.lendoPeriodo = doPeriodo() ? S.de + S.ate : '';
     S.lendo = fila.some((t) => !t.fundo); S.fundo = !S.lendo && !!fila.length; S.erro = S.acao = S.erroFundo = ''; S.falhas = 0; S.prog = 0.03; S.msg = ''; S.listou = false; S.quantas = null; desenhar();
     const planilha = atualizarPlanilha().catch(() => {}); if (!fila.length) { S.msg = ''; await planilha; await lerTechis(); abrir(); return; }   // tudo guardado e em dia: a planilha confirma o token
@@ -294,7 +306,7 @@
     $('vivo').className = 'live' + (lendo ? ' ler' : par ? ' par' : ''); $('liveTxt').textContent = lendo ? 'LENDO O JMS…' : par ? 'SEM LEITURA' : 'ATUALIZADO';
     $('progBox').classList.toggle('off', !S.lendo && !S.fundo); $('prog').style.width = Math.round(S.prog * 100) + '%';
     $('erro').textContent = S.erro; botoesTk();
-    $('frescor').innerHTML = [S.msg && esc(S.msg), !S.lendo && doPeriodo() && S.lidoEm && `Lido às <b>${A.agoraBR(S.lidoEm).slice(11, 16)}</b>` + (S.ate >= hoje() ? ` · relê sozinho a cada ${CICLO_MIN} min` : ''), S.erro && S.cache.size && 'mostrando o que já estava guardado neste navegador', S.erroFundo && `<span class="erro">Meses anteriores não lidos: ${esc(S.erroFundo)}</span>`, S.falhas && `<span class="erro">${nf(S.falhas)} ${S.falhas === 1 ? 'viagem não lida' : 'viagens não lidas'}: clique em Atualizar</span>`, planilhaTxt()].filter(Boolean).join(' · ');
+    $('frescor').innerHTML = [S.msg && esc(S.msg), !S.lendo && doPeriodo() && S.lidoEm && `Lido às <b>${A.agoraBR(S.lidoEm).slice(11, 16)}</b>` + (S.ate >= hoje() ? ` · relê sozinho a cada ${S.srv.ok ? "30 s" : CICLO_MIN + " min"}` : ''), S.erro && S.cache.size && 'mostrando o que já estava guardado neste navegador', S.erroFundo && `<span class="erro">Meses anteriores não lidos: ${esc(S.erroFundo)}</span>`, S.falhas && `<span class="erro">${nf(S.falhas)} ${S.falhas === 1 ? 'viagem não lida' : 'viagens não lidas'}: clique em Atualizar</span>`, planilhaTxt()].filter(Boolean).join(' · ');
   }
   function desenhar() {
     andamento();
@@ -404,7 +416,7 @@
     q.addEventListener('focusin', (e) => dica(e.target.closest('.b'))); q.addEventListener('focusout', () => dica(null));
   }
   document.addEventListener('click', (e) => dica(e.target.closest('#cards .b,#visao .b'))); document.addEventListener('touchmove', () => dica(null), { passive: true });   // no celular: o toque na barra mostra o número; rolar a tela ou tocar fora esconde
-  setInterval(() => { if (!document.hidden && !S.lendo && !S.erro) lerSePreciso(); }, 15e3);
+  setInterval(async () => { if (document.hidden || S.lendo || S.erro) return; if (S.carregou && Date.now() - S.srv.em >= window.Prontos.RITMO - 1e3 && await doServidor()) { await atualizarPlanilha(); } if (!S.lendo && !S.erro) lerSePreciso(); }, 15e3);
   S.busca = $('busca').value = new URLSearchParams(location.search).get('busca') || '';
   const pedida = location.hash.slice(1); if (VISTAS.includes(pedida)) S.vista = pedida;
   desenhar(); ler(false);   // sem token, quem pede na entrada é o menu

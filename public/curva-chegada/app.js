@@ -17,7 +17,7 @@
   async function guardadas() {
     try {
       const l = (await abrir()).transaction('v').objectStore('v'), [k, v] = await Promise.all([l.getAllKeys(), l.getAll()].map((q) => new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }))), velho = C.somaDia(inicio(), -15), fora = [];
-      k.forEach((c, i) => { if (c.startsWith('v:')) { const x = v[i]; if ((x.plan || x.cheg || x.desl || '') < velho) fora.push(c); else V.set(x.id, x); } }); k.forEach((c, i) => { const m = c[0] === 'c' ? Cg : c[0] === 'd' ? Ds : null; if (m) { if (v[i].dia >= velho) m.set(c.slice(2), v[i]); else fora.push(c); } });   // carga de viagem que mudou desde então é relida pela assinatura if (fora.length) guardar([], fora);
+      k.forEach((c, i) => { if (c.startsWith('v:')) { const x = v[i]; if ((x.plan || x.cheg || x.desl || '') < velho) fora.push(c); else V.set(x.id, x); } }); k.forEach((c, i) => { const m = c[0] === 'c' ? Cg : c[0] === 'd' ? Ds : null; if (m) { if (v[i].dia >= velho) m.set(c.slice(2), v[i]); else fora.push(c); } }); if (fora.length) guardar([], fora);   // carga de viagem que mudou desde então é relida pela assinatura
     } catch (_) { /* sem guardar, funciona igual: só lê tudo de novo */ }
   }
 
@@ -38,6 +38,7 @@
     for (const [de, ate] of faixas()) {
       const tenho = {}; for (const v of V.values()) if (v.firme && (v.plan || v.cheg) >= C.somaDia(de, -25) && (v.plan || v.cheg) <= C.somaDia(ate, 25)) tenho[v.id] = v.s; let j;
       for (;;) { j = await pedir('/api/curva', { de, ate, tenho, guarda: true }); if (minha !== vez) return false; if (!Tela.aberta()) Tela.por('jms', passos(j), false); if (j.pronta) break; await dormir(250); }
+      for (const id of j.iguais) { const g = V.get(id); if (g) g.fimP = j.fins[id] || ''; }
       const vieram = new Set([...j.iguais, ...j.v.map((v) => v.id)]), novas = []; for (const v of j.v) { const g = V.get(v.id); if (v.firme && !(g && g.firme && g.s === v.s)) novas.push(['v:' + v.id, v]); V.set(v.id, v); }
       const sumiram = []; for (const v of V.values()) if (!v.nada && !vieram.has(v.id) && !j.sem.includes(v.id) && C.toca(C.ver(v, j.agora), de, ate)) { V.delete(v.id); sumiram.push('v:' + v.id); }   // cancelada ou mudou de dia
       if (novas.length || sumiram.length) guardar(novas, sumiram); ems.push(j.em); falhou = falhou.concat(j.sem); const i = lidos.findIndex((x) => x.de === de && x.ate === ate); if (i >= 0) lidos.splice(i, 1); lidos.push({ de, ate }); if (lidos.length > 6) lidos.shift();
