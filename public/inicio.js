@@ -2,13 +2,14 @@
 /* PÁGINA PRINCIPAL. Um quadro por módulo, com as mesmas contas de cada um (os mesmos arquivos de regra), então o número daqui é o número de lá:
      TV, mapa, fila e ordem de descarga: servidor (/api/tv/ordem), com o token do JMS que o sistema guarda
      KPI: viagens que chegaram hoje, guardadas em memoria.js junto com a página KPI
+     Produtividade: o dia operacional que o motor dela leu e guardou neste aparelho; em tela de computador o motor anda aqui também
      Expedido e Não Chegou: veículos deslacrados no dia operacional, guardados em navegador.js junto com a página dele
    O que uma página lê do JMS a outra aproveita. Esta só lê quando nenhuma leu há pouco, e uma aba por vez. Somente leitura. */
 (function () {
   if (/^#(evolucao|carta|fechamento|checkin)$/.test(location.hash)) return location.replace('/kpi/' + location.hash);   // endereço antigo das visões do KPI
   const A = window.ANREC, E = window.ENC, R = window.TV, C = window.TVC, O = window.ORDEM, T = window.TokenJms, X = window.Expurgo, Mem = window.Memoria, G = window.Guarda, { $, esc, fmtN, span } = C;
-  const MIN = 60e3, HOJE_EM = 'kpi-recebimento.hojeEm', DEPOIS = { kpi: 5 * MIN, exp: 4 * MIN, plan: 2 * MIN, tv: 15e3 };
-  const S = { tv: { est: null, erro: '', status: -1, em: 0 }, plan: { mapa: null, sem: false, em: 0, erro: '' }, kpi: { v: new Map(), em: 0, erro: '' }, exp: { v: new Map(), ids: [], enc: {}, prazo: {}, em: 0, lendoEm: 0, erro: '' } };
+  const MIN = 60e3, HOJE_EM = 'kpi-recebimento.hojeEm', DEPOIS = { kpi: 2 * MIN, exp: 2 * MIN, plan: MIN, tv: 10e3 };
+  const S = { tv: { est: null, erro: '', status: -1, em: 0 }, plan: { mapa: null, sem: false, em: 0, erro: '' }, kpi: { v: new Map(), em: 0, erro: '' }, exp: { v: new Map(), sabe: new Map(), falta: 0, ids: [], enc: {}, prazo: {}, em: 0, lendoEm: 0, erro: '' } };
   const hojeKpi = () => A.agoraBR().slice(0, 10), hojeExp = () => E.diaOp(E.agoraBR()), dm = (d) => d.slice(8, 10) + '/' + d.slice(5, 7), hm = (ms) => A.agoraBR(ms).slice(11, 16), dur = (m) => (m == null ? '—' : span(m)), pc = (p) => (p == null ? '—' : Math.round(p * 100) + '%');
   const plural = (n, um, varios) => `${fmtN(n)} ${n === 1 ? um : varios}`, por = (el, h) => { if (el.__h !== h) { el.innerHTML = h; el.__h = h; } };
 
@@ -60,7 +61,7 @@
   // ---------- Expedido e Não Chegou: mesmos veículos guardados e mesma regra da página dele ----------
   function comPlanilha(t) { const x = (S.plan.mapa && S.plan.mapa.get(t.id.toUpperCase())) || {}; t.deslPlan = x.deslacre || ''; t.fimPlan = x.fim || ''; t.enc = S.exp.enc[t.id] || 0; return E.comPlanilha(t); }
   async function guardadosExp() {
-    const g = await G.tudo(), D = S.exp; D.v = new Map(Object.entries(g).filter(([k, t]) => k.startsWith('v:') && t.v === E.VERSAO).map(([k, t]) => [k.slice(2), t]));
+    const g = await G.tudo(), D = S.exp; D.v = new Map(Object.entries(g).filter(([k, t]) => k.startsWith('v:') && t.v === E.VERSAO).map(([k, t]) => [k.slice(2), t])); D.sabe = new Map(Object.entries(g).filter(([k]) => k.startsWith('c:') && D.v.has(k.slice(2))).map(([k, c]) => [k.slice(2), c]));
     Object.assign(D, { ids: g.ids || [], enc: g.enc || {}, prazo: g.regra === E.VERSAO ? g.prazo || {} : {}, em: g.lidoEm || 0, lendoEm: g.lendoEm || 0 });
   }
   async function lerExp() {
@@ -74,12 +75,26 @@
       });
       D.erro = falhas ? plural(falhas, 'veículo não lido', 'veículos não lidos') + '; tento de novo' : ''; D.em = Date.now(); await G.gravar({ regra: E.VERSAO, ids: D.ids, prazo: D.prazo, lidoEm: D.em });
     } catch (e) { D.erro = e.message; D.tentou = Date.now(); G.gravar({ lendoEm: 0 }).catch(() => {}); } finally { D.lendo = ''; desenhar(); }
+    if (!D.erro) await conferirExp(h);
   }
-  const veiculosExp = () => S.exp.ids.map((id) => S.exp.v.get(id)).filter(Boolean).map((t) => E.semExpurgo(comPlanilha(t), X.tem)).filter(Boolean);
+  /** o que falta nos veículos fechados de hoje, procurado remessa a remessa no JMS, como na página dele */
+  async function conferirExp(h) {
+    const D = S.exp, viagens = lidasExp().map((t) => E.recorte(t, h, h, h)).filter(Boolean); let pintou = Date.now();
+    try { await E.conferir({ viagens, sabe: D.sabe, vale: temToken, gravar: (id, c) => G.gravar({ ['c:' + id]: c }), pedir: async (base, l) => (await pedir('/api/chegou', { base, l })).r, avancou: (n) => { D.falta = n; if (Date.now() - pintou > 1500 || !n) { pintou = Date.now(); desenhar(); } } }); } catch (_) { /* sem token: o quadro já avisa */ } D.falta = 0; desenhar();
+  }
+  const lidasExp = () => S.exp.ids.map((id) => S.exp.v.get(id)).filter(Boolean).map(comPlanilha), veiculosExp = () => lidasExp().map((t) => E.semExpurgo(E.comConferencia(t, S.exp.sabe.get(t.id)), X.tem)).filter(Boolean);
   function resumoExp() {
     const h = hojeExp(), todos = veiculosExp(), l = todos.map((t) => E.recorte(t, h, h, h)).filter(Boolean), linhas = E.linhas(todos).filter((x) => x.dir === 'chega' && x.pend);
     return { chega: E.somar(l, 'chega'), sai: E.somar(l, 'sai'), alerta: linhas.filter((x) => x.sit.fase === 'alerta'), vencido: linhas.filter((x) => x.sit.fase === 'vencido' && x.sit.min <= 360) };
   }
+
+  // ---------- Produtividade: o que o motor dela guardou neste aparelho. Só um motor lê por vez, aqui ou na página dela ----------
+  const PROD = '/produtividade-um0sw3/', prod = { d: null, piso: null, dia: '' }; let banco = null, motor = null;
+  const abrirProd = () => banco || (banco = new Promise((ok, no) => { const q = indexedDB.open('produtividade-cge', 1); q.onupgradeneeded = () => q.result.createObjectStore('v'); q.onsuccess = () => ok(q.result); q.onerror = () => { banco = null; no(q.error); }; }));
+  const lerProd = async (k) => { const q = (await abrirProd()).transaction('v').objectStore('v').get(k); return new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); };
+  async function guardadaProd() { const t = (await lerProd('cfgTurnos')) || { t1: 6, t2: 13, t3: 22 }, x = new Date(); if (x.getHours() >= t.t3) x.setDate(x.getDate() + 1); prod.dia = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; const d = await lerProd('dia:' + prod.dia); prod.d = d && d.turnosKey === `${t.t1}-${t.t2}-${t.t3}` ? d : null; prod.piso = (await lerProd('pisoAgora')) || null; }
+  const largo = matchMedia('(min-width:900px)');   // no celular ler o dia inteiro gasta internet à toa: lá ele só é lido na página da Produtividade
+  function ligarProd() { const t = T.ler(); if (!temToken() || !t || !largo.matches) return; if (!motor) { motor = new Worker(PROD + 'motor.js'); motor.onmessage = ({ data }) => { if (data.t === 'recusado') T.recusado(); }; } if (motor.__em !== t.em) { motor.__em = t.em; motor.postMessage({ t: 'token', valor: t.valor }); } }
 
   // ---------- TV ----------
   async function lerTv() {
@@ -99,7 +114,12 @@
   }
   function quadroExp(r) {
     const el = corpo('exp'), D = S.exp; if (!temToken()) return por(el, semToken()); if (!D.em && !D.v.size) return por(el, nada(D.lendo || (D.erro ? 'Não leu: ' + esc(D.erro) : 'lendo…')));
-    const c = r.chega; por(el, `<div class="ns">${num(fmtN(c.falta), 'não chegaram', plural(c.comFalta, 'veículo', 'veículos'), c.falta ? 'ruim' : '')}${num(fmtN(c.recebido), 'recebidas', 'de ' + fmtN(c.carregado))}${num(fmtN(c.aberto), 'em descarga', plural(c.emDescarga, 'veículo', 'veículos'))}</div><p class="lin">${r.alerta.length || r.vencido.length ? `<b>${plural(r.alerta.length, 'veículo em pré-alerta', 'veículos em pré-alerta')}</b> <span>· ${fmtN(r.vencido.length)} com as 5 h vencidas na última hora</span>` : '<span>Nenhum veículo perto das 5 h.</span>'}</p>` + pe(D, `remessas de ${dm(hojeExp())}, das 06h às 06h`));
+    const c = r.chega; por(el, `<div class="ns">${num(fmtN(c.falta), 'não chegaram', D.falta && c.semVer ? `procurando ${fmtN(c.semVer)} no JMS` : plural(c.comFalta, 'veículo', 'veículos'), c.falta ? 'ruim' : '')}${num(fmtN(c.recebido), 'recebidas', 'de ' + fmtN(c.carregado))}${num(fmtN(c.aberto), 'em descarga', plural(c.emDescarga, 'veículo', 'veículos'))}</div><p class="lin">${r.alerta.length || r.vencido.length ? `<b>${plural(r.alerta.length, 'veículo em pré-alerta', 'veículos em pré-alerta')}</b> <span>· ${fmtN(r.vencido.length)} com as 5 h vencidas na última hora</span>` : '<span>Nenhum veículo perto das 5 h.</span>'}</p>` + pe(D, `remessas de ${dm(hojeExp())}, das 06h às 06h`));
+  }
+  function quadroProd() {
+    const el = corpo('prod'), d = prod.d, p = d && d.prod, ps = prod.piso; if (!temToken()) return por(el, semToken()); if (!d) return por(el, nada(largo.matches ? 'Lendo os bipes de hoje no JMS…' : 'Abra a Produtividade para ler o dia de hoje neste aparelho.'));
+    const h = Math.max(1 / 60, ((d.aoVivo ? d.at : d.fim) - d.ini) / 3600e3), r = (n) => (d.jms.faltam ? 'até agora' : fmtN(Math.round(n / h)) + ' por hora'), of = d.horas.map((x) => p.horas[x]).filter((o) => o.f !== 'vivo'), tri = of.reduce((n, o) => n + o.sorter + o.rejSorter, 0), rej = of.reduce((n, o) => n + o.rejSorter, 0), v = (b) => (b.viagens || []).filter((x) => x[0] && x[1] + x[2] >= 50).length;
+    por(el, `<div class="ns">${num(fmtN(d.rec.total), 'recebidos', r(d.rec.total))}${num(fmtN(p.total), 'produzidos', r(p.total))}${num(fmtN(d.car.total), 'expedidos', r(d.car.total))}${num(ps ? fmtN(ps.total) : '—', 'no piso agora', ps && !ps.faltamDias.length ? '' : 'lendo…')}${num(tri ? (100 * rej / tri).toFixed(1).replace('.', ',') + '%' : '—', 'rejeito do sorter', tri ? `${fmtN(rej)} de ${fmtN(tri)}` : 'o JMS fecha no dia seguinte')}${num(fmtN(v(d.rec)), 'veículos recebidos', fmtN(v(d.car)) + ' carregados')}</div>` + pe({ em: d.at, erro: d.jms.erro && !/token/i.test(d.jms.erro) ? d.jms.erro : '', lendo: d.jms.faltam ? `faltam ${fmtN(d.jms.faltam)} de ${fmtN(d.jms.blocos)} leituras` : '' }, `dia operacional ${dm(d.dia)}, pelos bipes do JMS`));
   }
   function quadrosTv(l, agora, hoje) {
     const V = S.tv, tv = corpo('tv'), mapa = corpo('mapa'), fila = corpo('fila'), ordem = corpo('ordem');
@@ -109,12 +129,12 @@
     }
     const F = V.est.fontes, espT = !F.techis.em && !F.techis.erro, lida = F.planilha.em > 0, n = (x) => (lida ? fmtN(x) : '—'), c = R.cartoes(l, hoje, 'DIA', hoje), vem = R.aCaminho(l, hoje, 'DIA', hoje), px = vem.find((v) => v.eta.h && !v.eta.vencida), f = R.fila(l, C.prioridades()), doca = l.filter((v) => v.sit === 'descg'), antigo = f.map((v) => v.chegou).filter(Boolean).sort()[0];
     const fonte = c.peloJms && c.pelaPlanilha ? `recebido: bipes do JMS em ${c.peloJms}, planilha em ${c.pelaPlanilha}` : c.peloJms ? 'recebido contado pelos bipes do JMS' : c.pelaPlanilha ? 'recebido pela QTD RECEBIDA da planilha' : '';
-    por(tv, `<div class="ns g">${num(n(c.previsto), 'previstos')}${num(n(c.recebido), 'recebidos', lida && c.previsto ? Math.floor(c.pct) + '% do previsto' : '', 'ok')}${num(n(c.pendente), 'pendentes', `${plural(doca.length, 'caminhão', 'caminhões')} na doca`)}</div><div class="pr"><i style="width:${Math.min(100, c.pct)}%"></i></div>` + pe({ em: F.planilha.em, erro: F.planilha.erro }, `pacotes de ${dm(hoje)}, das 22h às 22h${fonte ? ' · ' + fonte : ''}`));
+    por(tv, `<div class="ns g">${num(n(c.previsto), 'previstos', lida && c.antes > 0 ? `${fmtN(c.antes)} já ${c.antes === 1 ? 'entrou' : 'entraram'} antes do dia` : '')}${num(n(c.recebido), 'recebidos', lida && c.previsto ? Math.floor(c.pct) + '% do previsto' : '', 'ok')}${num(n(c.pendente), 'pendentes', `${plural(doca.length, 'caminhão', 'caminhões')} na doca`)}</div><div class="pr"><i style="width:${Math.min(100, c.pct)}%"></i></div>` + pe({ em: F.planilha.em, erro: F.planilha.erro }, `pacotes de ${dm(hoje)}, das 22h às 22h${fonte ? ' · ' + fonte : ''}`));
     const nome = (v) => R.up(v.rota).split('-').map((p) => p.trim()).filter((p) => /[A-Z]/.test(p)).join('-') || v.origem || v.id, atras = vem.filter((v) => v.atrasado).length, semPos = vem.filter((v) => v.sinal === null || v.sinal > R.SINAL_VELHO_MIN).length;
-    por(mapa, `<div class="ns">${num(n(vem.length), 'a caminho')}${num(n(atras), atras === 1 ? 'atrasado' : 'atrasados', '', atras ? 'ruim' : '')}${num(espT ? '—' : n(semPos), 'sem sinal recente')}</div><p class="lin">${px ? `<b>${px.eta.h.slice(0, 10) === agora.slice(0, 10) ? '' : dm(px.eta.h) + ' '}${px.eta.h.slice(11, 16)}</b> <span>próximo: ${esc(nome(px))} · ${esc(px.eta.f)}</span>` : `<span>${espT ? 'Lendo a posição dos caminhões…' : 'Sem previsão pela frente.'}</span>`}</p>` + pe({ em: F.techis.em, erro: F.techis.erro, lendo: espT ? 'lendo…' : '' }, 'posição da Techis'));
-    por(fila, `<div class="ns">${num(n(f.length), f.length === 1 ? 'caminhão esperando' : 'caminhões esperando')}${num(n(f.reduce((s, v) => s + v.prev, 0)), 'pacotes')}${num(antigo ? span(R.entre(antigo, agora)) : '—', 'maior espera', '', antigo && R.entre(antigo, agora) > R.SLA_MIN ? 'ruim' : '')}</div><p class="lin">${f.length ? `<b>${esc(f[0].origem || nome(f[0]))}</b> <span>é o próximo da fila${f[0].placas.length ? ' · ' + esc(f[0].placas.join(' · ')) : ''}</span>` : `<span>${espT ? 'Lendo quem já chegou…' : 'Ninguém esperando.'}</span>`}</p>` + pe({ em: F.planilha.em, erro: '' }, 'planilha e Techis'));
-    const Q = C.ordem() || {}, hora = (s) => (s.slice(0, 10) === agora.slice(0, 10) ? '' : dm(s) + ' ') + s.slice(11, 16), o = O.calcular(l, Q, agora, C.ler('ordem', {}), C.prioridades()), t = o.patio[0], js = F.saidas.em || F.linhas.em ? o.js.find((j) => O.aberta(j, agora)) : null, de = (k) => o.patio.filter((x) => x.nivel === k).length, lendo = !F.cargas.em && !F.cargas.erro, erro = F.saidas.erro || F.linhas.erro || F.cargas.erro;
-    por(ordem, `<div class="ns">${num(lendo ? '—' : n(de('priorizar')), 'para priorizar', 'no pátio', de('priorizar') ? 'ruim' : '')}${num(lendo ? '—' : n(de('atencao')), 'em atenção', 'no pátio')}${num(js ? hora(js.t) : '—', 'próxima saída do CGE', js ? esc(js.para) : '')}</div><p class="lin">${t ? `<b>${esc(t.v.origem || nome(t.v))}</b> <span>é o primeiro a descarregar${t.limite ? ' · começar até ' + hora(t.limite) : ''}</span>` : '<span>Ninguém esperando.</span>'}</p>` + pe({ em: F.saidas.em, erro, lendo: lendo ? 'lendo a carga dos caminhões…' : '' }, 'saídas pelo JMS'));
+    por(mapa, `<div class="ns">${num(n(vem.length), 'a caminho')}${num(n(atras), atras === 1 ? 'atrasado' : 'atrasados', '', atras ? 'ruim' : '')}${num(espT ? '—' : n(semPos), 'sem sinal recente')}</div><p class="lin">${px ? `<b>${px.eta.h.slice(0, 10) === agora.slice(0, 10) ? '' : dm(px.eta.h) + ' '}${px.eta.h.slice(11, 16)}</b> <span>próximo: ${esc(nome(px))} · ${esc(px.eta.f === 'distância' ? 'pela distância' : px.eta.f)}</span>` : `<span>${espT ? 'Lendo a posição dos caminhões…' : 'Sem previsão pela frente.'}</span>`}</p>` + pe({ em: F.techis.em, erro: F.techis.erro, lendo: espT ? 'lendo…' : '' }, 'posição da Techis'));
+    por(fila, `<div class="ns">${num(n(f.length), f.length === 1 ? 'caminhão esperando' : 'caminhões esperando')}${num(n(f.reduce((s, v) => s + v.prev, 0)), 'pacotes')}${num(antigo ? span(R.entre(antigo, agora)) : '—', 'maior espera', '', antigo && R.entre(antigo, agora) > R.SLA_MIN ? 'ruim' : '')}</div><p class="lin">${f.length ? `<b>${esc(f[0].origem || nome(f[0]))}</b> <span>é o próximo da fila${f[0].placas.length ? ' · ' + esc(f[0].placas.join(' · ')) : ''}</span>` : `<span>${espT ? 'Lendo quem já chegou…' : 'Ninguém esperando.'}</span>`}</p>` + pe({ em: F.planilha.em, erro: '' }, 'planilha, JMS e Techis'));
+    const Q = C.ordem() || {}, hora = (x) => (x.slice(0, 10) === agora.slice(0, 10) ? '' : dm(x) + ' ') + x.slice(11, 16), o = O.calcular(R.juntar(C.dados(), agora, null, true), Q, agora, C.ler('ordem', {}), C.prioridades()), t = o.patio[0], lendo = !F.cargas.em && !F.cargas.erro, erro = F.saidas.erro || F.linhas.erro || F.cargas.erro, pac = o.todos.reduce((s, x) => s + O.pacotes(x), 0), k = o.conta;
+    por(ordem, `<div class="ns">${num(n(o.todos.length), o.todos.length === 1 ? 'veículo do dia' : 'veículos do dia', k.adiantado ? plural(k.adiantado, 'adiantado', 'adiantados') : k.atrasado ? k.atrasado + ' de dia anterior' : '')}${num(n(o.patio.length + o.doca.length), 'no pátio e na doca')}${num(n(pac), 'pacotes', o.todos.some((x) => x.lida) ? 'pela carga do JMS' : 'pela planilha')}</div><p class="lin">${t ? `<b>${esc(t.v.origem || nome(t.v))}</b> <span>é o primeiro a descarregar${t.prazo ? ' · tem carga para sair até ' + hora(t.prazo.t) : ''}</span>` : '<span>Ninguém esperando no pátio.</span>'}</p>` + pe({ em: F.cargas.em || F.jms.em, erro, lendo: lendo ? 'lendo a carga dos caminhões…' : '' }, 'carga e saídas pelo JMS'));
   }
   let todosAl = false; const estreita = matchMedia('(max-width:899px)');
   function quadroAtencao(l, agora, hoje, r) {
@@ -126,7 +146,7 @@
   }
   function desenhar() {
     const V = S.tv, agora = C.agora(), hoje = R.diaOp(agora), l = V.est && C.dados() ? R.juntar(C.dados(), agora) : null, r = temToken() && S.exp.v.size ? resumoExp() : null, F = V.est && V.est.fontes;
-    quadrosTv(l, agora, hoje); quadroKpi(); quadroExp(r); quadroAtencao(l, agora, hoje, r); const e = T.estado(), li = (n, t, c) => `<li class="${c || ''}"><span><b>${n}</b> ${t}</span></li>`;
+    quadrosTv(l, agora, hoje); quadroKpi(); quadroExp(r); quadroProd(); quadroAtencao(l, agora, hoje, r); const e = T.estado(), li = (n, t, c) => `<li class="${c || ''}"><span><b>${n}</b> ${t}</span></li>`;
     const pl = F ? F.planilha : { em: S.plan.em > 1 ? S.plan.em : 0, erro: S.plan.erro }, fonte = (n, f, max) => (f.em && Date.now() - f.em < max ? li(n, hm(f.em)) : f.erro ? li(n, f.em ? 'parada desde ' + hm(f.em) : 'não lida', 'ruim') : f.em ? li(n, 'parada desde ' + hm(f.em), 'ruim') : li(n, e !== 'ok' && !F ? 'espera o token' : 'lendo…', 'ler'));
     const lidoJms = Math.max(S.kpi.em, S.exp.em, F ? F.jms.em : 0); por($('fontes'), (e === 'ok' ? li('JMS', lidoJms ? hm(lidoJms) : 'lendo…', lidoJms ? '' : 'ler') : e === 'lendo' ? li('JMS', 'lendo…', 'ler') : li('JMS', e === 'falta' ? 'sem token' : 'token venceu', 'ruim')) + (S.plan.sem && !F ? li('Planilha', 'desligada', 'ruim') : fonte('Planilha', pl, 5 * MIN)) + (F ? fonte('Techis', F.techis, 5 * MIN) : ''));
     $('quando').textContent = new Date(Date.now() - 3 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) + ', ' + agora.slice(11, 16);
@@ -142,7 +162,7 @@
     await Promise.all([
       (forcar || (Date.now() - S.kpi.em > DEPOIS.kpi && descansou(S.kpi))) && sozinho('kpi', lerKpi),
       (forcar || (Date.now() - S.exp.em > DEPOIS.exp && Date.now() - S.exp.lendoEm > 2 * MIN && descansou(S.exp))) && sozinho('exp', lerExp)
-    ]);
+    ]); ligarProd();
   }
   const primeira = () => !!S.tv.est && Object.values(S.tv.est.fontes).some((f) => !f.em && !f.erro && f.lendo);   // o servidor acabou de subir: pergunta mais vezes até a primeira leitura chegar
   async function ciclo() {
@@ -157,8 +177,9 @@
   // outra aba terminou de ler: aproveita na hora
   addEventListener('storage', (e) => { if (e.key === HOJE_EM && !S.kpi.lendo) guardadasKpi().then(desenhar, () => {}); if (/^tv\.prior$/.test(e.key || '')) desenhar(); });
   G.ouvir((c) => { if ('lendoEm' in c) S.exp.lendoEm = c.lendoEm; if (c.enc) { S.exp.enc = c.enc; desenhar(); } if (c.lidoEm && !S.exp.lendo) guardadosExp().then(desenhar, () => {}); });
+  try { new BroadcastChannel('produtividade-cge').onmessage = ({ data }) => { if ((data.mudou || []).some((k) => k === 'dia:' + prod.dia || k === 'pisoAgora')) guardadaProd().then(quadroProd, () => {}); }; } catch (_) { /* navegador antigo: atualiza no ciclo */ }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ciclo(); });
   (async () => {
-    desenhar(); ciclo(); setInterval(ciclo, 5e3); setInterval(() => { if (!document.hidden) desenhar(); }, 15e3);
+    await guardadaProd().catch(() => {}); desenhar(); ciclo(); setInterval(ciclo, 5e3); setInterval(() => { if (!document.hidden) guardadaProd().catch(() => {}).then(desenhar); }, 15e3);
   })();
 })();

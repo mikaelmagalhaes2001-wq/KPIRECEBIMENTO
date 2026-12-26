@@ -5,6 +5,8 @@
    O que ainda não tem bipe só vira "expedido e não chegou" quando o veículo fecha: descarga concluída, 5 h do deslacre ou, no que CHEGA, ENC lançado
    (pedido de 23/12/2026). Antes disso é "em descarga". Descarga concluída = optUnloadEndTime da parada onde descarrega; sem ele, no CGE, o TÉRMINO DESCARGA da planilha
    CGE Controle de Pátio. A viagem secundária não traz esse término no JMS: no que SAI por ela valem as 5 h.
+   A lista do JMS só olha o bipe de descarga feito NAQUELA viagem. Quando o veículo fecha, cada remessa dela é procurada no histórico do JMS (servidor/chegou.js): a que tem outro
+   bipe no destino depois do carregamento chegou e conta como recebida (g.achou); a que não tem é "expedido e não chegou". Em 23 e 24/12/2026, 84% da lista tinha chegado.
    Prazo com aviso e alerta (só no que CHEGA no CGE): 5 h depois do deslacre REGISTRADO no JMS (bipe de descarga não substitui: há bipe solto antes de o caminhão chegar); aviso a partir de 4h30. Não são lidos nomes de pessoas. */
 (function (root) {
   const BASE = '53102';
@@ -161,6 +163,44 @@
     const m = msBR(t.fimPlan), d = Math.min(...[g.deslacre, t.deslPlan].map(msBR).filter((x) => x !== null));
     return g.fim ? { fim: g.fim } : m !== null && m >= d && m <= msBR(agora) ? { fim: t.fimPlan, planilha: true } : { fim: '' };
   }
+  // ---------- conferência remessa a remessa ----------
+  const LOTE = 240, DE_NOVO = 30 * 60e3, DE_NOVO_VELHA = 6 * 3600e3;
+  /** o que ainda precisa ser procurado no histórico: [{ base, l: [[remessa, hora do carregamento]] }]. Só veículo fechado ou em pré-alerta: antes disso falta bipe porque ainda descarrega.
+      c = o que já se sabe da viagem: { b: { DESTINO: { remessa: resposta } }, em: { DESTINO: ms } }. Quem chegou não muda mais; quem não chegou é procurado de novo */
+  function paraConferir(t, c, ms) {
+    const out = [], agora = agoraBR(ms);
+    for (const p of t.pernas) for (const g of p.grupos) {
+      const s = situacao(t, p, g, agora); if (!g.itens.length || !(s.fechado || s.fase === 'alerta')) continue;
+      const k = norm(g.destino), m = (c && c.b[k]) || {}, velha = ms - ((c && c.em[k]) || 0) > (s.min < 1440 ? DE_NOVO : DE_NOVO_VELHA), l = g.itens.filter((i) => { const v = m[i[0]]; return i[2] && (!v || (velha && v[0] !== 'c')); }).map((i) => [i[0], i[2]]);
+      if (l.length) out.push({ base: g.destino, l });
+    }
+    return out;
+  }
+  /** procura tudo, em lotes. o = { viagens (sem a conferência), sabe: Map id -> c, pedir(base, l) -> { remessa: resposta }, gravar(id, c), vale(), avancou(falta) }. Devolve quantos lotes falharam */
+  async function conferir(o) {
+    const fila = []; let falhas = 0; for (const t of o.viagens) for (const { base, l } of paraConferir(t, o.sabe.get(t.id), Date.now())) for (let i = 0; i < l.length; i += LOTE) fila.push({ id: t.id, base, l: l.slice(i, i + LOTE) });
+    let falta = fila.reduce((n, x) => n + x.l.length, 0); if (falta) o.avancou(falta);
+    await Promise.all(Array.from({ length: 3 }, async () => {
+      while (fila.length && o.vale()) {
+        const x = fila.shift(), k = norm(x.base); let r = null; try { r = await o.pedir(x.base, x.l); } catch (e) { if (e.semSessao) throw e; falhas++; }
+        if (r) { const c = o.sabe.get(x.id) || { b: {}, em: {} }; c.b[k] = Object.assign(c.b[k] || {}, r); c.em[k] = Date.now(); c.n = (c.n || 0) + 1; o.sabe.set(x.id, c); await o.gravar(x.id, c); }
+        o.avancou(falta -= x.l.length);
+      }
+    }));
+    return falhas;
+  }
+  /** a viagem com a conferência: quem chegou sai de g.itens (o que falta) e vai para g.achou. g.onde = o que se sabe de cada uma. Não altera a viagem lida */
+  const partido = new WeakMap(), contado = new WeakMap();   // g.itens -> o que já foi separado e contado: a tela refaz as contas a cada segundo
+  function partir(itens, m, n) {
+    const x = partido.get(itens); if (x && x.m === m && x.n === n) return x; const achou = [], falta = []; for (const i of itens) { const v = m[i[0]]; (v && v[0] === 'c' ? achou : falta).push(i); }
+    const r = { m, n, achou, itens: achou.length ? falta : itens }; partido.set(itens, r); return r;
+  }
+  function comConferencia(t, c) {
+    if (!c) return t;
+    return Object.assign({}, t, { pernas: t.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => {
+      const m = c.b[norm(g.destino)]; if (!m) return g; const { achou, itens } = partir(g.itens, m, c.n); return Object.assign({}, g, { itens, achou, onde: m, ondeN: c.n });
+    }) })) });
+  }
   /** chave: ok | transito | concluido = descarga concluída com falta, a qualquer hora ; sem conclusão: prazo = em descarga | vencido = passou das 5 h ;
       só no que chega: alerta = passou de 4h30 sem conclusão | enc = ENC já lançado, marcado na tela.
       fechado = o que falta já conta como "expedido e não chegou" ; min = minutos desde o deslacre ;
@@ -186,22 +226,29 @@
     return l;
   }
 
+  function contar(g) {
+    if (!g.onde) return { outra: 0, registro: 0, semVer: g.itens.length }; const x = contado.get(g.itens); if (x && x.m === g.onde && x.n === g.ondeN) return x.r;
+    const r = { outra: 0, registro: 0, semVer: 0 }; for (const i of g.itens) { const v = g.onde[i[0]]; if (!v) r.semVer++; else { if (v[0] === 'o') r.outra++; if (v[3]) r.registro++; } } contado.set(g.itens, { m: g.onde, n: g.ondeN, r }); return r;
+  }
   /** conta de um veículo SÓ com o que já foi deslacrado: carregado = recebido + aberto (em descarga) + falta (expedido e não chegou).
       O resto (sem deslacre) fica em `sem`, fora do carregado e do pendente */
   function conta(t, p, agora) {
     const n = (l) => l.reduce((s, g) => s + g.itens.length, 0), com = p.grupos.filter((g) => g.deslacre);
     const pend = n(com), sem = n(p.grupos) - pend, desl = com.length > 0, falta = n(com.filter((g) => situacao(t, p, g, agora).fechado));
     const carregado = desl ? Math.max(pend, p.carregado - sem) : 0;
-    return { desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '', deslPlanilha: com.some((g) => g.deslPlanilha) };
+    const c = { achadas: 0, outra: 0, registro: 0, semVer: 0 };   // achadas = chegaram sem bipe na viagem; do que não chegou: em outra base, com registro no JMS e ainda não procuradas
+    for (const g of com) { c.achadas += (g.achou || []).length; if (situacao(t, p, g, agora).fechado) { const x = contar(g); for (const k in x) c[k] += x[k]; } }
+    return { ...c, desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '', deslPlanilha: com.some((g) => g.deslPlanilha) };
   }
 
   /** soma de um sentido. carregado, recebido, aberto e falta = só veículos deslacrados; semVeic e transito = ainda sem deslacre */
   function somar(viagens, dir, agora) {
-    const s = { viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0, vencido: 0, alerta: 0, prazo: 0, concluido: 0, enc: 0, transito: 0, semVeic: 0, completos: 0, emDescarga: 0, comFalta: 0 };
+    const s = { viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0, vencido: 0, alerta: 0, prazo: 0, concluido: 0, enc: 0, transito: 0, semVeic: 0, completos: 0, emDescarga: 0, comFalta: 0, achadas: 0, outra: 0, registro: 0, semVer: 0 };
     for (const t of viagens) for (const p of t.pernas) {
       if (p.dir !== dir) continue;
       const c = conta(t, p, agora);
       if (!c.desl) s.semVeic++; else { s.viagens++; if (c.falta) s.comFalta++; else if (c.aberto) s.emDescarga++; else s.completos++; }
+      for (const k of ['achadas', 'outra', 'registro', 'semVer']) s[k] += c[k];
       s.carregado += c.carregado; s.recebido += c.recebido; s.aberto += c.aberto; s.falta += c.falta;
       for (const g of p.grupos) { const k = situacao(t, p, g, agora).chave; if (k !== 'ok') s[k] += g.itens.length; }
     }
@@ -242,13 +289,13 @@
     const ls = linhas([t], agora);
     if (!ls.length) return idade >= 15;
     const horasSaida = (msBR(agora) - (msBR(t.saida) || msBR(agora))) / 3600e3, tem = (...k) => ls.some((x) => k.includes(x.sit.chave));
-    if (ls.some((x) => x.sit.fase === 'prazo' || x.sit.fase === 'alerta')) return idade >= 2.5;
+    if (ls.some((x) => x.sit.fase === 'prazo' || x.sit.fase === 'alerta')) return idade >= 1.5;
     if (tem('transito')) return idade >= (t.passagem ? 5 : 30);   // de passagem, o deslacre do CGE só aparece lendo a viagem
     if (ls.every((x) => x.sit.chave === 'ok')) return horasSaida < 48 && idade >= 30;
     return horasSaida < 96 ? idade >= 15 : idade >= 240;
   }
 
-  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, comPlanilha, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
+  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, comPlanilha, paraConferir, conferir, comConferencia, contar, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ENC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

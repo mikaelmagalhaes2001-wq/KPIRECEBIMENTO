@@ -1,0 +1,128 @@
+'use strict';
+/* BIPES DA PRODUTIVIDADE (somente leitura): relatório de bipagens do JMS, em blocos de 10 minutos. O servidor lê cada bloco uma vez e entrega a todos que estão com a página aberta.
+   O JMS dá 100 linhas por página e embaralha as páginas (repete umas e some com outras): só vale a consulta que cabe em UMA página, então o tempo é dividido até caber. A ordenação que a tela do JMS oferece não muda isso (testada em 25/12/2026).
+   Bloco que ainda recebe bipes: pergunta só o total; se mudou, lê só o que é novo e confere a soma. Uma hora depois do fim (coletor sem rede envia mais tarde) ele não muda mais. */
+const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
+const { criarChegou } = require('./chegou.js');
+const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, VALE_FICHA = 3600e3, MAX_FICHAS = 60e3;
+const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim();
+
+/* FICHA de uma remessa, tirada do histórico inteiro (o JMS responde em português: o servidor pede lang PT). Bipe de pacote problemático não prova onde ela está: outra base registra
+   "expedida mas não chegou" sem ter a remessa. Saiu = depois do último bipe dela aqui há carregamento, expedição ou bipe em outra base.
+   { r: [data, saca|dws|rej|sor, saca, conta] último processamento aqui; c: [data, veículo, parada anterior] chegada; f: [data, tipo, base] último bipe; s: [data, tipo, base] a saída; p: [motivo, data, base] */
+const CGE = 'MG CGE', ENSACA = 'Encomenda inserida em lote', DESCARGA = 'Digitalização de descarga', SAIDAS = ['Digitalização de carregamento', 'bipe de expedição'], PROBLEMA = 'bipe de pacote problemático', REJ = [23, 24, 25, 31, 32, 33, 90];
+/** a mesma regra de public/produtividade-um0sw3/calculo.js */
+function processa(tipo, conta) {
+  if (tipo === ENSACA) return 'saca'; if (tipo !== DESCARGA) return ''; if (/EQUIPAMENTO/.test(conta)) return 'sor';
+  const n = /LAIANE/.test(conta) ? 90 : /BALAN[CÇ]A/.test(conta) ? Number((/(\d+)\s*$/.exec(conta) || [])[1]) || 0 : 0; return REJ.includes(n) ? 'rej' : n >= 1 && n <= 8 ? 'dws' : '';
+}
+function ficha(linhas) {
+  const l = linhas.map((x) => ({ d: txt(x.scanDate), t: txt(x.scanType), b: txt(x.inputDept), conta: txt(x.scanEmp).toUpperCase(), saca: txt(x.belongNo), v: txt(x.transferCode), pa: txt(x.upOrNextStation), m: txt(x.difficultType), des: txt(x.dispatchNetworkName).toUpperCase() })), aqui = (x) => x.b === CGE && !SAIDAS.includes(x.t);
+  l.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : aqui(b) - aqui(a))); const o = {}, p = l.filter((x) => x.m).pop(), fis = l.filter((x) => x.t !== PROBLEMA), u = l[l.length - 1]; if (u) o.f = [u.d, u.t, u.b]; if (p) o.p = [p.m, p.d, p.b]; const des = l.filter((x) => x.des).pop(); if (des) o.b = des.des;
+  let i = fis.length - 1; while (i >= 0 && !aqui(fis[i])) i--; if (i < 0) return o; if (fis[i + 1]) o.s = [fis[i + 1].d, fis[i + 1].t, fis[i + 1].b];
+  let k = i; while (k > 0 && aqui(fis[k - 1])) k--; const est = fis.slice(k, i + 1), ch = est.find((x) => x.t === DESCARGA && x.v) || est.find((x) => x.t === DESCARGA) || est[0]; o.c = [ch.d, ch.v, ch.pa];
+  const pr = est.filter((x) => processa(x.t, x.conta)).pop(); if (pr) o.r = [pr.d, processa(pr.t, pr.conta), pr.saca, pr.conta]; return o;
+}
+
+/* BACKLOG OFICIAL (JMS, Monitoramento de backlog): foto das 00h com o que já estava parado aqui há mais de 24 h. Serve de lista de candidatas às mais antigas; cada uma é conferida no histórico */
+const BACKLOG = 'bus_warehousemonitor_detail', VALE_BACKLOG = 2 * 3600e3;
+function criarBacklog(agoraBR, relogio = Date.now) {
+  let g = null, indo = null;
+  const ler = async (api) => {
+    for (let n = 1; n <= 3; n++) {
+      const dia = hora(msBR(agoraBR()) - n * 864e5).slice(0, 10), pag = (p) => api(BACKLOG, { current: p, size: PAGINA, countryId: '1', startTime: dia + ' 00:00:00', endTime: dia + ' 23:59:59', warehousestarttime: 0, if_center: 1, distributeCode: BASE }), a = (await pag(1)) || {}, tot = Number(a.total) || 0; if (!tot) continue;
+      const m = new Map(), por = (l) => { for (const x of l || []) m.set(txt(x.billcode), Number(x.warehouse_days) || 0); }, fila = Array.from({ length: Math.ceil(tot / PAGINA) - 1 }, (_, i) => i + 2); por(a.records); await Promise.all(Array.from({ length: 3 }, async () => { while (fila.length) por((await pag(fila.shift())).records); }));
+      return { dia, total: tot, b: [...m] };
+    }
+    return { dia: '', total: 0, b: [] };
+  };
+  return (api) => { if (g && relogio() - g.em < VALE_BACKLOG) return Promise.resolve(g.v); return indo || (indo = ler(api).then((v) => { g = { em: relogio(), v }; return v; }).finally(() => { indo = null; })); };
+}
+
+/** relogio = agora em ms; agoraBR() = 'AAAA-MM-DD HH:MM:SS' de Brasília */
+function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
+  const blocos = new Map(), indo = new Map(), fila = []; let ativos = 0, peso = 0, limite = 12, relogioLento = null;
+  /** o servidor é pequeno e as TVs vêm primeiro: se ele começa a atrasar, a Produtividade pede menos de uma vez; com folga, volta a pedir mais */
+  function medir() {
+    if (relogioLento) return; let antes = Date.now();
+    relogioLento = setInterval(() => { const atraso = Date.now() - antes - 500; antes = Date.now(); limite = atraso > LENTO ? Math.max(POUCOS, limite >> 1) : atraso < LENTO / 4 ? Math.min(JUNTOS, limite + 2) : limite; soltar(); if (!ativos && !fila.length) { clearInterval(relogioLento); relogioLento = null; } }, 500); relogioLento.unref();
+  }
+  const soltar = () => { while (fila.length && ativos < limite) { ativos++; fila.shift()(); } };
+  const vez = async (f) => { medir(); if (ativos >= limite) await new Promise((ok) => fila.push(ok)); else ativos++; try { return await f(); } finally { ativos--; soltar(); } };
+  const corpoDe = (scanType, a, b, n = 1, size = PAGINA) => ({ current: n, size, startDates: hora(a), endDates: hora(b - 1000), scanSite: BASE, scanType, bilNos: [], sendSites: [], reachAddressList: [], querySub: '', countryId: '1' });
+  const pagina = (api, tipo, a, b, n, size) => pedirPagina(api, corpoDe(TIPOS[tipo], a, b, n, size));
+  async function pedirPagina(api, d) {
+    for (let t = 1; ; t++) try { return (await vez(() => api(LISTA, d))) || {}; } catch (e) { if (e.status === 401 || t >= VEZES) throw e; await new Promise((ok) => setTimeout(ok, espera * t)); }
+  }
+  /** todas as linhas de uma faixa: [remessa, segundo do bloco, conta, saca, destino, veículo, parada] */
+  async function faixa(api, tipo, ini, a, b, r) {
+    const d = await pagina(api, tipo, a, b), n = Number(d.total) || 0, seg = Math.round((b - a) / 1000);
+    if (n > PAGINA && seg > 1) {
+      const passo = Math.ceil(seg / Math.min(seg, Math.max(2, Math.ceil(n / ALVO)))) * 1000, l = []; for (let t = a; t < b; t += passo) l.push(faixa(api, tipo, ini, t, Math.min(b, t + passo), r));
+      return void await Promise.all(l);
+    }
+    const vistas = new Set(), colher = (l) => { for (const x of l || []) { const k = [x.billNo, x.scanDate, x.inputDate, x.dataSource, x.baGunId, x.transferCode, x.belongNo].join('|'); if (vistas.has(k)) continue; vistas.add(k); r.l.push([txt(x.billNo), Math.round((msBR(txt(x.scanDate)) - ini) / 1000), txt(x.scanEmp).toUpperCase(), txt(x.belongNo), txt(x.dispatchNetworkName).toUpperCase(), txt(x.transferCode), txt(x.upOrNextStation)]); } };
+    colher(d.records); r.total += n;
+    /* mais de 100 bipes no mesmo segundo (uma saca inteira carregada): as páginas vêm embaralhadas, repetem umas linhas e escondem outras. Páginas de outro tamanho às vezes mudam a ordem.
+       Se nem assim a soma bate, a lista do próprio veículo, que o JMS entrega inteira numa página só, diz quais faltam. O que ainda sobrar é linha repetida de verdade.
+       (medido em 23/12/2026, 20:55:38: 157 linhas; só pelas páginas, 105 remessas; com a lista do veículo, 156) */
+    let vazias = 0; for (let v = 0; n > PAGINA && vistas.size < n && vazias < VAZIAS && v < TAMANHOS.length; v++) { const antes = vistas.size, t = TAMANHOS[v]; for (let p = 1; p <= Math.ceil(n / t); p++) colher((await pagina(api, tipo, a, b, p, t)).records); vazias = vistas.size === antes ? vazias + 1 : 0; }
+    if (n > PAGINA && vistas.size < n && !(await completar(api, tipo, a, ini, r, n))) r.exato = false; if (n <= PAGINA && (d.records || []).length < n) r.exato = false;
+  }
+  const listas = new Map(); let fileira = Promise.resolve();   // carregamento ou descarga de um veículo inteiro, por 3 min (um segundo cheio puxa o outro). São até 30 mil linhas: uma lista de cada vez
+  function doVeiculo(api, tipo, v) {
+    const k = tipo + v, g = listas.get(k); if (g && relogio() - g.em < VALE_LISTA) return g.p;
+    const pedir = () => vez(() => api((/^S[ER]TR/i.test(v) ? 'tmsBranchTrackingDetail/' : 'trackingDeatil/') + (tipo === 'c' ? 'loading' : 'unloading') + '/scan/page', { current: 1, size: 60000, shipmentNo: v, scanNetworkCode: BASE })).then((d) => ((d && d.records) || []).map((x) => [txt(x.billCode), txt(x.scanTime), txt(x.packageCode), txt(x.destsite).toUpperCase(), txt(x.nextStation)])), p = fileira.then(() => pedir().catch((e) => { if (e.status === 401) throw e; return pedir(); })); fileira = p.then(() => {}, () => {});
+    listas.delete(k); listas.set(k, { em: relogio(), p }); p.catch(() => listas.delete(k)); while (listas.size > 3) listas.delete(listas.keys().next().value); return p;
+  }
+  /** põe em r as remessas daquele segundo que a consulta de bipes escondeu. false = a lista do veículo não veio: o bloco é lido de novo depois */
+  async function completar(api, tipo, a, ini, r, n) {
+    if (tipo === 'e') return true; const s = Math.round((a - ini) / 1000), q = hora(a), aqui = r.l.filter((x) => x[1] === s), tem = new Set(aqui.map((x) => x[0])), modelo = new Map(), conta = new Map(); for (const x of aqui) if (x[5]) { modelo.set(x[5], x); conta.set(x[5], (conta.get(x[5]) || 0) + 1); }
+    try { let falta = n - aqui.length; for (const [v, m] of [...modelo].sort((x, y) => conta.get(y[0]) - conta.get(x[0]))) { if (falta <= 0) break; for (const [b, t, saca, destino, parada] of await doVeiculo(api, tipo, v)) if (t === q && b && !tem.has(b)) { tem.add(b); falta--; r.l.push([b, s, m[2], saca || m[3], destino, v, tipo === 'c' ? parada || m[6] : m[6]]); } } return true; } catch (e) { if (e.status === 401) throw e; return false; }
+  }
+  const inteiro = async (api, tipo, ini) => { const r = { l: [], total: 0, exato: true }; await faixa(api, tipo, ini, ini, ini + BLOCO, r); r.dif = r.total - r.l.length; return r; };
+  /** por colunas, com os nomes repetidos numa lista só: um bloco cheio cabe em poucos KB */
+  function pacote(r) { const t = [], m = new Map(), i = (s) => { let k = m.get(s); if (k === undefined) { m.set(s, (k = t.length)); t.push(s); } return k; }; return zlib.gzipSync(JSON.stringify({ total: r.total, exato: r.exato, b: r.l.map((x) => x[0]), s: r.l.map((x) => x[1]), e: r.l.map((x) => i(x[2])), c: r.l.map((x) => i(x[3])), d: r.l.map((x) => i(x[4])), v: r.l.map((x) => i(x[5])), p: r.l.map((x) => i(x[6])), t })); }
+  function guardar(k, r, lido, fim) {
+    const g = { gz: pacote(r), total: r.total, exato: r.exato, visto: relogio(), final: r.exato && lido >= fim + FECHA, r: lido < fim + FOLGA ? Object.assign(r, { ate: lido }) : null }, v = blocos.get(k); if (v) peso -= v.gz.length;
+    blocos.delete(k); blocos.set(k, g); peso += g.gz.length; for (const [x, y] of blocos) { if (peso <= MAX_PESO) break; peso -= y.gz.length; blocos.delete(x); } return g;
+  }
+  async function buscar(api, tipo, de, k, sabe) {
+    const ini = msBR(de), fim = ini + BLOCO, lido = msBR(agoraBR()), g = blocos.get(k);
+    if (g || sabe >= 0) {
+      const total = Number((await pagina(api, tipo, ini, fim, 1, 1)).total) || 0; if (!g && total === sabe) return { igual: true, total };
+      if (g && g.exato && total === g.total) { g.visto = relogio(); g.final = lido >= fim + FECHA; if (lido >= fim + FOLGA) g.r = null; return g; }
+      if (g && g.exato && g.r && total > g.total) {   // chegou coisa nova: relê só os últimos minutos e confere a soma
+        const a = Math.max(ini, Math.floor((g.r.ate - FOLGA) / 1000) * 1000), novo = { l: [], total: 0, exato: true }; if (a > ini && a < fim) { await faixa(api, tipo, ini, a, fim, novo); const l = g.r.l.filter((x) => x[1] < (a - ini) / 1000).concat(novo.l); if (novo.exato && l.length + g.r.dif >= total) return guardar(k, { l, total: l.length + g.r.dif, exato: true, dif: g.r.dif }, lido, fim); }
+      }
+    }
+    return guardar(k, await inteiro(api, tipo, ini), lido, fim);
+  }
+  // ---------- histórico de cada remessa: todos os bipes dela, em qualquer base. É a prova de que ela ainda está aqui ----------
+  const fichas = new Map(), pedindo = new Map();   // remessa -> { em, v }
+  async function trazer(api, l, r) {
+    const d = { ...corpoDe('', msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000), bilNos: l, billType: 1 }, a = await pedirPagina(api, d), n = Number(a.total) || 0;
+    if (n > PAGINA && l.length > 1) { const m = l.length >> 1; return void await Promise.all([trazer(api, l.slice(0, m), r), trazer(api, l.slice(m), r)]); }
+    const todas = [...(a.records || [])]; for (let p = 2; p <= Math.ceil(n / PAGINA); p++) todas.push(...((await pedirPagina(api, { ...d, current: p })).records || []));
+    for (const x of todas) (r.get(txt(x.billNo)) || r.set(txt(x.billNo), []).get(txt(x.billNo))).push(x);
+  }
+  async function remessas(api, ids) {
+    const falta = ids.filter((b) => { const f = fichas.get(b); return !(f && (f.v.s || relogio() - f.em < VALE_FICHA)) && !pedindo.has(b); }), lotes = []; for (let i = 0; i < falta.length; i += POR_VEZ) lotes.push(falta.slice(i, i + POR_VEZ));
+    const espera = new Set(ids.map((b) => pedindo.get(b)).filter(Boolean));
+    for (const l of lotes) { const p = (async () => { const r = new Map(), em = relogio(); await trazer(api, l, r); for (const b of l) { fichas.delete(b); fichas.set(b, { em, v: ficha(r.get(b) || []) }); } while (fichas.size > MAX_FICHAS) fichas.delete(fichas.keys().next().value); })().finally(() => { for (const b of l) pedindo.delete(b); }); for (const b of l) pedindo.set(b, p); espera.add(p); }
+    await Promise.all(espera); return Object.fromEntries(ids.map((b) => [b, fichas.get(b)]).filter((x) => x[1]).map(([b, f]) => [b, { em: f.em, ...f.v }]));
+  }
+  const conferir = criarChegou(relogio);
+  return {
+    remessas,
+    /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js) */
+    chegou: (api, base, lista) => conferir((tipo, l, p) => pedirPagina(api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
+    /** de = início do bloco; sabe = total que a página já tem (ou -1). Devolve { igual: true, total } ou { gz, total } */
+    async ler(api, tipo, de, sabe = -1) {
+      const k = tipo + de; let g = blocos.get(k);
+      if (!g || !(g.final || relogio() - g.visto < VIVO)) { if (!indo.has(k)) indo.set(k, buscar(api, tipo, de, k, sabe).finally(() => indo.delete(k))); g = await indo.get(k); if (g.igual && g.total !== sabe) return this.ler(api, tipo, de, sabe); }
+      return g.igual || (g.exato && g.total === sabe) ? { igual: true, total: g.total } : g;
+    }
+  };
+}
+module.exports = { criarBipes, criarBacklog, ficha, BACKLOG, BLOCO, TIPOS };

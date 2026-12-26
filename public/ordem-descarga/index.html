@@ -11,28 +11,27 @@
 </head>
 <body>
 <header class="barra">
-  <div><h1>Ordem de descarga</h1><p>Qual caminhão descarregar primeiro para a carga pegar a saída do CGE</p></div>
+  <div><h1>Ordem de descarga</h1><p>O que cada veículo do dia traz para cada grupo de embarque e cada base</p></div>
   <ul id="fontes" aria-label="Fontes"></ul>
 </header>
 <p id="erro" class="erro" role="alert" hidden></p>
 <section id="agora" aria-live="polite"></section>
 <section id="numeros" aria-label="Resumo"></section>
 <nav class="abas" role="tablist" aria-label="Visões">
-  <button role="tab" data-aba="veiculos"><i data-ico="fila"></i>Caminhões</button><button role="tab" data-aba="bases"><i data-ico="base"></i>Bases de destino</button><button role="tab" data-aba="saidas"><i data-ico="saida"></i>Saídas do CGE</button><button role="tab" data-aba="conferencia"><i data-ico="confere"></i>Conferência <b id="nConf" hidden></b></button>
+  <button role="tab" data-aba="grupos"><i data-ico="saida"></i>Grupos de embarque</button><button role="tab" data-aba="bases"><i data-ico="base"></i>Bases de destino</button><button role="tab" data-aba="saidas"><i data-ico="chegando"></i>Saídas do CGE</button><button role="tab" data-aba="conferencia"><i data-ico="confere"></i>Conferência <b id="nConf" hidden></b></button>
 </nav>
 <div class="linha">
 <form id="filtros" class="filtros">
-  <label class="busca">Buscar<input id="busca" type="search" placeholder="ID, base, origem ou linha" autocomplete="off" spellcheck="false"></label>
-  <label data-de="veiculos">Primeiro<select id="por"><option value="janela">saída mais próxima</option><option value="atraso">mais atrasado</option></select></label>
-  <label data-de="veiculos">Descarga e triagem (min)<input id="tempo" type="number" min="0" max="720" step="5" inputmode="numeric"></label>
-  <p id="medida" data-de="veiculos"></p>
-  <button type="button" id="excel"><i data-ico="planilha"></i>Baixar Excel</button>
+  <label class="busca">Buscar<input id="busca" type="search" placeholder="ID, placa, origem, grupo ou base" autocomplete="off" spellcheck="false"></label>
+  <label data-de="grupos bases">Primeiro<select id="por"><option value="ideal">carga que sai antes</option><option value="chegada">quem chegou primeiro</option><option value="atraso">mais atrasado</option><option value="volume">mais pacotes</option></select></label>
 </form>
-<form id="cortes" class="filtros" data-de="veiculos">
-  <label>Chegam até<input id="c1" type="time" required></label><label>e até<input id="c2" type="time"></label><button><i data-ico="planilha"></i>Excel por horário de chegada</button>
+<form id="cortes" class="filtros" data-de="grupos bases">
+  <label>Chegam até<input id="c1" type="time" required></label><label>e até<input id="c2" type="time"></label><button><i data-ico="planilha"></i>Excel por chegada</button>
 </form>
+<div class="filtros fim"><button type="button" id="cheia" data-de="grupos bases"><i data-ico="cheia"></i>Tela cheia</button><button type="button" id="excel"><i data-ico="planilha"></i>Baixar Excel</button></div>
 </div>
 <main id="corpo"></main>
+<div id="dica" role="tooltip" hidden></div>
 <script src="/tokenjms.js"></script>
 <script src="/memoria.js"></script>
 <script src="/excel.js"></script>

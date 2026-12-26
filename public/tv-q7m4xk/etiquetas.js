@@ -17,14 +17,14 @@
     const z = foneDe(v), campo = (r, x, cls) => `<div class="${cls || ''}"><u>${r}</u><b>${esc(x) || '&nbsp;'}</b></div>`;
     return `<div class="folha"><div class="et"><div class="topo"><span>FILA DO PÁTIO · MG CGE</span><small>${quando(agora)} · ${n} de ${total}</small></div><div class="pos">${n}º</div><div class="org">${esc(v.origem || '—')}<small>ORIGEM</small></div>
       <div class="selo ${pri(v) ? 'p' : temCheckin(v) ? 'c' : 's'}">${pri(v) ? 'PRIORIDADE' : rotulo(v).toUpperCase()}<small>${esc(hora(v))}</small></div>
-      <div class="campos">${campo('MOTORISTA', v.motorista)}${campo('PLACAS', v.placas.join('  ·  '), 'placas')}${campo('ROTA · TRANSPORTADORA', [v.rota, v.transp].filter(Boolean).join('  ·  '), 'rota')}${campo('PACOTES PREVISTOS', v.prev ? fmtN(v.prev) : '')}${campo('TELEFONE', R.foneBonito(z))}</div>
+      <div class="campos">${campo('MOTORISTA', v.motorista)}${campo('PLACAS', v.placas.join('  ·  '), 'placas')}${campo('ROTA · TRANSPORTADORA', [v.rota, v.transp].filter(Boolean).join('  ·  '), 'rota')}${campo('PACOTES PARA O CGE', v.prevF ? fmtN(v.prev) : '')}${campo('TELEFONE', R.foneBonito(z))}</div>
       ${z ? qr('HTTPS://WA.ME/' + z, 'qrzap') + '<div class="zap">WhatsApp do motorista</div>' : ''}${qr(v.id, 'qr')}<div class="id">${esc(v.id)}</div></div></div>`;
   }
   function quadro() {
     const np = fila.filter(marcada).length, td = (r, x, cls) => `<td data-r="${r}" class="${cls || ''}">${/cel|acoes/.test(cls || '') ? x : `<span>${x || '—'}</span>`}</td>`;
     return `<table><thead><tr>${['Ordem', 'Situação', 'Viagem', 'Origem', 'Motorista', 'Transportadora', 'Placas', 'Pacotes', 'Chegada', 'Contato', 'Fila'].map((t) => `<th>${t}</th>`).join('')}</tr></thead><tbody>` + fila.map((v, i) => {
       const p = marcada(v), z = foneDe(v);
-      return `<tr data-id="${esc(v.id)}" class="${pri(v) ? 'pri' : ''}">${td('Ordem', i + 1 + 'º', 'n')}${td('Situação', `<span class="tag ${pri(v) ? 'p' : temCheckin(v) ? 'c' : 's'}">${pri(v) ? 'Prioridade' : rotulo(v)}</span>${v.fora ? ' <b>falta na planilha</b>' : ''}`)}${td('Viagem', `${esc(v.id)}<br><small>${esc(v.rota)}</small>`)}${td('Origem', esc(v.origem))}${td('Motorista', esc(v.motorista))}${td('Transportadora', esc([v.transp, v.veiculo].filter(Boolean).join(' · ')))}${td('Placas', v.placas.map(esc).join(' · '), 'n')}${td('Pacotes', v.prev ? fmtN(v.prev) : '', 'n')}${td('Chegada', esc(hora(v)).replace(/ \(([^)]*)\)$/, '<br><small>$1</small>'), 'h')}
+      return `<tr data-id="${esc(v.id)}" class="${pri(v) ? 'pri' : ''}">${td('Ordem', i + 1 + 'º', 'n')}${td('Situação', `<span class="tag ${pri(v) ? 'p' : temCheckin(v) ? 'c' : 's'}">${pri(v) ? 'Prioridade' : rotulo(v)}</span>${v.fora ? ' <b>falta na planilha</b>' : ''}`)}${td('Viagem', `${esc(v.id)}<br><small>${esc(v.rota)}</small>`)}${td('Origem', esc(v.origem))}${td('Motorista', esc(v.motorista))}${td('Transportadora', esc([v.transp, v.veiculo].filter(Boolean).join(' · ')))}${td('Placas', v.placas.map(esc).join(' · '), 'n')}${td('Pacotes', v.prevF ? fmtN(v.prev) : '', 'n')}${td('Chegada', esc(hora(v)).replace(/ \(([^)]*)\)$/, '<br><small>$1</small>'), 'h')}
         ${td('Contato', `<input inputmode="tel" aria-label="Telefone do motorista" placeholder="telefone com DDD" value="${esc((fones[v.id] || {}).v || R.foneBonito(v.fone))}">${z ? ` <a class="wa" href="https://wa.me/${z}" target="_blank" rel="noopener noreferrer">${Icone('conversa')}WhatsApp</a>` : ''}`, 'cel')}
         ${td('Fila', `${v.prio ? '<small>prioridade da planilha</small>' : `<button data-a="prio">${p ? 'Tirar prioridade' : Icone('prioridade') + 'Priorizar'}</button>${p && np > 1 ? `<button data-a="sobe" aria-label="Subir na fila">${Icone('sobe')}</button><button data-a="desce" aria-label="Descer na fila">${Icone('desce')}</button>` : ''}`}<button data-a="uma">${Icone('imprimir')}Imprimir</button>`, 'acoes')}</tr>${fontes(v)}`;
     }).join('') + '</tbody></table>';
@@ -32,14 +32,14 @@
   const lendo = () => [['JMS', 'jms'], ['Techis', 'techis']].filter(([, k]) => est && !est.fontes[k].em && !est.fontes[k].erro).map((x) => x[0]);
   /** o que as fontes dizem deste caminhão: o que não bate, qual vale e o que fazer */
   function fontes(v) {
-    const g = ((C.ordem() || {}).cargas || {})[v.id], l = R.cruzar(v, agora, g && g.q), c = R.conhecem(v), espera = lendo().filter((f) => !c.includes(f)); if (!l.length) return `<tr class="cf ok"><td colspan="11"><span>${espera.length ? Icone('atualizar') + 'Lendo ' + espera.join(' e ') + ' para conferir…' : Icone('confere') + (c.length > 1 ? c.slice(0, -1).join(', ') + ' e ' + c[c.length - 1] + ' batem' : 'Só ' + ({ planilha: 'a planilha', JMS: 'o JMS', Techis: 'a Techis' }[c[0]] || 'a planilha') + ' tem esta viagem: não há com o que conferir')}</span></td></tr>`;
+    const l = R.cruzar(v, agora), c = R.conhecem(v), espera = lendo().filter((f) => !c.includes(f)); if (!l.length) return `<tr class="cf ok"><td colspan="11"><span>${espera.length ? Icone('atualizar') + 'Lendo ' + espera.join(' e ') + ' para conferir…' : Icone('confere') + (c.length > 1 ? c.slice(0, -1).join(', ') + ' e ' + c[c.length - 1] + ' batem' : 'Só ' + ({ planilha: 'a planilha', JMS: 'o JMS', Techis: 'a Techis' }[c[0]] || 'a planilha') + ' tem esta viagem: não há com o que conferir')}</span></td></tr>`;
     return `<tr class="cf"><td colspan="11"><ul>${l.map((x) => `<li class="s${x.sev}"><b>${esc(x.tipo)}</b><span>${x.vs.map((y) => `${esc(y[0])} <b>${esc(y[1])}</b>`).join(' · ')}</span><span>Vale ${esc(x.vale)}: ${esc(x.causa)}.</span><span><b>${esc(x.acao)}</b></span></li>`).join('')}</ul></td></tr>`;
   }
   const por = (el, h) => { if (el.__h !== h) { el.innerHTML = h; el.__h = h; } };
   function desenhar() {
     if (!est) return; agora = C.agora(); fila = R.fila(R.juntar(C.dados(), agora), C.prioridades()); const q = fila.filter(nova).length, em = est.fontes.planilha.em, faltam = C.prioridades().filter((i) => !fila.some((v) => v.id === R.up(i)));
     $('vazio').hidden = !!fila.length || !em; $('tit').hidden = !fila.length; $('novas').lastElementChild.textContent = `Imprimir novas (${q})`; $('novas').disabled = !q; $('todas').disabled = !fila.length;
-    const F = est.fontes, lida = (f) => (f.em ? (f.erro ? 'parado desde ' : '') + R.agoraBR(f.em).slice(11, 16) : f.erro ? 'não lido' : 'lendo…'), dif = fila.filter((v) => R.cruzar(v, agora, (((C.ordem() || {}).cargas || {})[v.id] || {}).q).length).length; $('info').textContent = `${fila.length} na fila${dif ? ` · ${dif} com diferença entre as fontes` : ''} · JMS ${lida(F.jms)} · Techis ${lida(F.techis)} · planilha lida às ${em ? R.agoraBR(em).slice(11, 16) : '—'}${faltam.length ? ` · prioridade esperando o caminhão chegar: ${faltam.join(', ')}` : ''}`;
+    const F = est.fontes, lida = (f) => (f.em ? (f.erro ? 'parado desde ' : '') + R.agoraBR(f.em).slice(11, 16) : f.erro ? 'não lido' : 'lendo…'), dif = fila.filter((v) => R.cruzar(v, agora).length).length; $('info').textContent = `${fila.length} na fila${dif ? ` · ${dif} com diferença entre as fontes` : ''} · JMS ${lida(F.jms)} · Techis ${lida(F.techis)} · planilha lida às ${em ? R.agoraBR(em).slice(11, 16) : '—'}${faltam.length ? ` · prioridade esperando o caminhão chegar: ${faltam.join(', ')}` : ''}`;
     const digitando = document.activeElement && document.activeElement.closest('#quadro input'); if (!digitando) por($('quadro'), fila.length ? quadro() : '');   // não apaga o que está sendo digitado
     por($('folhas'), fila.map((v, i) => `<section class="item ${nova(v) ? 'nova' : ''}" data-id="${esc(v.id)}">${folha(v, i + 1, fila.length)}</section>`).join(''));
     const chegaram = fila.filter(nova).map((v) => v.id).join(); if ($('auto').checked && chegaram && chegaram !== pedidas) { pedidas = chegaram; setTimeout(() => imprimir(fila.filter(nova)), 300); }
@@ -64,6 +64,6 @@
     desenhar();
   }
   let relogio = null;
-  async function ciclo() { clearTimeout(relogio); await perguntar(); relogio = setTimeout(ciclo, lendo().length ? 3e3 : 15e3); }   // o servidor acabou de subir: pergunta mais vezes até as três fontes chegarem
+  async function ciclo() { clearTimeout(relogio); await perguntar(); relogio = setTimeout(ciclo, lendo().length ? 3e3 : 10e3); }   // o servidor acabou de subir: pergunta mais vezes até as três fontes chegarem
   window.TokenJms.aoMudar(ciclo); ciclo();
 })();

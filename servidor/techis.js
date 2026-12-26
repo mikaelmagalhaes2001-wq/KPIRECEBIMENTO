@@ -5,7 +5,7 @@
    Medido em 96 viagens reais de 19 a 25/12/2026: "MG CGE", "PA MELI-CGE-MG" e "VIA VEREADOR JOAQUIM COSTA" são o mesmo ponto no mapa; 27 tinham chegada
    possível, 16 só com hora depois do deslacre e 53 sem chegada. O fim da viagem (dataFim) NÃO serve de chegada: costuma vir horas depois. */
 const LOCAL_CGE = /^\s*(MG CGE|PA MELI-CGE-MG|VIA VEREADOR JOAQUIM COSTA)\s*$/i, ID = /^[A-Z0-9]{8,24}$/;
-const PARALELO = 5, VALE_LOGIN = 20 * 3600e3, VALE_FIM = 12 * 3600e3, VALE_ANDANDO = 3 * 60e3, VALE_TV = 45e3, MAX_GUARDADAS = 5000;
+const PARALELO = 5, VALE_LOGIN = 20 * 3600e3, VALE_FIM = 12 * 3600e3, VALE_ANDANDO = 90e3, VALE_TV = 40e3, MAX_GUARDADAS = 5000;
 
 /** "24/12/2026 11:13" -> "2026-12-24 11:13:00" */
 function data(s) { const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})(:\d{2})?/.exec(String(s || '').trim()); return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}${m[5] || ':00'}` : ''; }
@@ -38,7 +38,7 @@ function veiculo(viagens) {
   if (!l.length) return { achou: false, chegadas: [] };
   const v = l.slice().sort((a, b) => nota(b) - nota(a))[0], p = v.posicaoAtualVeiculo || {}, lat = numero(p.latitude), lng = numero(p.longitude), cge = LOCAL_CGE.test((v.rota && v.rota.destino) || '');
   return { achou: true, situacao: situacao(v), cge, pos: noBrasil(lat, lng) && data(p.data) ? { lat, lng, vel: numero(p.velocidade), em: data(p.data), lugar: [...new Set([p.municipio, p.uf].map((x) => String(x || '').trim()).filter(Boolean))].join(', ') } : null,
-    km: cge ? numero(v.distanciaRestanteEmKM) : null, eta: cge ? data(v.previsaoDeChegadaCalculada) : '', saiu: data(v.dataSaidaOrigem), inicio: data(v.dataInicio), chegadas: resumir(l).chegadas,
+    km: cge ? numero(v.distanciaRestanteEmKM) : null, eta: cge ? data(v.previsaoDeChegadaCalculada) : '', saiu: data(v.dataSaidaOrigem), inicio: data(v.dataInicio), fimEm: data(v.dataFim), chegadas: resumir(l).chegadas,
     placas: [v.veiculo, v.carreta, v.carreta2].map((x) => (x && x.placaVeiculo) || '').filter(Boolean).slice(0, 2), motorista: (v.motorista && v.motorista.nomeMotorista) || '', transp: v.nomeTransportadora || '', paradas: paradas(v) };
 }
 

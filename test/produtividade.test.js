@@ -16,7 +16,7 @@ test('bipes: repassa por POST com a tela e a origem do JMS, e devolve só os cam
   const r = await posta(consulta, TOKEN); assert.equal(r.j.code, 1); assert.equal(r.j.data.records.length, 100); assert.ok(r.j.data.total > 100); assert.equal(r.j.data.pages, 2);
   assert.ok(r.j.data.records[0].billNo && r.j.data.records[0].scanDate); assert.doesNotMatch(JSON.stringify(r.j), /receiverPhone/);
   const p = falso.pedidos.at(-1); assert.equal(p.cab.routename, 'scanQueryConstantlyNew'); assert.equal(p.cab.origin, 'https://jmsbr.jtjms-br.com'); assert.deepEqual(p.corpo, consulta);
-  assert.match((await posta(consulta, 'outro')).j.msg, /token/, 'a recusa do JMS chega à tela');
+  const n = await posta(consulta, 'outro'); assert.match(n.j.msg || n.j.erro, /token/, 'a recusa do JMS chega à tela');
 });
 
 test('token também pode vir como Authorization: Bearer, para conferir os números por fora da página', async () => {
@@ -32,13 +32,13 @@ test('bipes: sem token, por GET, com corpo inválido ou grande demais não chega
   assert.equal(falso.pedidos.length, antes);
 });
 
-test('a página abre só pelo endereço dela, fica fora dos buscadores e nenhuma outra página, menu ou README aponta para ela', async () => {
-  const r = await fetch(base + '/' + PASTA); assert.equal(r.url, base + '/' + PASTA + '/'); assert.match(await r.text(), /Produtividade · CGE/); assert.match(r.headers.get('x-robots-tag'), /noindex/);
-  assert.match((await fetch(base + '/' + PASTA + '/logo.svg')).headers.get('content-type'), /svg/);
-  assert.equal((await fetch(base + '/produtividade')).status, 404);
-  const outros = fs.readdirSync(PUB, { recursive: true }).filter((n) => /\.(html|js|css)$/.test(n) && !n.startsWith(PASTA) && !n.startsWith('lib')).map((n) => path.join(PUB, n)).concat(path.join(__dirname, '..', 'README.md'));
-  for (const f of outros) assert.ok(!fs.readFileSync(f, 'utf8').includes('produtividade-'), f);
-  const menu = ['index.html', 'menu.js', 'inicio.js'].map((n) => fs.readFileSync(path.join(PUB, n), 'utf8')).join(); assert.doesNotMatch(menu, /produtividade/i); assert.doesNotMatch(fs.readFileSync(path.join(PUB, PASTA, 'index.html'), 'utf8'), /menu\.js/);
+test('a página está no menu e na página principal, usa o visual e o token do sistema e continua fora dos buscadores', async () => {
+  const r = await fetch(base + '/' + PASTA), t = await r.text(); assert.equal(r.url, base + '/' + PASTA + '/'); assert.match(t, /Produtividade · CGE/); assert.match(r.headers.get('x-robots-tag'), /noindex/);
+  for (const f of ['menu.js', 'index.html', 'inicio.js']) assert.ok(fs.readFileSync(path.join(PUB, f), 'utf8').includes('/' + PASTA + '/'), f);
+  for (const f of ['/menu.css', '/tokenjms.js', '/icones.js', '/menu.js']) assert.ok(t.includes(`"${f}"`), f); assert.doesNotMatch(t, /type="password"|exceljs/i, 'o token é colado na janela do menu, a mesma de todas as páginas');
+  const ids = new Set([...t.matchAll(/ id="([^"]+)"/g)].map((x) => x[1])), tela = fs.readFileSync(path.join(PUB, PASTA, 'tela.js'), 'utf8'); for (const x of tela.matchAll(/ id="([\w]+)"/g)) ids.add(x[1]);
+  for (const x of tela.matchAll(/\$\('(\w+)'\)/g)) assert.ok(ids.has(x[1]) || /^t[123]$/.test(x[1]), 'a tela procura #' + x[1]);
+  const Icone = {}; vm.runInNewContext(fs.readFileSync(path.join(PUB, 'icones.js'), 'utf8'), Object.assign(Icone, { window: Icone, document: { addEventListener() {}, querySelectorAll: () => [] } })); for (const x of (t + tela).matchAll(/data-ico="(\w+)"|\bic\('(\w+)'\)/g)) assert.ok(Icone.Icone.nomes.includes(x[1] || x[2]), 'ícone ' + (x[1] || x[2]));
 });
 
 /** planilha do sorter inventada: linhas = [entrada, saída, exceção] */
@@ -46,7 +46,7 @@ async function planilha(linhas, cab = ['No.', 'Waybill No.', 'feeding time', 'di
   const w = new ExcelJS.Workbook(), a = w.addWorksheet('Sheet1'); a.addRow(cab); linhas.forEach(([e, d, x], i) => a.addRow([String(i + 1), '888' + i, e, d, x]));
   return new Blob([await w.xlsx.writeBuffer()]);
 }
-const c = vm.createContext({ Blob, DecompressionStream, TextDecoderStream, TextDecoder }); vm.runInContext(['calculo.js', 'planilha.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + ';globalThis.api = { lerTrace, somadorTrace, juntarSorter, aplicarSorter, janelaDia };', c);
+const c = vm.createContext({ Blob, DecompressionStream, TextDecoderStream, TextDecoder }); vm.runInContext(['calculo.js', 'planilha.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + ';globalThis.api = { lerTrace, somadorTrace, juntarSorter, aplicarSorter, sorterDoJms, janelaDia };', c);
 const { api } = c, DIA = '2026-01-10', [ini, fim] = api.janelaDia(DIA);
 const ler = async (linhas, em = fim) => { const s = api.somadorTrace(); await api.lerTrace(await planilha(linhas), s.peca); return new Map([...s.fim(em)].map(([k, v]) => [k, api.juntarSorter(undefined, v)])); };
 const resumo = (sc) => { const h = [ini, ini + 8 * 3600e3, fim - 3600e3]; return api.aplicarSorter({ dia: DIA, horas: h, prod: { manual: 5, rejManual: 2, horas: Object.fromEntries(h.map((x, i) => [x, { manual: i ? 0 : 5, rejManual: i ? 2 * (i === 1) : 0 }])) } }, sc); };
@@ -65,6 +65,19 @@ test('planilha do sorter: arquivos repetidos ou sobrepostos não contam em dobro
   const sem = resumo(undefined); assert.equal(sem.prod.total, 7); assert.equal(sem.sorterOk, false);
 });
 
+test('sorter pelo JMS: o oficial manda hora a hora; o que ele ainda não fechou vem da planilha ou dos bipes ao vivo, marcado', async () => {
+  const r = await fetch(base + '/api/sorter?dias=2026-01-09,2026-01-10', { headers: { authToken: TOKEN } }), j = await r.json(); assert.equal(r.status, 200); assert.deepEqual(j.dias['2026-01-10'].h['14'], { tot: 1140, abn: 14, blk: 7 }); assert.equal(j.dias['2026-01-10'].h['03'], undefined); assert.equal(j.dias['2026-01-10'].fechado, true);
+  const n = falso.pedidos.length; await fetch(base + '/api/sorter?dias=2026-01-09', { headers: { authToken: TOKEN } }); assert.equal(falso.pedidos.length, n, 'dia fechado não é perguntado de novo');
+  for (const q of ['', '2030-01-01', "2026-01-09'", '2026-01-07,2026-01-08,2026-01-09,2026-01-10']) assert.equal((await fetch(base + '/api/sorter?dias=' + q, { headers: { authToken: TOKEN } })).status, 400, q); assert.equal((await fetch(base + '/api/sorter?dias=2026-01-09')).status, 401);
+  assert.ok(falso.pedidos.filter((p) => /bigdataReport/.test(p.caminho || p.url || '')).every((p) => !/pageExcel/.test(p.caminho || p.url || '')));
+  const sj = api.sorterDoJms(DIA, j.dias), H = 3600e3, horas = Array.from({ length: 24 }, (_, i) => ini + i * H), dia = (vivo, sc, of) => api.aplicarSorter({ dia: DIA, horas, prod: { manual: 0, rejManual: 0, vivo, horas: Object.fromEntries(horas.map((h) => [h, { manual: 0, rejManual: 0 }])) } }, sc, of).prod;
+  assert.equal(Object.keys(sj.h).length, 23, 'das 22h da véspera às 21h, menos a hora parada'); assert.equal(sj.h[ini].tot, 1220); const p = dia({}, undefined, sj), soma = [22, 23, ...Array.from({ length: 22 }, (_, h) => h)].filter((h) => h !== 3);
+  assert.equal(p.sorterTotal, soma.reduce((n, h) => n + 1000 + 10 * h, 0)); assert.equal(p.rejSorter, soma.reduce((n, h) => n + h, 0)); assert.equal(p.bloqueio, soma.reduce((n, h) => n + (h >> 1), 0)); assert.equal(p.sorterOk, true); assert.deepEqual({ ...p.sorterFontes }, { jms: 23, planilha: 0, vivo: 0 });
+  // dia correndo: nada oficial ainda; depois, uma hora pela metade no JMS não vale
+  const v = dia({ [ini]: 500, [ini + H]: 80 }, undefined, { ...sj, fechado: false, h: { [ini]: { tot: 495, abn: 5, blk: 1 }, [ini + H]: { tot: 30, abn: 0, blk: 0 } } }); assert.deepEqual([v.sorterTotal, v.rejSorter, v.sorterOk, v.horas[ini].f, v.horas[ini + H].f, v.vivoDe, v.vivoAte], [575, 5, false, 'jms', 'vivo', ini + H, ini + 2 * H]);
+  const x = dia({ [ini]: 500 }, { em: ini + H, de: ini, ate: ini + H, h: { [ini]: { tot: 498, abn: 9, blk: 2 } } }, undefined); assert.deepEqual([x.sorterTotal, x.rejSorter, x.horas[ini].f], [498, 9, 'planilha']);
+});
+
 test('planilha do sorter: data do Excel serve; arquivo errado é explicado', async () => {
   const d = await ler([[new Date(Date.UTC(2026, 0, 10, 6, 0, 1)), new Date(Date.UTC(2026, 0, 10, 6, 1, 0))]]); assert.equal(resumo(d.get(DIA)).prod.sorterTotal, 1); assert.equal(new Date(d.get(DIA).de).getHours(), 6);
   await assert.rejects(async () => api.lerTrace(new Blob(['texto qualquer']), () => {}), /não é uma planilha/);
@@ -77,7 +90,7 @@ test('auditoria: bipes embaralhados, contados de novo por fora, dão os mesmos n
   const H = 3600e3, B = 600e3, contas = ['DESCARGA 01', 'JOAO', 'EQUIPAMENTOCGE', 'BALANÇA CGE 03', 'BALANCA CGE 08', 'BALANÇA CGE 23', 'BALANÇA CGE 40', 'LAIANE'], bipes = [];
   for (let i = 0; i < 6000; i++) {
     const tipo = 'dce'[ale(3)], b = (ale(12) ? '888' : 'BR') + ale(6000), ms = ini - H + ale(26 * 3600) * 1000; // 1 h a mais de cada lado: tem de ficar de fora
-    bipes.push([tipo, b, ms, contas[ale(contas.length)], 'BR9' + ale(80), 'BASE ' + ale(6), ale(3) ? 'V' + ale(20) : '', 'SP']);
+    bipes.push([tipo, b, ms, contas[ale(contas.length)], 'BR' + ale(6000), 'BASE ' + ale(6), ale(3) ? 'V' + ale(20) : '', 'SP']);
   }
   for (let t = ini - H; t < fim + H; t += B) for (const ty of 'dce') x.api.cache.set(ty + ':' + t, { exato: true, r: bipes.filter((p) => p[0] === ty && p[2] >= t && p[2] < t + B).map((p) => p.slice(1)) });
   const horas = Array.from({ length: 24 }, (_, i) => ini + i * H), r = x.api.resumir(ini, fim, horas, null, ''); r.dia = DIA; x.api.aplicarSorter(r, undefined);
@@ -86,17 +99,18 @@ test('auditoria: bipes embaralhados, contados de novo por fora, dão os mesmos n
   const saca = (b) => b.startsWith('BR'), bal = (p) => /BALAN|LAIANE/.test(p[3]), tur = (ms) => { const h = new Date(ms).getHours(); return h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; };
   const ult = (f) => { const m = {}; for (const p of dentro) if (f(p)) m[p[1]] = Math.max(m[p[1]] ?? 0, p[2]); return m; };
   const rec = prim((p) => p[0] === 'd'), car = prim((p) => p[0] === 'c'), ens = prim((p) => p[0] === 'e' && !saca(p[1]));
-  const dws = prim((p) => p[0] === 'd' && / 0[1-8]$/.test(p[3]) && bal(p) && !saca(p[1])), rej = prim((p) => p[0] === 'd' && /( 23$|LAIANE)/.test(p[3]));
-  const proc = { ...rej, ...dws, ...ens }, ehProc = (p) => (p[0] === 'e' && !saca(p[1])) || (p[0] === 'd' && ((/ 0[1-8]$/.test(p[3]) && bal(p) && !saca(p[1])) || /( 23$|LAIANE)/.test(p[3]))), saiu = ult((p) => p[0] === 'c'), feito = ult(ehProc);
-  const piso = Object.fromEntries(Object.entries(proc).filter(([b]) => !(saiu[b] >= feito[b]))); // parado = sem carregamento depois de processado
+  const dws = prim((p) => p[0] === 'd' && / 0[1-8]$/.test(p[3]) && bal(p) && !saca(p[1])), rej = prim((p) => p[0] === 'd' && /( 23$|LAIANE)/.test(p[3])), sor = prim((p) => p[0] === 'd' && /EQUIPAMENTO/.test(p[3]) && !saca(p[1]));
+  const proc = { ...sor, ...rej, ...dws, ...ens }, ehProc = (p) => (p[0] === 'e' && !saca(p[1])) || (p[0] === 'd' && ((/EQUIPAMENTO/.test(p[3]) && !saca(p[1])) || (/ 0[1-8]$/.test(p[3]) && bal(p) && !saca(p[1])) || /( 23$|LAIANE)/.test(p[3]))), saiu = ult((p) => p[0] === 'c'), feito = ult(ehProc);
+  const naSaca = {}; for (const p of dentro.filter((p) => p[0] === 'e' && !saca(p[1])).sort((a, b) => a[2] - b[2])) naSaca[p[1]] = p[4];
+  const piso = Object.fromEntries(Object.entries(proc).filter(([b]) => !(saiu[b] >= feito[b] || saiu[naSaca[b]] >= feito[b]))); // parado = sem carregamento, dela nem da saca em que está, depois de processado
   const confere = (nome, bloco, m, sacas) => {
     const v = Object.entries(m), por = (f) => v.reduce((o, [, ms]) => { const k = f(ms); o[k] = (o[k] || 0) + 1; return o; }, { T1: 0, T2: 0, T3: 0 });
     assert.equal(bloco.total, v.length, nome); assert.equal(bloco.sacas, sacas ?? v.filter(([b]) => saca(b)).length, nome + ': sacas'); assert.equal(bloco.remessas, v.filter(([b]) => !saca(b)).length); assert.deepEqual({ ...bloco.turnos }, por(tur), nome + ': turnos');
     for (const h of horas) assert.equal(bloco.horas[h].n, v.filter(([, ms]) => ms >= h && ms < h + H).length, nome + ': hora');
   };
   confere('recebido', r.rec, rec); confere('carregado', r.car, car); // no piso, sacas = quantas sacas diferentes têm pacote parado
-  confere('piso', r.piso, piso, new Set(dentro.filter((p) => p[0] === 'e' && p[1] in piso && p[2] === ens[p[1]]).map((p) => p[4])).size); confere('manual', r.manualDet.dws, dws); confere('rejeito manual', r.manualDet.rej, rej);
-  assert.ok(r.rec.total > 300 && r.piso.total > 300); assert.equal(r.prod.total, Object.keys(dws).length + Object.keys(rej).length); assert.equal(r.piso.processados, Object.keys(proc).length);
+  confere('piso', r.piso, piso, new Set(Object.keys(piso).map((b) => naSaca[b]).filter(Boolean)).size); confere('manual', r.manualDet.dws, dws); confere('rejeito manual', r.manualDet.rej, rej);
+  assert.ok(r.rec.total > 300 && r.piso.total > 300); const vivo = dentro.filter((p) => p[0] === 'd' && /EQUIPAMENTO/.test(p[3])).length; assert.ok(vivo > 100); assert.equal(r.prod.sorterTotal, vivo, 'sem o oficial, o sorter é contado pelos bipes ao vivo'); assert.equal(r.prod.total, Object.keys(dws).length + Object.keys(rej).length + vivo); assert.equal(r.piso.processados, Object.keys(proc).length);
   for (const b of [r.rec, r.car]) assert.equal(b.viagens.reduce((n, v) => n + v[1] + v[2], 0), b.total, 'a soma dos veículos dá o total');
   const soma = (o) => o.T1 + o.T2 + o.T3, cf = r.rec.conf; assert.equal(soma(cf.bipes), dentro.filter((p) => p[0] === 'd').length); assert.ok(soma(cf.sorter) > 0);
   for (const t of ['T1', 'T2', 'T3']) assert.equal(cf.sorter[t] + cf.coletor[t] + cf.bal[t], r.rec.turnos[t], 'sorter + coletor + balança = recebido');
@@ -108,7 +122,8 @@ test('auditoria: bipes embaralhados, contados de novo por fora, dão os mesmos n
 });
 
 test('recebido: remessa bipada no T3 sem veículo e de novo no T1 com veículo conta no T3, e o veículo aparece', () => {
-  const x = vm.createContext({}); vm.runInContext(fs.readFileSync(path.join(PUB, PASTA, 'calculo.js'), 'utf8') + ';globalThis.api = { resumir, cache };', x);
+  const x = vm.createContext({}); vm.runInContext(fs.readFileSync(path.join(PUB, PASTA, 'calculo.js'), 'utf8') + ';globalThis.api = { resumir, cache, caminhoes };', x);
+  assert.equal(x.api.caminhoes([['A', 40, 10], ['B', 49, 0], ['', 900, 0], ['C', 0, 70]]).map((v) => v[0]).join(), 'A,C', 'bipe solto de viagem antiga não é caminhão'); assert.equal(x.api.caminhoes().length, 0);
   const noite = ini + 3600e3, manha = ini + 9 * 3600e3, bipe = (ms, v) => ['888', ms, 'JOAO', '', 'BASE', v, 'SP'];
   x.api.cache.set('d:' + noite, { exato: true, r: [bipe(noite, '')] }); x.api.cache.set('d:' + manha, { exato: true, r: [bipe(manha, 'V1')] });
   const r = x.api.resumir(ini, fim, Array.from({ length: 24 }, (_, i) => ini + i * 3600e3), null, ''); assert.deepEqual({ ...r.rec.turnos }, { T1: 0, T2: 0, T3: 1 }); assert.equal(r.rec.viagens.length, 1); assert.equal(r.rec.viagens[0][0], 'V1'); assert.equal(r.rec.viagens[0][3], manha);
@@ -116,36 +131,100 @@ test('recebido: remessa bipada no T3 sem veículo e de novo no T1 com veículo c
 
 /** o motor.js de verdade, com o banco do navegador na memória e o JMS de mentira */
 function motor(passo, url) {
-  const banco = new Map(), m = vm.createContext({ importScripts() {}, console, URL, AbortSignal, BroadcastChannel: class {}, setTimeout: (f, t) => setTimeout(f, Math.min(t, 5)), setInterval() {}, postMessage() {}, self: {}, navigator: { locks: { request: async (n, o, f) => f({}) } }, fetch: (c, o) => fetch(url + c, { method: o.method, headers: o.headers, body: o.body }),
+  const banco = new Map(), m = vm.createContext({ importScripts() {}, console, URL, URLSearchParams, AbortSignal, BroadcastChannel: class {}, setTimeout: (f, t) => setTimeout(f, Math.min(t, 5)), setInterval() {}, postMessage() {}, self: {}, navigator: { locks: { request: async (n, o, f) => f({}) } }, fetch: (c, o) => fetch(url + c, { method: o.method, headers: o.headers, body: o.body }),
     Guarda: { ler: async (k) => structuredClone(banco.get(k)), chaves: async (p) => [...banco.keys()].filter((k) => k.startsWith(p)), varios: async (p) => [...banco].filter(([k]) => k.startsWith(p)).map((x) => x[1]), gravar: async (o) => { for (const k in o) banco.set(k, structuredClone(o[k])); }, apagar: async (l) => l.forEach((k) => banco.delete(k)), avisar() {}, ouvir() {} } });
-  vm.runInContext(['jms.js', 'calculo.js', 'planilha.js', 'motor.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + `;token = '${TOKEN}'; globalThis.api = { lerFaixa, lerCarregados, rodada, diaAtualOp, somaDia, janelaDia, turno };`, m);
+  vm.runInContext(['jms.js', 'calculo.js', 'planilha.js', 'motor.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + `;token = '${TOKEN}'; globalThis.api = { lerBloco, rodada, diaAtualOp, somaDia, janelaDia, turno, cache };`, m);
   return { api: m.api, banco };
 }
-const comServidor = async (passo, f) => { const j = await subir(1, passo), s = criarServidor({ jms: j.url }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); try { await f(motor(passo, 'http://127.0.0.1:' + s.address().port), j); } finally { j.fechar(); s.closeAllConnections(); s.close(); } };
+const comServidor = async (passo, f) => { const j = await subir(1, passo), s = criarServidor({ jms: j.url }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); try { j.srv = 'http://127.0.0.1:' + s.address().port; await f(motor(passo, j.srv), j); } finally { j.fechar(); s.closeAllConnections(); s.close(); } };
 
-test('leitura: o JMS embaralha as páginas, e mesmo assim nenhum bipe se perde nem se repete', async () => {
-  await comServidor(1, async ({ api }) => {
-    const a = new Date('2026-01-10T10:00:00').getTime(), r = await api.lerFaixa('卸车扫描', a, a + 600e3); assert.equal(r.erro, undefined); assert.equal(r.exato, true); assert.ok(r.total > 600); assert.equal(r.r.length, r.total);
+test('leitura: o JMS embaralha as páginas, e mesmo assim nenhum bipe se perde nem se repete; quem abre depois recebe da memória do servidor', async () => {
+  await comServidor(1, async ({ api }, j) => {
+    const a = new Date('2026-01-10T10:00:00').getTime(), r = await api.lerBloco('d', a); assert.equal(r.erro, undefined); assert.equal(r.exato, true); assert.ok(r.total > 600); assert.equal(r.r.length, r.total);
     const de = Date.parse('2026-01-10T10:00:00Z') / 1000, desc = r.r.filter((x) => /^(EQUIPAMENTOCGE|DESCARGA)/.test(x[2])); assert.equal(desc.length, 600); assert.equal(new Set(desc.map((x) => x[0])).size, 600);
-    for (let i = 0; i < 600; i++) assert.ok(desc.some((x) => Number(x[0].replace(/^(BR|888)/, '')) === de + i));
+    for (let i = 0; i < 600; i++) assert.ok(desc.some((x) => Number(x[0].replace(/^(BR|888)/, '')) === de + i)); assert.ok(r.r.every((x) => x[1] >= a && x[1] < a + 600e3));
+    const n = j.pedidos.length, outra = await api.lerBloco('d', a), igual = await api.lerBloco('d', a, r.total); assert.deepEqual(JSON.stringify(outra), JSON.stringify(r)); assert.equal(igual.igual, true); assert.equal(j.pedidos.length, n, 'bloco fechado não volta ao JMS');
+    const pede = async (q, token = TOKEN) => (await fetch(j.srv + '/api/bipes?' + q, { headers: { authToken: token } })).status; for (const q of ['tipo=x&de=2026-01-10 10:00:00', 'tipo=d&de=2026-01-10 10:05:00', 'tipo=d&de=2090-01-10 10:00:00', "tipo=d&de=2026-01-10'", 'tipo=d&de=2026-01-10 10:00:00&total=-3']) assert.equal(await pede(q), 400, q); assert.equal(await pede('tipo=d&de=2026-01-10 10:00:00', ''), 401);
   });
 });
 
-test('piso agora: carregamento na origem não tira a remessa do piso; o recebido desconta o dia anterior; nada muda numa segunda leitura', async () => {
+test('bipes ao vivo: só o que chegou é lido de novo, a soma confere, linha repetida do JMS não vira falha e bipe atrasado entra', async () => {
+  const { criarBipes } = require('../servidor/bipes.js'); let agora = Date.parse('2026-01-10T10:06:00Z'), faixas = 0, quebra = false; const linhas = [], pedidos = [];
+  const texto = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), poe = (b, s, extra) => linhas.push({ billNo: b, scanDate: texto(Date.parse('2026-01-10T10:00:00Z') + s * 1000), scanEmp: ' joao ', belongNo: '', dispatchNetworkName: 'bhm-mg', transferCode: 'V1', upOrNextStation: 'SP', ...extra });
+  const api = async (c, d) => { pedidos.push(d); if (quebra) throw Object.assign(new Error('fora'), { status: 502 }); if (d.size > 1) faixas++; const l = linhas.filter((x) => x.scanDate >= d.startDates && x.scanDate <= d.endDates && x.scanDate <= texto(agora)); return { total: l.length, records: l.slice((d.current - 1) * d.size, d.current * d.size) }; };
+  const B = criarBipes(() => texto(agora), () => agora, 1), ler = async (sabe) => { const g = await B.ler(api, 'd', '2026-01-10 10:00:00', sabe); return g.igual ? g : { ...JSON.parse(require('node:zlib').gunzipSync(g.gz)) }; };
+  for (let i = 0; i < 1500; i++) poe('A' + i, (i * 7) % 600); for (let i = 0; i < 130; i++) poe('S' + i, 60); poe('S5', 60); poe('S9', 60);   // uma saca inteira no mesmo segundo, com duas linhas repetidas
+  const esperado = () => new Set(linhas.filter((x) => x.scanDate <= texto(agora)).map((x) => x.billNo)).size;
+  const a = await ler(); assert.equal(a.exato, true, 'as repetidas não contam como falta'); assert.equal(new Set(a.b).size, esperado()); assert.equal(a.b.length, esperado()); assert.equal(a.total, a.b.length + 2); assert.equal(a.t[a.e[0]], 'JOAO'); assert.equal(a.t[a.d[0]], 'BHM-MG'); const cheia = faixas;
+  agora += 5e3; let n = pedidos.length; await ler(); assert.equal(pedidos.length, n, 'dois aparelhos no mesmo instante: uma leitura só');
+  agora += 5e3; const b = await ler(a.total); assert.equal(b.igual || b.b.length === esperado(), true); agora += 30e3; faixas = 0; const c = await ler(); assert.equal(c.b.length, esperado()); assert.equal(c.exato, true); assert.ok(faixas < cheia, `releu ${faixas} de ${cheia}`);
+  agora += 60e3; poe('TARDE', 5); const d = await ler(); assert.ok(d.b.includes('TARDE'), 'bipe de coletor sem rede, de minutos antes'); assert.equal(d.b.length, esperado());
+  agora = Date.parse('2026-01-10T11:26:00Z'); const e = await ler(); assert.equal(e.b.length, esperado()); agora += 9e3; n = pedidos.length; const g = await ler(e.total); assert.equal(g.igual, true); assert.equal(pedidos.length, n, 'fechado: não pergunta mais');
+  quebra = true; n = pedidos.length; await assert.rejects(() => B.ler(api, 'c', '2026-01-10 10:00:00'), /fora/); assert.equal(pedidos.length, n + 3, 'tenta três vezes');
+});
+
+test('ficha da remessa: onde ela está, quando chegou, o último processamento e por onde saiu, tirados do histórico inteiro', () => {
+  const { ficha } = require('../servidor/bipes.js'), b = (scanDate, scanType, inputDept, mais) => ({ scanDate, scanType, inputDept, scanEmp: 'joao', ...mais }), D = 'Digitalização de descarga', C = 'Digitalização de carregamento', P = 'bipe de pacote problemático', CGE = 'MG CGE';
+  const vida = [b('2026-01-09 08:00:00', C, 'SP BRE'), b('2026-01-10 01:00:00', 'Chegadas ao centro', CGE), b('2026-01-10 01:00:00', D, CGE, { transferCode: 'V1', upOrNextStation: 'SP BRE' }), b('2026-01-10 02:00:00', D, CGE, { scanEmp: 'EQUIPAMENTO CGE' }), b('2026-01-10 03:00:00', 'Encomenda inserida em lote', CGE, { belongNo: 'BR1' })];
+  const f = ficha(vida.slice().reverse()); assert.equal(f.s, undefined); assert.deepEqual(f.c, ['2026-01-10 01:00:00', 'V1', 'SP BRE']); assert.deepEqual(f.r, ['2026-01-10 03:00:00', 'saca', 'BR1', 'JOAO']); assert.deepEqual(f.f, ['2026-01-10 03:00:00', 'Encomenda inserida em lote', CGE]);
+  assert.deepEqual(ficha([...vida, b('2026-01-10 05:00:00', C, CGE)]).s, ['2026-01-10 05:00:00', C, CGE]); assert.deepEqual(ficha([...vida, b('2026-01-13 05:00:00', 'Coleta de chegadas', 'PA CGE-MG')]).s, ['2026-01-13 05:00:00', 'Coleta de chegadas', 'PA CGE-MG'], 'base vizinha, com CGE no nome, é outra base');
+  const p = ficha([...vida, b('2026-01-12 05:00:00', P, 'BHM-MG', { difficultType: 'Encomenda.expedida.mas.não.chegou' })]); assert.equal(p.s, undefined, 'problema registrado em outra base não prova que ela saiu'); assert.deepEqual(p.p, ['Encomenda.expedida.mas.não.chegou', '2026-01-12 05:00:00', 'BHM-MG']);
+  const volta = ficha([...vida, b('2026-01-10 05:00:00', C, CGE), b('2026-01-11 05:00:00', D, 'BHM-MG'), b('2026-01-12 05:00:00', D, CGE, { scanEmp: 'BALANÇA CGE 23', transferCode: 'V9' })]); assert.equal(volta.s, undefined, 'saiu e voltou'); assert.deepEqual([volta.c[1], volta.r[1]], ['V9', 'rej']);
+  for (const [conta, tipo] of [['BALANÇA CGE 03', 'dws'], ['LAIANE', 'rej'], ['BALANCA CGE 40', undefined], ['MARIA 03', undefined]]) assert.equal((ficha([b('2026-01-10 01:00:00', D, CGE, { scanEmp: conta })]).r || [])[1], tipo, conta); assert.deepEqual(ficha([]), {});
+});
+
+test('leitura de um segundo com mais de 100 bipes: página de outro tamanho muda a ordem; o que o JMS esconder de vez vem da lista do veículo', async () => {
+  const { criarBipes } = require('../servidor/bipes.js'), zlib = require('node:zlib'), quando = '2026-01-10 10:01:00', linhas = Array.from({ length: 158 }, (_, i) => ({ billNo: 'S' + i, scanDate: quando, scanEmp: 'x', transferCode: i % 2 ? 'SETR1' : 'DKGX1', upOrNextStation: 'BHM', belongNo: 'BR1', dispatchNetworkName: 'A' })), pedidos = [];
+  let fora = false, esconde = false; const lista = (c, d) => { pedidos.push([c, d.shipmentNo]); if (fora) throw Object.assign(new Error('fora'), { status: 502 }); return linhas.filter((x) => x.transferCode === d.shipmentNo).map((x) => ({ billCode: x.billNo, scanTime: x.scanDate, packageCode: 'BR1', destsite: 'a', nextStation: 'BHM' })).concat({ billCode: 'OUTRA', scanTime: '2026-01-10 10:02:00' }); };
+  const api = async (c, d) => {
+    if (/loading/.test(c)) { const l = lista(c, d); return { total: l.length, records: l }; } if (!(d.startDates <= quando && quando <= d.endDates)) return { total: 0, records: [] };
+    const l = esconde ? linhas.map((_, i) => linhas[i % 105]) : linhas.map((x, i) => [(i * 7919 + d.current * 31 * d.size) % 163, x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);   // cada página vem de uma ordem, sempre a mesma para a mesma pergunta
+    return { total: l.length, records: l.slice((d.current - 1) * d.size, d.current * d.size) };
+  };
+  const ler = async () => JSON.parse(zlib.gunzipSync((await criarBipes(() => '2026-01-10 12:00:00', Date.now, 1).ler(api, 'c', '2026-01-10 10:00:00')).gz)); const a = await ler(); assert.equal(new Set(a.b).size, 158); assert.equal(a.exato, true); assert.equal(pedidos.length, 0, 'a lista do veículo só é pedida quando as páginas não bastam');
+  esconde = true; const b = await ler(); assert.equal(new Set(b.b).size, 158); assert.equal(b.exato, true); assert.ok(!b.b.includes('OUTRA')); assert.deepEqual(pedidos.map((x) => x.join(' ')).sort(), ['tmsBranchTrackingDetail/loading/scan/page SETR1', 'trackingDeatil/loading/scan/page DKGX1']); const k = b.b.indexOf('S157'); assert.deepEqual([b.t[b.e[k]], b.t[b.c[k]], b.t[b.v[k]], b.t[b.p[k]]], ['X', 'BR1', 'SETR1', 'BHM']);
+  fora = true; assert.equal((await ler()).exato, false, 'sem a lista, o bloco fica marcado para ser lido de novo');
+});
+
+test('segundo cheio pelo servidor inteiro: a lista do veículo é pedida com os parâmetros certos e completa o bloco', async () => {
+  const http = require('node:http'), quando = '2026-01-10 10:01:00', ids = Array.from({ length: 140 }, (_, i) => '777' + String(i).padStart(11, '0')), listas = [];
+  const jms = http.createServer(async (req, res) => {
+    const u = new URL(req.url, 'http://x'), json = (l, total) => res.end(JSON.stringify({ code: 1, data: { total, records: l } })); let c = ''; for await (const p of req) c += p; const q = c ? JSON.parse(c) : {};
+    if (u.pathname.endsWith('/unloading/scan/page')) { listas.push(Object.fromEntries(u.searchParams)); const l = u.searchParams.get('shipmentNo') === 'DKGX1' ? ids.map((b) => ({ billCode: b, scanTime: quando, destsite: 'BHM-MG' })) : []; return json(l, l.length); }
+    if (!u.pathname.endsWith('/listPage')) return json([], 0); if (!(q.startDates <= quando && quando <= q.endDates)) return json([], 0);
+    const l = ids.map((_, i) => ids[i % 105]).map((b) => ({ billNo: b, scanDate: quando, scanEmp: 'x', transferCode: 'DKGX1', dispatchNetworkName: 'BHM-MG' })); json(l.slice((q.current - 1) * q.size, q.current * q.size), l.length);
+  }); await new Promise((ok) => jms.listen(0, '127.0.0.1', ok));
+  const s = criarServidor({ jms: 'http://127.0.0.1:' + jms.address().port }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  try {
+    const j = await (await fetch('http://127.0.0.1:' + s.address().port + '/api/bipes?tipo=d&de=2026-01-10 10:00:00', { headers: { authToken: TOKEN } })).json(); assert.equal(j.exato, true); assert.equal(new Set(j.b).size, 140);
+    assert.deepEqual(listas, [{ current: '1', size: '60000', shipmentNo: 'DKGX1', scanNetworkCode: '53102' }]);
+  } finally { for (const x of [jms, s]) { x.closeAllConnections(); x.close(); } }
+});
+
+test('piso agora: cada remessa parada é conferida no histórico; sai a que reapareceu em outra base, entram as antigas do backlog oficial, e nada muda numa segunda leitura', async () => {
   const passo = 120;
-  await comServidor(passo, async ({ api, banco }) => {
+  await comServidor(passo, async ({ api, banco }, j) => {
     const hoje = api.diaAtualOp(), ontem = api.somaDia(hoje, -1); banco.set('cfgJanela', { dia: ontem, sel: 'dia' });
     for (let i = 0; i < 60 && (await api.rodada()); i++);
-    // por fora: as remessas inventadas têm horário conhecido (número x passo). Processada 1 h depois da descarga, carregada 3 h depois, menos 1 em cada 10
-    const fuso = new Date().getTimezoneOffset() * 60e3, agora = Date.now(), ini3 = api.janelaDia(api.somaDia(hoje, -2))[0]; let piso = 0; const [a, b] = api.janelaDia(ontem); let rec = 0; const tur = { T1: 0, T2: 0, T3: 0 };
-    for (let i = Math.floor((a - 864e5 * 3 - 864e5) / 1000 / passo); ; i++) {
+    // por fora: as remessas inventadas têm horário conhecido (número x passo). Processada até 1 h depois da descarga, carregada 3 h depois, menos 1 em cada 10; 1 em cada 50 sai sem bipe 6 h depois
+    const fuso = new Date().getTimezoneOffset() * 60e3, H = 3600e3, agora = Date.now(), ini3 = api.janelaDia(api.somaDia(hoje, -2))[0], piso = new Set(), foram = new Set(), semProc = new Set(), [a, b] = api.janelaDia(ontem); let rec = 0; const tur = { T1: 0, T2: 0, T3: 0 };
+    for (let i = Math.floor((a - 864e5 * 4) / 1000 / passo); ; i++) {
       const t = i * passo * 1000 + fuso; if (t > agora) break; // T sem fuso, como no JMS
       if (t >= a && t < b) { rec++; tur[api.turno(t)]++; }
-      const saca = i % 40 === 7, proc = (i % 3 === 0 && !saca) || (i % 3 === 1 && !saca) || (i % 3 !== 1 && i % 30 === 2), p = t + 3600e3;
-      if (proc && p >= ini3 && p <= agora && !(i % 10 && t + 3 * 3600e3 <= agora)) piso++;
+      const saca = i % 40 === 7, feita = [!saca && i % 10 < 8 && t, !saca && i % 3 !== 2 && t + H, i % 3 !== 1 && i % 30 === 2 && t + H].filter((p) => p && p <= agora), p = Math.max(0, ...feita), nome = '888' + String(i).padStart(11, '0'), carregou = i % 10 && t + 3 * H <= agora, saiu = i % 50 === 0 && t + 6 * H <= agora && agora - p > 12 * H;
+      if (p >= ini3 && !carregou) (saiu ? foram : piso).add(nome); if (!p && t >= ini3 && !saca && !carregou) semProc.add(nome);
     }
-    const d = banco.get('dia:' + ontem), pa = banco.get('pisoAgora'); assert.equal(d.jms.erro, ''); assert.equal(d.jms.inexatos, 0); assert.equal(d.rec.semAnterior, false); assert.deepEqual([...pa.faltamDias], []); assert.equal(pa.conferidas, pa.total);
-    assert.equal(d.rec.total, rec); assert.deepEqual({ ...d.rec.turnos }, tur); assert.ok(d.rec.conf.repetidas.T3 > 0, 'balança 1 h depois da descarga, já no outro dia'); assert.ok(Math.abs(pa.total - piso) <= 1, `piso agora ${pa.total}, por fora ${piso}`); assert.ok(piso > 50);
-    await api.rodada(); assert.equal(banco.get('dia:' + ontem).rec.total, d.rec.total); assert.ok(Math.abs(banco.get('pisoAgora').total - pa.total) <= 2);
+    const { paradas } = require('./falso.js'), velhas = paradas(passo).filter((x) => Number(x.slice(3)) % 50), d = banco.get('dia:' + ontem), pa = banco.get('pisoAgora'); assert.equal(d.jms.erro, ''); assert.equal(d.jms.inexatos, 0); assert.equal(d.rec.semAnterior, false); assert.deepEqual([...pa.faltamDias], []); assert.equal(pa.conferidas, pa.total);
+    assert.equal(d.rec.total, rec); assert.deepEqual({ ...d.rec.turnos }, tur); assert.ok(d.rec.conf.repetidas.T3 > 0, 'balança 1 h depois da descarga, já no outro dia');
+    const linhas = [...banco].filter(([k]) => k.startsWith('pend:')).flatMap(([, l]) => l.b), fora = [...banco].filter(([k]) => k.startsWith('pend:')).flatMap(([, l]) => l.fora), tem = (s, l) => [...s].filter((x) => !l.has(x)), daqui = new Set(linhas.filter((x) => x[2] !== 'des').map((x) => x[0]));
+    assert.equal(pa.antigas, velhas.length); assert.equal(velhas.length, 5); assert.ok(Math.abs(pa.total - pa.antigas - piso.size) <= 1, `piso agora ${pa.total}, por fora ${piso.size}`); assert.ok(piso.size > 50); assert.ok(tem(piso, daqui).length <= 1); assert.equal(tem(velhas, daqui).length, 0);
+    assert.ok(foram.size > 5); assert.deepEqual(tem(foram, new Set(fora.map((x) => x[0]))), []); assert.equal(pa.semBipe, fora.length); assert.ok(fora.every((x) => x[2] === 'Coleta de chegadas' && x[1] > x[4])); assert.ok(Math.abs(pa.semProc - semProc.size) <= 1);
+    const v = linhas.find((x) => x[0] === velhas[0]); assert.ok(v[6] && v[7].c[0] && v[7].f[0], 'a antiga traz chegada, processamento e último bipe do histórico'); assert.ok(linhas.some((x) => x[7].p && /expedida/.test(x[7].p[0])), 'o problema registrado aparece'); assert.ok(linhas.filter((x) => x[2] === 'saca').every((x) => /^BR9/.test(x[3]) && x[7].q));
+    const n = j.pedidos.length; await api.rodada(); assert.equal(banco.get('dia:' + ontem).rec.total, d.rec.total); assert.ok(Math.abs(banco.get('pisoAgora').total - pa.total) <= 2); assert.ok(j.pedidos.slice(n).every((x) => !(x.corpo && x.corpo.bilNos && x.corpo.bilNos.length)), 'conferida há pouco não é perguntada de novo');
+    { // dia fechado com bloco que veio incompleto: é lido de novo sozinho depois de meia hora
+      const tot = d.rec.total, volta = (min) => { const x = banco.get('dia:' + ontem); x.jms.inexatos = 1; x.rec.total = tot - 2; x.at = Date.now() - min * 60e3; }, le = async () => { for (let v = 0; v < 5 && (await api.rodada()); v++); const x = banco.get('dia:' + ontem); return [x.completo, x.jms.inexatos, x.rec.total]; };
+      volta(5); assert.deepEqual(await le(), [true, 1, tot - 2], 'antes de meia hora não insiste'); volta(31); assert.deepEqual(await le(), [true, 0, tot]);
+    }
+    const pede = async (ids, token = TOKEN) => (await fetch(j.srv + '/api/remessas', { method: 'POST', headers: { authToken: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })).status; assert.equal(await pede([velhas[0]]), 200); for (const x of [[], ["1' or 1=1"], Array(101).fill(velhas[0]), 'x']) assert.equal(await pede(x), 400); assert.equal(await pede([velhas[0]], ''), 401);
   });
 });

@@ -13,8 +13,8 @@
   const rotulo = (k, dir) => (dir === 'sai' && k === 'vencido' ? 'Passou de 5 h' : ROTULO[k]);   // na saída não há prazo a cumprir: as 5 h só fecham a conta
   const ORDEM = { alerta: 0, vencido: 1, concluido: 2, prazo: 3, enc: 4, transito: 5, ok: 6 };
   const cartoes = matchMedia('(max-width:900px)');   // celular e tablet: cada veículo é um cartão
-  const CICLO = 3 * 60e3, PARALELO = 3;
-  const S = { aba: 'chega', cache: new Map(), ids: [], lendo: false, vez: 0, prog: 0, msg: '', erro: '', lidoEm: 0, avisados: {}, enc: {}, tocando: [], fimAlerta: 0, prazo: {}, vendo: null, voz: true, forcar: 0, listou: false, novos: new Set(), plan: {}, planErro: '', mostra: 30 };
+  const CICLO = 2 * 60e3, PARALELO = 3;
+  const S = { aba: 'chega', cache: new Map(), ids: [], lendo: false, vez: 0, prog: 0, msg: '', erro: '', lidoEm: 0, avisados: {}, enc: {}, tocando: [], fimAlerta: 0, prazo: {}, vendo: null, voz: true, forcar: 0, listou: false, novos: new Set(), plan: {}, planErro: '', mostra: 30, sabe: new Map(), conferindo: 0 };
 
   // ---------- JMS (somente consulta) ----------
   class SemSessao extends Error {}
@@ -45,7 +45,8 @@
   // ---------- leitura ----------
   /** a viagem com o que a planilha do Feishu completa: deslacre e término da descarga, cada um só quando o JMS não tem */
   const completar = (t) => { const x = S.plan[t.id] || {}; t.deslPlan = x.deslacre || ''; t.fimPlan = x.fim || ''; return E.comPlanilha(t); };
-  const todas = () => S.ids.map((id) => S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); }).map((t) => E.semExpurgo(t, Expurgo.tem)).filter(Boolean);   // tudo o que foi lido, menos o desconsiderado: é o que alimenta o alerta
+  const lidas = () => S.ids.map((id) => S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); });
+  const todas = () => lidas().map((t) => E.semExpurgo(E.comConferencia(t, S.sabe.get(t.id)), Expurgo.tem)).filter(Boolean);   // tudo o que foi lido, menos o desconsiderado: é o que alimenta o alerta
   // mesma regra em todas as telas (E.recorte); muda só o período: abas = De/Até, Painel = o dia de "Até", TV = hoje
   const corta = (de, ate) => todas().map((t) => E.recorte(t, de, ate, hoje())).filter(Boolean);
   const diaTela = () => (S.aba === 'tv' ? hoje() : $('ate').value);
@@ -57,6 +58,7 @@
     const g = await Guarda.tudo();
     const velhas = [], corte = E.somaDia(hoje(), -35);
     for (const k in g) if (k.startsWith('v:')) { if (g[k].v === E.VERSAO && String(g[k].saida).slice(0, 10) >= corte) S.cache.set(k.slice(2), g[k]); else velhas.push(k); }
+    for (const k in g) if (k.startsWith('c:')) { if (S.cache.has(k.slice(2))) S.sabe.set(k.slice(2), g[k]); else velhas.push(k); }
     if (velhas.length) Guarda.apagar(velhas);   // regra antiga ou mais de 35 dias
     S.avisados = Object.fromEntries(Object.entries(g.avisados || {}).filter((x) => x[1] > Date.now() - 7 * 864e5)); S.enc = Object.fromEntries(Object.entries(g.enc || {}).filter((x) => x[1] > Date.now() - 35 * 864e5)); S.voz = g.voz !== false; S.prazo = g.regra === E.VERSAO ? g.prazo || {} : {}; S.ids = g.ids || []; S.plan = g.plan || {}; if (g.fins) Guarda.apagar(['fins']);
     if (g.regra !== E.VERSAO) Guarda.gravar({ regra: E.VERSAO, prazo: {} });
@@ -78,6 +80,17 @@
       S.plan = plan; S.planErro = ''; Guarda.gravar({ plan });
     } catch (e) { S.planErro = 'planilha do Feishu não lida: deslacre e conclusão da descarga só pelo JMS'; }
     desenhar();
+  }
+  /** o que ficou sem bipe na viagem e o veículo já fechou: cada remessa é procurada no histórico do JMS. Primeiro o período da tela, depois hoje */
+  let conferencia = false;
+  async function conferir() {
+    if (conferencia || !(await salvo())) return; conferencia = true; const tela = () => $('de').value + $('ate').value + TokenJms.estado(), era = tela(), h = hoje(), do1 = (de, ate) => lidas().map((t) => E.recorte(t, de, ate, h)).filter(Boolean); let pintou = Date.now();
+    try {
+      for (const viagens of [do1($('de').value, $('ate').value), do1(h, h)]) await E.conferir({ viagens, sabe: S.sabe, vale: () => era === tela(), gravar: (id, c) => Guarda.gravar({ ['c:' + id]: c }), pedir: async (base, l) => {
+        const r = await fetch('/api/chegou', { method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(120000), headers: { authToken: ((await salvo()) || {}).valor, 'Content-Type': 'application/json' }, body: JSON.stringify({ base, l }) }), j = await r.json();
+        if (r.status === 401) throw Object.assign(new SemSessao('o JMS recusou o token'), { semSessao: true }); if (!r.ok) throw new Error(j.erro); return j.r;
+      }, avancou: (n) => { S.conferindo = n; if (Date.now() - pintou > 1500 || !n) { pintou = Date.now(); avisar(); desenhar(); } } });
+    } catch (_) { /* sem token: a leitura das viagens já avisa */ } finally { conferencia = false; S.conferindo = 0; avisar(); desenhar(); if (era !== tela()) conferir(); }
   }
   async function ler(tudo) {
     if (TokenJms.estado() === 'lendo') await TokenJms.conferir();   // primeira vez neste aparelho: o servidor diz se o sistema já tem token
@@ -124,7 +137,7 @@
       await Guarda.gravar({ ids: S.ids, prazo: S.prazo, lidoEm: Date.now() });
       avisar();
     } catch (e) { if (!vale()) return; S.vez++; S.erro = String((e && e.message) || e); S.msg = ''; S.lidoEm = Date.now(); Guarda.gravar({ lendoEm: 0 }).catch(() => {}); if (e instanceof SemSessao) $('token').classList.add('falta'); botaoToken(); }
-    S.lendo = false; S.prog = 0; desenhar();
+    S.lendo = false; S.prog = 0; desenhar(); if (!S.erro) conferir();
     if (resta) setTimeout(() => ler(), 500);
   }
 
@@ -156,8 +169,10 @@
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
   /** os que estão no quadro agora */
   const noAr = () => (Date.now() < S.fimAlerta ? emAlerta().filter((x) => S.tocando.includes(idAlerta(x))) : []);
+  const vistos = {};   // o aviso espera o veículo ser conferido no JMS, para não falar um número que ainda vai baixar. No máximo 3 min: sem resposta, avisa com o que tem
+  const conferido = (x) => !E.contar(x.g).semVer || Date.now() - (vistos[idAlerta(x)] = vistos[idAlerta(x)] || Date.now()) > 180e3;
   function avisar() {
-    const agora = Date.now(), novos = emAlerta().filter((x) => !S.avisados[idAlerta(x)]);
+    const agora = Date.now(), novos = emAlerta().filter((x) => !S.avisados[idAlerta(x)] && conferido(x));
     if (!novos.length) return;
     S.tocando = noAr().concat(novos).map(idAlerta);
     S.fimAlerta = agora + Math.max(DURA, 10e3 * S.tocando.length);   // muitos de uma vez: tempo para falar todos
@@ -245,8 +260,8 @@
     return `<tr class="${sit.chave}"><td><span class="tag ${sit.chave}">${rotulo(sit.chave, v.dir)}</span>${relogio5 ? `<small>${resta > 0 ? (sit.fim ? 'prazo de 5 h acaba em ' : 'faltam ') + dur(resta) : (sit.fim ? 'passou das 5 h ' : '') + 'há ' + dur(-resta)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(sit.fim, t.fimPlan, sit.planilha) : ''}` : ''}</td>
       <td><b class="pl">${esc(t.placa || '—')}</b><small>${esc(t.id)}</small></td><td>${esc(p.origem)} → <b>${esc(v.destinos.join(', '))}</b><small>${esc(t.nome)}</small></td>
       <td data-l="Deslacre">${c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}${c.deslPlanilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(c.deslacre, t.deslPlan, c.deslPlanilha) : ''}` : '—'}</td><td class="q" data-l="Planejado">${nf(p.carregado)}</td>
-      <td class="q rec" data-l="Recebido">${c.desl ? nf(c.recebido) : '—'}${!c.desl && p.carregado > c.sem ? `<small>${nf(p.carregado - c.sem)} já bipadas, falta o deslacre</small>` : ''}</td>
-      <td class="q abe" data-l="Em descarga">${c.desl ? nf(c.aberto) : '—'}</td><td class="q nao" data-l="Não chegou">${c.desl ? nf(c.falta) : '—'}${quase ? '<small>quase nada bipado na descarga</small>' : ''}${varios ? `<small>${v.ls.filter((x) => x.pend).map((x) => esc(x.destino) + ' ' + nf(x.pend)).join(' · ')}</small>` : ''}</td>
+      <td class="q rec" data-l="Recebido">${c.desl ? nf(c.recebido) + (c.achadas ? `<small>${nf(c.achadas)} sem bipe na viagem</small>` : '') : '—'}${!c.desl && p.carregado > c.sem ? `<small>${nf(p.carregado - c.sem)} já bipadas, falta o deslacre</small>` : ''}</td>
+      <td class="q abe" data-l="Em descarga">${c.desl ? nf(c.aberto) : '—'}</td><td class="q nao" data-l="Não chegou">${c.desl ? nf(c.falta) : '—'}${quase ? '<small>quase nada bipado na descarga</small>' : ''}${c.desl && c.semVer && S.conferindo ? '<small>procurando no JMS…</small>' : c.desl && c.achadas ? `<small>JMS mostra ${nf(c.pend + c.achadas)}</small>` : ''}${varios ? `<small>${v.ls.filter((x) => x.pend).map((x) => esc(x.destino) + ' ' + nf(x.pend)).join(' · ')}</small>` : ''}</td>
       <td>${c.desl ? medidor(c.recebido, c.carregado) : '—'}</td>
       <td>${v.ls.some((x) => x.pend) ? `<button type="button" data-ver="${esc(v.k)}">Ver</button><button type="button" data-xl="${esc(v.k)}">Excel</button>` : ''}${v.dir === 'chega' && c.desl && c.pend ? `<button type="button" class="enc${t.enc ? ' on' : ''}" data-enc="${esc(t.id)}">${t.enc ? 'Desfazer ENC' : 'ENC lançado'}</button>` : ''}</td></tr>`;
   }
@@ -266,7 +281,7 @@
     $('prog').style.width = Math.round(S.prog * 100) + '%';
     $('erro').textContent = S.erro;
     const fora = Expurgo.todos().size; $('exp').textContent = 'Desconsiderar' + (fora ? ' (' + nf(fora) + ')' : '');
-    $('status').textContent = [S.msg, S.planErro, fora && nf(fora) + (fora === 1 ? ' item desconsiderado' : ' itens desconsiderados'), !S.lendo && S.lidoEm && !S.erro && 'Lido às ' + E.agoraBR(S.lidoEm).slice(11, 16) + ' · relê sozinho a cada 3 min · deixe esta aba aberta'].filter(Boolean).join(' · ');
+    $('status').textContent = [S.msg, S.planErro, fora && nf(fora) + (fora === 1 ? ' item desconsiderado' : ' itens desconsiderados'), !S.lendo && S.lidoEm && !S.erro && 'Lido às ' + E.agoraBR(S.lidoEm).slice(11, 16) + ' · relê sozinho a cada 2 min · deixe esta aba aberta'].filter(Boolean).join(' · ');
   }
   function cards(dir) {
     const l = veiculos(dir), f = $('fsit').value, n = (k) => l.filter((v) => v.sit.chave === k).length;
@@ -323,7 +338,13 @@
     return parcial() + `<div class="trio">${q('plan', 'Planejado', dir === 'chega' ? 'carregado para o CGE nos veículos deslacrados' : 'carregado no CGE nos veículos deslacrados', s.carregado, `${st(s.viagens)} ${s.viagens === 1 ? 'veículo deslacrado' : 'veículos deslacrados'}`)}<i>=</i>${
       q('rec', 'Recebido', 'já descarregado desses veículos', s.recebido, `${st(s.completos)} de ${nf(s.viagens)} completos`)}<i>+</i>${
       q('abe', 'Em descarga', 'falta bipar, veículo ainda não concluído', s.aberto, `${st(s.emDescarga)} de ${nf(s.viagens)} em descarga`)}<i>+</i>${
-      q('nao', 'Expedido e não chegou', 'descarga concluída ou 5 h do deslacre', s.falta, `${st(s.comFalta)} de ${nf(s.viagens)} com falta`)}</div>`;
+      q('nao', 'Expedido e não chegou', 'descarga concluída ou 5 h do deslacre', s.falta, `${st(s.comFalta)} de ${nf(s.viagens)} com falta`)}</div>${explica(s, dir)}`;
+  }
+  /** por que o número não é o da coluna do JMS */
+  function explica(s, dir) {
+    const la = dir === 'chega' ? 'no CGE' : 'no destino', vendo = S.conferindo > 0 && s.semVer > 0; if (!s.achadas && !s.semVer) return '';
+    return (vendo ? `<p class="parcial">Procurando no JMS, uma a uma, ${nf(s.semVer)} remessas: “não chegou” ainda vai baixar.</p>` : '') +
+      (s.achadas ? `<p class="fora">O JMS mostra <b>${nf(s.falta + s.aberto + s.achadas)}</b> sem descarga nestas viagens. <b>${nf(s.achadas)}</b> têm outro bipe ${la}: chegaram, e contam como recebidas.${s.falta ? ` Das <b>${nf(s.falta)}</b> que não chegaram, ${[s.outra && `<b>${nf(s.outra)}</b> apareceram em outra base`, s.registro && `<b>${nf(s.registro)}</b> já têm o registro “expedida mas não chegou” no JMS`, !vendo && s.semVer && `<b>${nf(s.semVer)}</b> ainda não foram procuradas`].filter(Boolean).join(' e ') || 'nenhuma tem outro bipe'}.` : ''}</p>` : '');
   }
   /** número incompleto nunca aparece como se fosse o final */
   function parcial() {
@@ -437,14 +458,17 @@
   // ---------- planilhas ----------
   $('exp').addEventListener('click', () => Expurgo.abrir()); Expurgo.aoMudar(() => desenhar());
   const achar = (k) => ['chega', 'sai'].flatMap(veiculos).find((v) => v.k === k);
-  const COLS = [['Remessa', 20], ['Saca / lote', 18], ['Situação', 34], ['Bipe de carregamento', 20], ['Próxima parada', 22], ['Destino final', 22], ['Placa', 11], ['Viagem', 24], ['Linha', 30], ['Tipo', 12], ['Origem', 22], ['Destino da descarga', 22], ['Saída', 18], ['Deslacre', 18], ['Dia (06h às 06h)', 16], ['Turno', 8], ['Prazo (deslacre + 5 h)', 20]];
+  const COLS = [['Remessa', 20], ['Saca / lote', 18], ['Situação', 34], ['Bipe de carregamento', 20], ['Próxima parada', 22], ['Destino final', 22], ['Placa', 11], ['Viagem', 24], ['Linha', 30], ['Tipo', 12], ['Origem', 22], ['Destino da descarga', 22], ['Saída', 18], ['Deslacre', 18], ['Dia (06h às 06h)', 16], ['Turno', 8], ['Prazo (deslacre + 5 h)', 20], ['Último bipe no JMS depois do carregamento', 40], ['Registro “não chegou” no JMS', 22]];
   const limite = (d) => (E.msBR(d) === null ? '' : E.agoraBR(E.msBR(d) + E.PRAZO_MIN * 60e3));
+  /** onde a remessa apareceu depois de carregada na origem */
+  const ondeEsta = (g, i) => { const v = (g.onde || {})[i[0]]; return !v ? 'ainda não procurada' : v[0] === 'c' ? g.destino + ' · ' + hora(v[1]) : v[0] === 'o' ? v[2] + ' · ' + hora(v[1]) : 'nenhum'; };
   function remessas(x) {
     const sit = { vencido: 'Expedido e não chegou (' + (x.dir === 'sai' ? 'passou de 5 h' : 'tempo esgotado') + ')', alerta: 'Em descarga (pré-alerta)', concluido: 'Expedido e não chegou (descarga concluída)', prazo: 'Em descarga', enc: 'Expedido e não chegou (ENC lançado)', transito: 'Sem deslacre no destino', ok: '' }[x.sit.chave];
-    const linha = (i, s) => [i[0], i[1], s, i[2], i[3], i[4], x.t.placa, x.t.id, x.t.nome, x.t.sec ? 'secundária' : 'principal', x.origem, x.destino, x.t.saida, x.g.deslacre, E.diaOp(x.g.deslacre), E.turno(x.g.deslacre), x.dir === 'chega' ? limite(x.g.deslacre) : ''];
+    const linha = (i, s) => [i[0], i[1], s, i[2], i[3], i[4], x.t.placa, x.t.id, x.t.nome, x.t.sec ? 'secundária' : 'principal', x.origem, x.destino, x.t.saida, x.g.deslacre, E.diaOp(x.g.deslacre), E.turno(x.g.deslacre), x.dir === 'chega' ? limite(x.g.deslacre) : '', ondeEsta(x.g, i), ((x.g.onde || {})[i[0]] || [])[3] || ''];
     const l = x.g.itens.map((i) => linha(i, sit));
+    for (const i of x.g.achou || []) l.push(linha(i, 'Chegou sem bipe na viagem'));
     const antes = x.dir === 'chega' && S.prazo[x.chave];   // o que faltava quando o prazo venceu e já foi registrado
-    if (antes) { const agora = new Set(x.g.itens.map((i) => i[0])); for (const i of antes.itens) if (!agora.has(i[0]) && !Expurgo.tem(i[0]) && !(i[1] && Expurgo.tem(i[1]))) l.push(linha(i, 'Registrado depois do prazo')); }
+    if (antes) { const agora = new Set(x.g.itens.concat(x.g.achou || []).map((i) => i[0])); for (const i of antes.itens) if (!agora.has(i[0]) && !Expurgo.tem(i[0]) && !(i[1] && Expurgo.tem(i[1]))) l.push(linha(i, 'Registrado depois do prazo')); }
     return l;
   }
   function folha(wb, nome, cols, dados) {
@@ -461,9 +485,9 @@
     a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
   const carimbo = () => E.agoraBR().replace(/[-:]/g, '').replace(' ', '_').slice(0, 13);
-  const COLV = [['Sentido', 16], ['Situação', 20], ['Placa', 11], ['Viagem', 24], ['Linha', 30], ['Origem', 22], ['Destino', 30], ['Saída', 18], ['Deslacre', 18], ['Dia (06h às 06h)', 16], ['Turno', 8], ['Planejado', 12], ['Recebido', 12], ['Em descarga', 14], ['Expedido e não chegou', 22], ['% recebido', 12], ['Fim da descarga', 18], ['ENC lançado em', 20]];
+  const COLV = [['Sentido', 16], ['Situação', 20], ['Placa', 11], ['Viagem', 24], ['Linha', 30], ['Origem', 22], ['Destino', 30], ['Saída', 18], ['Deslacre', 18], ['Dia (06h às 06h)', 16], ['Turno', 8], ['Planejado', 12], ['Recebido', 12], ['Em descarga', 14], ['Expedido e não chegou', 22], ['% recebido', 12], ['Fim da descarga', 18], ['ENC lançado em', 20], ['Chegou sem bipe na viagem', 26], ['Não chegou: em outra base', 26], ['Não chegou: registro no JMS', 26]];
   const linhaResumo = (v) => [v.dir === 'chega' ? 'Recebimento' : 'Expedição', rotulo(v.sit.chave, v.dir), v.t.placa, v.t.id, v.t.nome, v.p.origem, v.destinos.join(', '), v.t.saida, v.c.deslacre, E.diaOp(v.c.deslacre), E.turno(v.c.deslacre), v.p.carregado,
-    v.c.desl ? v.c.recebido : null, v.c.desl ? v.c.aberto : null, v.c.desl ? v.c.falta : null, v.c.desl && v.c.carregado ? Math.floor((1000 * v.c.recebido) / v.c.carregado) / 10 : null, v.sit.fim || null, v.dir === 'chega' && v.t.enc ? E.agoraBR(v.t.enc) : null];
+    v.c.desl ? v.c.recebido : null, v.c.desl ? v.c.aberto : null, v.c.desl ? v.c.falta : null, v.c.desl && v.c.carregado ? Math.floor((1000 * v.c.recebido) / v.c.carregado) / 10 : null, v.sit.fim || null, v.dir === 'chega' && v.t.enc ? E.agoraBR(v.t.enc) : null, v.c.desl ? v.c.achadas : null, v.c.desl ? v.c.outra : null, v.c.desl ? v.c.registro : null];
   async function excelUm(k) {
     const v = achar(k); if (!v) return;
     await comExcel(); const wb = new ExcelJS.Workbook(); folha(wb, 'Veículo', COLV, [linhaResumo(v)]); folha(wb, 'Remessas', COLS, v.ls.flatMap(remessas));
@@ -497,9 +521,9 @@
   }
   function ver(k) {
     const v = achar(k); if (!v) return; S.vendo = k;
-    const itens = v.ls.flatMap((x) => x.g.itens);
+    const itens = v.ls.flatMap((x) => x.g.itens.map((i) => [...i, ondeEsta(x.g, i)]));
     $('verT').textContent = `${v.t.placa || v.t.id} · ${v.p.origem} → ${v.destinos.join(', ')} · ${nf(itens.length)} remessas ${!v.c.desl ? 'a caminho (sem deslacre)' : v.c.aberto ? 'ainda sem bipe (em descarga)' : 'que não chegaram'}`;
-    $('verC').innerHTML = itens.slice(0, 1000).map((i) => `<tr><td>${esc(i[0])}</td><td data-l="Saca / lote">${esc(i[1]) || '—'}</td><td data-l="Bipe de carregamento">${hora(i[2])}</td><td data-l="Próxima parada">${esc(i[3])}</td><td data-l="Destino final">${esc(i[4])}</td></tr>`).join('');
+    $('verC').innerHTML = itens.slice(0, 1000).map((i) => `<tr><td>${esc(i[0])}</td><td data-l="Saca / lote">${esc(i[1]) || '—'}</td><td data-l="Bipe de carregamento">${hora(i[2])}</td><td data-l="Próxima parada">${esc(i[3])}</td><td data-l="Destino final">${esc(i[4])}</td><td data-l="Último bipe depois">${esc(i[5])}</td></tr>`).join('');
     $('verN').textContent = itens.length > 1000 ? 'Mostrando 1.000. O Excel tem todas.' : '';
     $('ver').showModal();
   }
@@ -557,6 +581,6 @@
     $('busca').value = new URLSearchParams(location.search).get('busca') || ''; diaAtual(); await carregar(); botaoVoz(); await botaoToken(); desenhar();
     if (!(await salvo())) { $('token').classList.add('falta'); }   // quem pede na entrada é o menu
     ler();
-    setInterval(() => { if (!S.lendo && Date.now() - S.lidoEm >= CICLO) ler(); else if (!S.lendo) desenhar(); }, 30e3);
+    setInterval(() => { if (!S.lendo && Date.now() - S.lidoEm >= CICLO) ler(); else if (!S.lendo) desenhar(); }, 15e3);
   })();
 })();

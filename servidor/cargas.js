@@ -3,7 +3,7 @@
      cargas: o que cada caminhão a caminho ou no pátio traz para o CGE, por base de destino. Numa rota com paradas sai o que segue viagem e o que desceu antes.
      rotas:  em qual caminhão cada base REALMENTE saiu do CGE nos últimos embarques. É a prova de qual janela serve a cada base. */
 const { BASE } = require('../public/analiserecebcore.js'), { txt, num, soma } = require('../public/tv-q7m4xk/regras.js'), { PRIMARIA } = require('./descargas.js');
-const SACA = /^BR\d{11}$/, ehCGE = (s) => /^MG\s*CGE$/i.test(txt(s)), ehSec = (id) => /^S[ER]TR/i.test(id), VALE = 10 * 60e3, DESCANSO = 3 * 60e3, POR_DESTINO = 2, POR_VOLTA = 6, AMOSTRA = 6000;
+const SACA = /^BR\d{11}$/, ehCGE = (s) => /^MG\s*CGE$/i.test(txt(s)), ehSec = (id) => /^S[ER]TR/i.test(id), VALE = 3 * 60e3, DESCANSO = 90e3, POR_DESTINO = 2, POR_VOLTA = 6, AMOSTRA = 6000;
 const pre = (sec) => (sec ? 'tmsBranchTrackingDetail/' : 'trackingDeatil/');
 
 async function inteira(api, caminho, id, codigo, total) {
@@ -42,18 +42,18 @@ function criarCargas(relogio = Date.now) {
     if (falhas && !boas) throw ultimo; return falhas;
   }
 
-  /** lê os últimos embarques de cada destino que já saíram (até 48 h). viagens = lista de saidas.js; chave(destino) junta os nomes do mesmo lugar */
+  /** lê os últimos embarques de cada destino que já saíram (até 48 h). viagens = lista de saidas.js; chave(viagem) junta as que fazem o mesmo caminho */
   async function aprender(api, viagens, agora, chave, avisar = () => {}) {
     const de = soma(agora, -48 * 60), por = new Map();
-    for (const v of viagens.filter((x) => x.saiu && x.saiu >= de && !x.cancel && x.qtd > 0).sort((a, b) => b.saiu.localeCompare(a.saiu))) { const k = chave(v.para), l = por.get(k) || []; if (l.length < POR_DESTINO) por.set(k, l.concat(v)); }
+    for (const v of viagens.filter((x) => x.saiu && x.saiu >= de && !x.cancel && x.qtd > 0).sort((a, b) => b.saiu.localeCompare(a.saiu))) { const k = chave(v), l = por.get(k) || []; if (l.length < POR_DESTINO) por.set(k, l.concat(v)); }
     const alvos = [...por.values()].flat(), vivos = new Set(alvos.map((v) => v.id)); for (const id of [...saidas.keys()]) if (!vivos.has(id)) saidas.delete(id);
     let n = 0; for (const v of alvos) {
       if (saidas.has(v.id) || n >= POR_VOLTA) continue; n++;
       try {
         const sec = v.tipo === 'S', r = (await api(pre(sec) + 'loading/scan/page', { current: 1, size: AMOSTRA, shipmentNo: v.id, scanNetworkCode: BASE })) || {}, d = {}, vistos = new Set();
         for (const x of r.records || []) { const b = txt(x.billCode), k = txt(x.destsite); if (!b || !k || SACA.test(b) || vistos.has(b)) continue; vistos.add(b); d[k] = (d[k] || 0) + 1; }
-        saidas.set(v.id, { para: v.para, t: v.saiu, n: vistos.size, d }); avisar();
-      } catch (e) { if (e.status === 401) throw e; saidas.set(v.id, { para: v.para, t: v.saiu, n: 0, d: {} }); }
+        saidas.set(v.id, { nome: v.nome, para: v.para, t: v.saiu, n: vistos.size, d }); avisar();
+      } catch (e) { if (e.status === 401) throw e; saidas.set(v.id, { nome: v.nome, para: v.para, t: v.saiu, n: 0, d: {} }); }
     }
     return alvos.filter((v) => !saidas.has(v.id)).length;
   }

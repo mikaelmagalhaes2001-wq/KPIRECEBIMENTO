@@ -34,12 +34,20 @@ function bipe(tipo, i, passo, porNumero) {
   if (tipo === '建包扫描') return i % 3 === 0 && !saca ? [x(1, 'SORTER', { belongNo: 'BR9' + Math.floor(i / 60) })] : [];
   return [...(porNumero ? [x(-10, 'Carga da origem', { transferCode: 'VD' + Math.floor(i / 300), upOrNextStation: 'MG CGE' })] : []), ...(i % 10 ? [x(3, 'Carga ' + (i % 7), { transferCode: 'VC' + Math.floor(i / 400), upOrNextStation: dest })] : [])];
 }
+/* Histórico de uma remessa (scanType vazio), em português e em todas as bases. 1 em cada 50 sai do CGE sem bipe de carregamento e reaparece no destino 6 h depois de chegar */
+function historico(i, passo) {
+  const h = (l, scanType, onde) => l.map((x) => ({ ...x, scanType, inputDept: typeof onde === 'string' ? onde : onde(x) })), d = bipe('卸车扫描', i, passo)[0], t = txt(naive(d.scanDate) + 6 * 3600e3);
+  return [...h(bipe('卸车扫描', i, passo), 'Digitalização de descarga', 'MG CGE'), ...h(bipe('建包扫描', i, passo), 'Encomenda inserida em lote', 'MG CGE'), ...h(bipe('装车扫描', i, passo, true), 'Digitalização de carregamento', (x) => (x.upOrNextStation === 'MG CGE' ? 'SP BRE' : 'MG CGE')),
+    ...(i % 50 ? [] : [{ ...d, scanDate: t, scanType: 'Coleta de chegadas', inputDept: d.dispatchNetworkName, transferCode: null }]), ...(i % 70 ? [] : [{ ...d, scanDate: txt(naive(d.scanDate) + 2 * 3600e3), scanType: 'bipe de pacote problemático', inputDept: 'OUTRA BASE', difficultType: 'Encomenda.expedida.mas.não.chegou.有发未到件' }])];
+}
+/** backlog oficial inventado: seis remessas de cinco dias atrás que não foram carregadas (uma delas já saiu sem bipe) */
+const paradas = (passo) => { const n = passo * 1000, a = Math.ceil((naive(A.agoraBR()) - 5 * 864e5) / n / 50) * 50; return [0, 10, 20, 30, 40, 60].map((k) => '888' + String(a + k).padStart(11, '0')); };
 /* Como o JMS de verdade: consulta por número de remessa ignora a data e a base (vem o carregamento da origem também), e lista de mais
    de uma página muda de ordem a cada pedido, então juntar as páginas repete uns bipes e perde outros. */
 function bipes(q, passo) {
   const num = q.bilNos.length > 0, agora = naive(A.agoraBR()), de = num ? 0 : naive(q.startDates), ate = num ? agora : Math.min(naive(q.endDates), agora), n = passo * 1000, lista = [];
   const indices = q.bilNos.length ? q.bilNos.map((b) => Number(b.replace(/^(BR|888)/, ''))) : Array.from({ length: Math.max(0, Math.floor(ate / n) - Math.ceil((de - 3 * 3600e3) / n) + 1) }, (_, k) => Math.ceil((de - 3 * 3600e3) / n) + k);
-  for (const i of indices) for (const x of bipe(q.scanType, i, passo, num)) { const t = naive(x.scanDate); if (t >= de && t <= ate) lista.push(x); }
+  for (const i of indices) for (const x of q.scanType ? bipe(q.scanType, i, passo, num) : historico(i, passo)) { const t = naive(x.scanDate); if (t >= de && t <= ate) lista.push(x); }
   return lista;
 }
 
@@ -78,6 +86,12 @@ async function subir(n = 60, passo = 5, comExpedicao = false, expurgo = null) {
       if (req.headers.routename !== 'scanQueryConstantlyNew' || q.scanSite !== A.BASE || q.bilNos.length > 200) return json({ code: 999007000, msg: 'consulta recusada' });
       const l = bipes(q, passo); if (l.length > q.size) for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
       return json({ code: 1, data: { total: l.length, pages: Math.ceil(l.length / q.size), records: l.slice((q.current - 1) * q.size, q.current * q.size) } });
+    }
+    if (u.pathname.startsWith('/businessindicator/bigdataReport/detail/')) {   // sorter: só o que já fechou (até ontem); a hora h tem 1000 + 10 x h peças, h de rejeito e metade disso de chute block
+      const q = await lerCorpo(req), c = u.pathname.split('/').pop(), hoje = A.agoraBR().slice(0, 10); if (req.headers.authtoken !== TOKEN) return json({ code: 135010037, msg: 'token inválido', data: null });
+      const dia0 = q.startTime.slice(0, 10); if (c === 'bus_warehousemonitor_detail') { const l = dia0 < hoje && q.distributeCode === A.BASE ? paradas(passo).map((billcode) => ({ billcode, warehouse_days: 5, customerName: 'dado que a tela não usa' })) : []; return json({ code: 1, data: { records: l, total: l.length } }); }
+      const horas = (de, ate) => Array.from({ length: 24 }, (_, h) => h).filter((h) => h >= de && h <= ate && h !== 3), dia = q.startTime.slice(0, 10), l = dia >= hoje ? [] : c === 'sdp_equipment_sorting_total' ? [Object.assign({ scanTime: dia, sortingTotal: horas(0, 23).reduce((n, h) => n + 1000 + 10 * h, 0) }, Object.fromEntries(horas(0, 23).map((h) => ['cnt' + h, 1000 + 10 * h])))] : [horas(Number(q.startTime.slice(11, 13)), Number(q.endTime.slice(11, 13)))].filter((x) => x.length).map((x) => ({ abnormalVotes: x.reduce((n, h) => n + h, 0), overLoopVotes: x.reduce((n, h) => n + (h >> 1), 0) }));
+      return json({ code: 1, data: { records: l, total: l.length } });
     }
     if (u.pathname.startsWith('/transportation/')) {
       if (req.headers.origin !== 'https://jmsbr.jtjms-br.com') return res.writeHead(403).end('<html>bloqueado</html>');
@@ -121,4 +135,4 @@ async function subir(n = 60, passo = 5, comExpedicao = false, expurgo = null) {
   return { url: 'http://127.0.0.1:' + srv.address().port, pedidos, viagens: vs, fechar: () => { srv.closeAllConnections(); srv.close(); } };
 }
 
-module.exports = { subir, expedicao, TOKEN, SEGREDO };
+module.exports = { paradas,  subir, expedicao, TOKEN, SEGREDO };

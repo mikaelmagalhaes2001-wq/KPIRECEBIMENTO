@@ -1,41 +1,44 @@
-<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#141414">
-<title>Produtividade · CGE</title><meta name="robots" content="noindex,nofollow">
-<link rel="icon" type="image/png" sizes="32x32" href="/icons/icon32.png"><link rel="stylesheet" href="dashboard.css"></head>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Produtividade · CGE</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/icon32.png">
+<link rel="stylesheet" href="/menu.css">
+<link rel="stylesheet" href="dashboard.css">
+</head>
 <body>
-<header>
-  <div class="marca"><img src="logo.svg" alt="J&amp;T Express"><h1>Produtividade · CGE <small class="zh">生产力</small></h1></div>
-  <div class="janela">
-    <label>Dia <input type="date" id="dia"></label>
-    <span class="rapidos" id="selT"><button data-t="dia">Dia completo</button><button data-t="t3">T3</button><button data-t="t1">T1</button><button data-t="t2">T2</button></span>
-    <span id="periodo" class="nota"></span>
-  </div>
-  <div class="status"><span id="stJms" class="chip">JMS …</span><button id="stSor" class="chip" title="Importar a planilha do sorter" hidden>Sorter …</button><span id="stAt" class="chip">—</span><button id="stHist" class="chip">Histórico …</button><button id="agora" title="Atualizar agora">↻</button><button id="tkAbrir" class="pri" hidden>Inserir token JMS</button></div>
+<header class="barra">
+  <div><h1>Produtividade</h1><p id="periodo"></p></div>
+  <ul id="fontes" aria-label="Fontes"></ul>
 </header>
-<div id="barra"><div id="barraIn"></div><span id="barraTxt"></span></div>
-<nav id="abas">
-  <button data-a="prod" class="on">Produtividade</button><button data-a="rec">Recebimento</button><button data-a="pro">Produção</button><button data-a="exp">Expedição</button><button data-a="piso">Piso</button><button data-a="turnos">Turnos</button><button data-a="cfg">Configuração</button>
+<p id="erro" class="erro" role="alert" hidden></p>
+<div class="linha">
+  <div class="dias" role="group" aria-label="Dia operacional"><button type="button" id="antes" aria-label="Dia anterior">‹</button><input type="date" id="dia" aria-label="Dia operacional"><button type="button" id="depois" aria-label="Dia seguinte">›</button><button type="button" id="hoje">Hoje</button></div>
+  <div class="turnos" id="selT" role="group" aria-label="Turno"></div>
+  <div class="fim"><button type="button" class="bt" id="excel"><i data-ico="planilha"></i>Baixar Excel</button></div>
+</div>
+<div id="progresso" role="status" hidden><div class="trilho"><i></i></div><span></span></div>
+<section id="numeros" aria-label="Resumo"></section>
+<nav class="abas" id="abas" role="tablist" aria-label="Visões">
+  <button role="tab" data-a="geral"><i data-ico="kpi"></i>Visão geral</button><button role="tab" data-a="rec"><i data-ico="descarga"></i>Recebimento</button><button role="tab" data-a="pro"><i data-ico="pacote"></i>Produção</button><button role="tab" data-a="exp"><i data-ico="saida"></i>Expedição</button><button role="tab" data-a="piso"><i data-ico="patio"></i>Piso</button><button role="tab" data-a="hist"><i data-ico="data"></i>Histórico</button><button role="tab" data-a="cfg"><i data-ico="ajustes"></i>Configuração</button>
 </nav>
-<div id="aviso"></div>
-<main id="conteudo"></main>
-<footer><button id="tkTrocar" class="lk" hidden>Trocar ou apagar o token do JMS</button></footer>
-<dialog id="dlgTk"><form id="tkForm">
-  <h2>Token do JMS</h2>
-  <p>1. Abra o JMS já com o seu usuário e aperte F12.<br>2. Na aba <b>Console</b>, digite <code>copy(localStorage.YL_TOKEN)</code> e aperte Enter: o token vai para a área de transferência.<br>3. Cole aqui embaixo.</p>
-  <p class="cel">No celular não há F12: copie o token no computador, passe para este aparelho só por um meio seu e cole abaixo.</p>
-  <label for="tkValor">Token</label><input id="tkValor" type="password" autocomplete="off" spellcheck="false">
-  <p class="nota">Fica guardado só neste navegador e vale enquanto a sessão do JMS valer. Vale para todas as páginas deste endereço. O servidor usa o token para consultar o JMS e não o guarda; só se este aparelho usa a TV de Recebimento ele fica na memória do servidor, para as TVs. Quem tem o token entra com o seu acesso: não mande para ninguém nem salve em computador de outra pessoa.</p>
-  <p id="tkInfo" role="status"></p>
-  <div class="f"><button type="button" id="tkFechar">Fechar</button><button type="submit" id="tkOk" class="pri">Testar e salvar</button></div>
-</form></dialog>
-<dialog id="dlgSor">
-  <h2>Planilha do sorter</h2>
-  <p>Exporte do sorter a planilha <b>Sort Trace Data</b> (arquivo Sort_Trace_Data_….xlsx) e escolha o arquivo aqui.</p>
-  <p>Para o dia <span id="sorDia"></span> completo, o período é de <b id="sorPeriodo"></b>.</p>
-  <p class="nota">Pode escolher vários arquivos, e de vários dias: cada peça vai para o dia operacional dela e nada conta duas vezes. A planilha é lida neste navegador e não é enviada para a internet.</p>
-  <p id="sorInfo" role="status"></p>
-  <div class="f"><button type="button" id="sorFechar">Fechar</button><button type="button" id="sorEscolher" class="pri">Escolher planilha</button></div>
-  <input type="file" id="sorArq" accept=".xlsx" multiple hidden>
-</dialog>
-<script src="/tokenjms.js"></script><script src="segmentos.js"></script><script src="docas.js"></script><script src="jms.js"></script><script src="guarda.js"></script><script src="tela.js"></script>
-</body></html>
+<p id="aviso" class="nota" hidden></p>
+<main id="corpo"></main>
+<div id="dica" role="tooltip" hidden></div>
+<script src="/tokenjms.js"></script>
+<script src="/memoria.js"></script>
+<script src="/icones.js"></script>
+<script src="/menu.js"></script>
+<script src="/excel.js"></script>
+<script src="segmentos.js"></script>
+<script src="docas.js"></script>
+<script src="guarda.js"></script>
+<script src="calculo.js"></script>
+<script src="excel-dia.js"></script>
+<script src="piso.js"></script>
+<script src="tela.js"></script>
+</body>
+</html>

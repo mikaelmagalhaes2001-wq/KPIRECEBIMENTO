@@ -4,7 +4,7 @@
      viagens:  as que o JMS criou, com a hora planejada, a hora em que saiu e as canceladas.
    Quem casa uma coisa com a outra é public/ordem-descarga/regras.js. Aqui nada é presumido: lista que não veio inteira é avisada. */
 const { BASE } = require('../public/analiserecebcore.js'), { txt, num, somaDia, soma } = require('../public/tv-q7m4xk/regras.js'), { periodo, semHtml, emParalelo } = require('./viagens.js');
-const LINHAS_SEC = 'tmsBranchLine/page', LINHAS_PRI = 'tmsVehicleLine/page', PARADAS = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'], MAX_PAGINAS = 60, VALE_DETALHE = 3 * 60e3;
+const LINHAS_SEC = 'tmsBranchLine/page', LINHAS_PRI = 'tmsVehicleLine/page', PARADAS = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'], MAX_PAGINAS = 60, VALE_DETALHE = 90e3;
 
 /** todas as páginas de um cadastro, cada registro uma vez. inteira = o JMS entregou tantos registros quantos disse ter */
 async function paginas(um) {
@@ -47,7 +47,7 @@ function criarSaidas(relogio = Date.now) {
     for (const r of p) if (String(r.startCode) === BASE) { const d = depois(r); poe(uma(r, 'P', d.length ? { para: d[0], serve: d } : {})); }
     for (const r of s) if (String(r.startCode) === BASE) poe(uma(r, 'S'));
     // passa pelo CGE e segue (ex.: RBP-CGE-CHV): também leva carga daqui. A hora é a da parada do CGE
-    const passam = p.filter((r) => String(r.startCode) !== BASE && String(r.endCode) !== BASE && Number(r.shipmentState) >= 1 && Number(r.shipmentState) < 5), t0 = relogio();
+    const passam = p.filter((r) => String(r.startCode) !== BASE && String(r.endCode) !== BASE && Number(r.shipmentState) < 5), t0 = relogio();
     await emParalelo(passam, async (r) => {
       const id = txt(r.shipmentNo); let g = detalhes.get(id);
       if (!g || t0 - g.em > VALE_DETALHE) try { g = { em: t0, det: await api('tmsShipment/traceDetail', { shipmentNo: id }) }; detalhes.set(id, g); } catch (e) { if (e.status === 401) throw e; if (!g) return; }

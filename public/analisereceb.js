@@ -5,7 +5,7 @@
    de um cartão filtra só a tabela. Período com o dia de hoje é relido sozinho a cada 5 min.
    As visões de gestão (evolução, carta de controle, fechamento e check-in) estão em gestao.js; as viagens lidas ficam em memoria.js. */
 (function () {
-  const A = window.ANREC, PARALELO = 5, CICLO_MIN = 5, MAX_DIAS = 31;
+  const A = window.ANREC, PARALELO = 5, CICLO_MIN = 2, MAX_DIAS = 31;
   const cartoes = matchMedia('(max-width:900px)'), PAGINA = cartoes.matches ? 20 : 100;   // celular e tablet: cada viagem é um cartão, então vêm menos por vez
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

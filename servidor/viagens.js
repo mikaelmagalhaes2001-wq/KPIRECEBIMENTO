@@ -1,8 +1,8 @@
 'use strict';
 /* Viagens a caminho do CGE no JMS, para a TV de Recebimento (somente leitura). api(consulta, dados) devolve o "data" da resposta.
    A lista vai SEMPRE em página única: paginada de 100 em 100 o JMS repete umas viagens e pula outras (medido em 23/12/2026). */
-const { BASE } = require('../public/analiserecebcore.js'), { txt, up, num, somaDia, soma, entre } = require('../public/tv-q7m4xk/regras.js');
-const ANTES = 10, DEPOIS = 2, CANCELADA = 5, EM_VIAGEM = 3, PARALELO = 5, MAX_BUSCAS = 30, VALE_DETALHE = 3 * 60e3, VALE_NAO_ACHADA = 10 * 60e3;
+const { BASE } = require('../public/analiserecebcore.js'), { txt, up, num, somaDia, soma, entre, diaOp } = require('../public/tv-q7m4xk/regras.js');
+const ANTES = 10, DEPOIS = 2, CANCELADA = 5, EM_VIAGEM = 3, PARALELO = 5, MAX_BUSCAS = 30, VALE_DETALHE = 2 * 60e3, VALE_AQUI = 45e3, VALE_NAO_ACHADA = 10 * 60e3, VALE_PLANEJADA = 15 * 60e3;
 const semHtml = (s) => txt(s).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const ehSec = (id) => /^S[ER]TR/i.test(id);
 
@@ -39,11 +39,18 @@ function montar(r, det) {
   if ((i < 0 && !fim) || i === 0 || String(r.startCode) === BASE) return null;
   const st = Number(r.shipmentState), saiu = txt(r.actualDepartureTime) || txt(r.appDepartureTime) || txt((ps[0] || {}).actualDepartureTime);
   let chegou = txt(c.actualArrivalTime) || (fim ? txt(r.actualArrivalTime) || txt(r.appTrackArrivalTime) || txt(r.appArrivalTime) : ''); if (chegou && saiu && chegou < saiu) chegou = '';
+  const lacre = ps.slice(0, i < 0 ? ps.length : i).map((p) => txt(p.lockTime)).filter(Boolean).sort().pop() || '';   // última vez que foi lacrado antes do CGE: prova que saiu de lá carregado
   return { nome: semHtml(r.shipmentName) || semHtml(r.lineName), origem: semHtml(r.startName) || semHtml((ps[0] || {}).networkName), estado: st, cancelada: st === CANCELADA,
-    plan: txt(c.plannedArrivalTime) || (fim ? txt(r.plannedArrivalTime) : ''), prev: txt(c.estimateArrivalTime) || (fim ? txt(r.estimateArrivalTime) : ''), saiu, partiu: !!saiu || st === EM_VIAGEM,
+    plan: txt(c.plannedArrivalTime) || (fim ? txt(r.plannedArrivalTime) : ''), prev: txt(c.estimateArrivalTime) || (fim ? txt(r.estimateArrivalTime) : ''), saiu, lacre, partiu: !!saiu || st === EM_VIAGEM,
     chegou, deslacre: txt(c.unlockTime) || (fim ? txt(r.actualUnlockTime) || txt(r.unlockTime) : ''), fim: txt(c.optUnloadEndTime),
     seguiu: !!(i >= 0 && (txt(c.actualDepartureTime) || ps.slice(i + 1).some((p) => txt(p.actualArrivalTime)))), atraso: atraso(ps, i, r), qtd: num(r.scanMainWaybillNum), rota: ps.slice(0, Math.max(0, i)).map((p) => txt(p.networkCode)), direto: fim && ps.length <= 2,
     motorista: semHtml(sh.driverName || r.driverName), transp: semHtml(sh.carrierName || r.carrierName), placas: [sh.plateNumber || r.plateNumber, sh.plateNumberTwo || r.plateNumberTwo].map(txt).filter(Boolean), fone: [telefone(sh), telefone(r)].sort((a, b) => (b.length > 1) - (a.length > 1))[0], veiculo: semHtml(r.vehicleClassName || r.vehicleTypegroup) };
+}
+
+/** pode ter o CGE planejado para hoje? A hora do CGE só está na lista quando ele é o fim da viagem; no meio do caminho quem confirma é o detalhe */
+function talvezHoje(r, dia) {
+  const sai = txt(r.plannedDepartureTime), chega = txt(r.plannedArrivalTime); if (String(r.endCode) === BASE && chega) return diaOp(chega) === dia;
+  return !!sai && diaOp(sai) <= dia && (!chega || diaOp(chega) >= dia);
 }
 
 /** leitor com memória: o detalhe só é pedido de novo quando a linha da lista muda ou depois de 3 min (previsão e paradas do caminho) */
@@ -51,7 +58,7 @@ function criarViagens(relogio = Date.now) {
   const detalhes = new Map(), naoAchadas = new Map();
   /** abertas e fechadas = Set com os IDs da planilha. Devolve Map id -> viagem, com "fora" nas que não estão na planilha */
   return async function ler(api, agora, abertas, fechadas) {
-    const hoje = agora.slice(0, 10), de = somaDia(hoje, -ANTES), ate = somaDia(hoje, DEPOIS), rs = new Map(), out = new Map(), ontem = soma(agora, -1440);
+    const hoje = agora.slice(0, 10), de = somaDia(hoje, -ANTES), ate = somaDia(hoje, DEPOIS), rs = new Map(), out = new Map(), ontem = soma(agora, -1440), dia = diaOp(agora);
     const p = await periodo((a, b) => api('tmsShipment/page', { current: 1, size: 1000, searchType: 'manage', pointNetworkCode: BASE, startDateTime: a + ' 00:00:00', endDateTime: b + ' 23:59:59' }), de, ate);
     const s = await periodo((a, b) => api('tmsBranchTrackingDetail/page', { current: 1, size: 1000, startDepartureTime: a + ' 00:00:00', endDepartureTime: b + ' 23:59:59', countryId: '1' }), somaDia(hoje, -4), ate);
     for (const r of [...p, ...s]) if (txt(r.shipmentNo)) rs.set(up(r.shipmentNo), r);
@@ -66,8 +73,8 @@ function criarViagens(relogio = Date.now) {
       const st = Number(r.shipmentState), chegada = txt(r.actualArrivalTime) || txt(r.appArrivalTime) || txt(r.actualUnlockTime) || txt(r.unlockTime);
       if (fechadas.has(id)) continue;
       if (abertas.has(id)) { alvo.push([id, r]); continue; }
-      // fora da planilha: só interessa quem está vindo ou chegou nas últimas 24 h
-      if (st === CANCELADA || String(r.startCode) === BASE || !(st === EM_VIAGEM || (chegada && chegada >= ontem))) continue;
+      // fora da planilha: interessa quem está vindo, chegou nas últimas 24 h ou está planejado para hoje e ainda não saiu
+      if (st === CANCELADA || String(r.startCode) === BASE || !(st === EM_VIAGEM || (chegada ? chegada >= ontem : !txt(r.actualDepartureTime) && talvezHoje(r, dia)))) continue;
       if (ehSec(id) && String(r.endCode) !== BASE) continue;
       alvo.push([id, r]);
     }
@@ -75,10 +82,11 @@ function criarViagens(relogio = Date.now) {
     await emParalelo(alvo, async ([id, r]) => {
       const sig = JSON.stringify([r.shipmentState, r.actualDepartureTime, r.actualArrivalTime, r.actualUnlockTime, r.scanMainWaybillNum, r.plateNumber, r.driverName, r.estimateArrivalTime]);
       let g = detalhes.get(id);
-      if (!ehSec(id) && (!g || g.sig !== sig || relogio() - g.em > VALE_DETALHE)) try { g = { sig, em: relogio(), det: await api('tmsShipment/traceDetail', { shipmentNo: id }) }; detalhes.set(id, g); } catch (e) { if (e.status === 401) throw e; falhas++; }
+      if (!ehSec(id) && (!g || g.sig !== sig || relogio() - g.em > (r.actualArrivalTime ? VALE_AQUI : abertas.has(id) || Number(r.shipmentState) === EM_VIAGEM ? VALE_DETALHE : VALE_PLANEJADA))) try { g = { sig, em: relogio(), det: await api('tmsShipment/traceDetail', { shipmentNo: id }) }; detalhes.set(id, g); } catch (e) { if (e.status === 401) throw e; falhas++; }
       const v = montar(r, g && g.det); if (!v) return;
-      const fora = !abertas.has(id); if (fora && (v.seguiu || v.fim || (v.chegou && v.chegou < ontem))) return;   // já foi descarregada ou seguiu viagem
-      out.set(id, Object.assign(v, fora ? { fora: true } : {}));
+      const fora = !abertas.has(id); if (fora && (v.seguiu || v.fim || (v.chegou && v.chegou < ontem && (v.deslacre || v.estado !== EM_VIAGEM)))) return;   // já foi descarregada ou seguiu viagem. Chegou há mais de um dia e continua lacrada: ainda está no pátio
+      const planejada = fora && !v.partiu && !v.chegou; if (planejada && !(v.plan && diaOp(v.plan) === dia)) return;
+      out.set(id, Object.assign(v, fora ? { fora: true } : {}, planejada ? { planejada: true } : {}));
     });
     for (const id of [...detalhes.keys()]) if (!rs.has(id) || fechadas.has(id)) detalhes.delete(id);
     return { viagens: out, falhas };
@@ -86,4 +94,4 @@ function criarViagens(relogio = Date.now) {
 }
 async function emParalelo(l, f) { let i = 0; await Promise.all(Array.from({ length: Math.min(PARALELO, l.length) }, async () => { while (i < l.length) await f(l[i++]); })); }
 
-module.exports = { criarViagens, montar, atraso, telefone, periodo, semHtml, emParalelo };
+module.exports = { criarViagens, talvezHoje, montar, atraso, telefone, periodo, semHtml, emParalelo };

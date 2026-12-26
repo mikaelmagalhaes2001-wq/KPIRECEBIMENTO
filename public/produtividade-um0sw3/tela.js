@@ -1,413 +1,304 @@
-// Produtividade · CGE: a tela. Só desenha o que o motor.js guardou; é a mesma da extensão, mais o token colado à mão e a planilha do sorter.
-const $ = (s) => document.querySelector(s);
-const fmt = (n) => Number(n || 0).toLocaleString('pt-BR');
-const p2 = (n) => String(n).padStart(2, '0');
+'use strict';
+/* PRODUTIVIDADE · CGE: a tela. Só desenha o que o motor.js leu e guardou; ele anda sozinho enquanto a página estiver aberta. Tudo vem do JMS:
+     recebido, processado, expedido e piso: bipes do CGE e histórico de cada remessa parada (servidor/bipes.js)   ·   sorter, rejeito e chute block: números oficiais (servidor/sorter.js)
+   Regra dos números: hora ainda não lida aparece como falta; rejeito que o JMS ainda não fechou aparece como —, nunca como zero. */
+(() => {
+const $ = (id) => document.getElementById(id), fmt = (n) => Math.round(Number(n) || 0).toLocaleString('pt-BR'), p2 = (n) => String(n).padStart(2, '0'), HORA = 3600e3;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const loc = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`; };
-const hh = (ms) => { const d = new Date(ms); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)} ${p2(d.getHours())}h`; };
-const dh = (ms) => { const d = new Date(ms); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
-let aba = 'prod', snap = null, prog = null;
-let TURNOS = { t1: 6, t2: 13, t3: 22 };
-const COR = { a: '#e60012', b: '#f2f2f2', c: '#9a9a9a', d: '#ff8a3d', e: '#ff6b78' };
+const pct = (a, b, casas = 1) => (b ? (100 * a / b).toFixed(casas).replace('.', ',') + '%' : '—'), plural = (n, um, varios) => `${fmt(n)} ${n === 1 ? um : varios}`;
+const isoDia = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; }, br = (iso) => iso.split('-').reverse().join('/'), dm = (iso) => br(iso).slice(0, 5);
+const hm = (ms) => { const d = new Date(ms); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; }, dh = (ms) => { const d = new Date(ms); return `${p2(d.getDate())}/${p2(d.getMonth() + 1)} ${hm(ms)}`; }, h2 = (ms) => new Date(ms).getHours() + 'h';
+const COR = { rec: '#1F5599', pro: '#F47230', exp: '#00B894', piso: '#5F6B7A', rej: '#F2A600', manual: '#6A4CE2', rejM: '#EE7FAC' }, VERSAO = 4, T = ['T3', 'T1', 'T2'];
+let TURNOS = { t1: 6, t2: 13, t3: 22 }, aba = 'geral', selDia = '', selT = 'dia', seguindo = true, dia = null, ontem = null, snap = null, piso = null, hist = null, guardados = [], prog = null, falhou = '';
 
-
-const ZH = { 'Grupo de embarque': '装车组', 'Doca': '月台', 'ID do veículo': '任务单号', 'Parada anterior': '上一站', 'Próxima parada': '下一站', '1º bipe': '首次扫描', 'Último bipe': '末次扫描', 'Segmento': '段码', 'Base de destino': '目的网点', 'PISO AGORA por segmento': '按段码的当前库存', 'Piso do dia por segmento': '按段码的当日库存', 'Turnos': '班次', 'Configuração': '设置', 'Dia operacional': '作业日', 'Dia completo': '全天', 'Horário dos turnos': '班次时间', 'Dia': '日期', 'Salvar turnos': '保存班次', 'Início': '开始', 'Fim': '结束', 'Turnos por dia operacional': '按作业日的班次', 'Situação': '状态', 'Produtividade': '生产力', 'Recebimento': '收货', 'Produção': '生产', 'Expedição': '发货', 'Piso': '地面库存', 'Recebido': '已收货', 'Produção total': '总产量', 'PRODUÇÃO TOTAL': '总产量',
-  'Expedido (carregado)': '已发货(装车)', 'Carregado': '已装车', 'Já carregados': '已装车', 'Remessas': '运单', 'Sacas': '包', 'Sacas (etiqueta BR)': '包(BR标签)', 'Por turno': '按班次', 'Hora a hora': '按小时', 'Hora': '小时',
-  'Total': '总计', 'Turno': '班次', 'Volume': '数量', 'Conta': '账号', 'Por conta (12 maiores)': '按账号(前12)', 'Resumo': '摘要', 'Indicador': '指标', 'Valor': '数值', 'Tipo': '类型', 'Aplicar': '应用', 'De': '从', 'Até': '至',
-  'Hoje': '今天', 'Ontem': '昨天', 'Últimas 6 h': '最近6小时', 'Sorter': '分拣机', 'Rejeito do sorter': '分拣机退件', 'Rej. sorter': '分拣退件', 'Processamento manual': '人工处理', 'Manual': '人工', 'Rejeito manual': '人工退件', 'Rej. manual': '人工退件',
-  'Sorter (sem rejeito)': '分拣机(不含退件)', 'Por tipo': '按类型', 'Produção por hora e por tipo': '按小时和类型的产量', 'Recebido por hora': '每小时收货', 'Carregado por hora': '每小时装车', 'Piso por hora do processamento': '按处理小时的地面库存',
-  'Recebido × Produzido × Carregado por hora': '每小时 收货×生产×装车', 'Piso (processado, sem carregar)': '地面库存(已处理未装车)', 'Em saca (sorter/ensacamento)': '入包(分拣/建包)', 'Processamento manual (DWS 1–8)': '人工处理(DWS 1–8)',
-  'Contas do processamento manual': '人工处理账号', 'Contas do rejeito manual': '人工退件账号', 'Por turno do processamento': '按处理班次', 'Produção': '生产', '%': '%' };
-function traduzir(raiz) {
-  raiz.querySelectorAll('h1,h2,th,.kpi small,nav button,label,#selT button,.leg span,td:first-child').forEach((e) => {
-    if (e.querySelector('.zh') || e.tagName === 'TD' && e.parentElement.classList.contains('tot') && !ZH[e.textContent.trim()]) return;
-    const nodo = [...e.childNodes].find((n) => n.nodeType === 3 && ZH[n.textContent.trim()]);
-    if (!nodo) return;
-    const z = document.createElement('small'); z.className = 'zh'; z.textContent = ZH[nodo.textContent.trim()];
-    nodo.after(z);
-  });
-}
-// ---------- janela ----------
-function dia0(off = 0) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + off); return d.getTime(); }
-// Dia operacional D: T3 começa na noite de D-1 e termina de manhã em D; depois vêm T1 e T2.
-const isoDia = (ms) => loc(ms).slice(0, 10);
-function diaAtualOp() { const d = new Date(); if (d.getHours() >= TURNOS.t3) d.setDate(d.getDate() + 1); return isoDia(d.getTime()); }
-function janelaTurno(dia, t) {
+// ---------- dia operacional e turnos: o T3 começa na noite da véspera ----------
+const somaDia = (dia, n) => { const d = new Date(dia + 'T12:00'); d.setDate(d.getDate() + n); return isoDia(d.getTime()); };
+const hojeOp = () => { const d = new Date(); if (d.getHours() >= TURNOS.t3) d.setDate(d.getDate() + 1); return isoDia(d.getTime()); };
+function janela(dia, t) {
   const em = (h, off = 0) => { const d = new Date(dia + 'T00:00'); d.setDate(d.getDate() + off); d.setHours(h); return d.getTime(); };
-  if (t === 't1') return [em(TURNOS.t1), em(TURNOS.t2)];
-  if (t === 't2') return [em(TURNOS.t2), em(TURNOS.t3)];
-  if (t === 't3') return [em(TURNOS.t3, -1), em(TURNOS.t1)];
-  return [em(TURNOS.t3, -1), em(TURNOS.t3)];            // dia completo: T3 + T1 + T2
+  return t === 't1' ? [em(TURNOS.t1), em(TURNOS.t2)] : t === 't2' ? [em(TURNOS.t2), em(TURNOS.t3)] : t === 't3' ? [em(TURNOS.t3, -1), em(TURNOS.t1)] : [em(TURNOS.t3, -1), em(TURNOS.t3)];
 }
 const turnoDe = (ms) => { const h = new Date(ms).getHours(); return h >= TURNOS.t1 && h < TURNOS.t2 ? 'T1' : h >= TURNOS.t2 && h < TURNOS.t3 ? 'T2' : 'T3'; };
-const diaOpDe = (ms) => { const d = new Date(ms); if (d.getHours() >= TURNOS.t3) d.setDate(d.getDate() + 1); return isoDia(d.getTime()); };
-const br = (iso) => iso.split('-').reverse().join('/');
-const faixaTurno = (t) => { const i = { T1: [TURNOS.t1, TURNOS.t2], T2: [TURNOS.t2, TURNOS.t3], T3: [TURNOS.t3, TURNOS.t1] }[t]; return `${p2(i[0])}h–${p2(i[1])}h`; };
-
-// Seleção do topo (dia no calendário + turno): vale para todas as abas.
-let selDia = '', selT = 'dia';
-function mostrarSel() {
-  $('#dia').value = selDia;
-  document.querySelectorAll('#selT button').forEach((b) => b.classList.toggle('pri', b.dataset.t === selT));
-  $('#periodo').textContent = selDia ? janelaTurno(selDia, selT).map(dh).join(' → ') : '';
-}
-// A tela mostra na hora o que já está guardado do dia; o turno é só um filtro em cima disso.
-let dia = null, hist = null, pisoAgora = null;
-// Segmento pela base de destino (lista do usuário em segmentos.js): cada base é um segmento.
-const segDe = (b) => (globalThis.SEGMENTO_DA_BASE || {})[String(b).replace(/\s+/g, ' ').trim()] || 'sem segmento';
-function tabelaSegmento(porBase) {
-  if (!porBase) return '<div class="nota">Este dia foi guardado antes de existir o segmento; só o número total está disponível.</div>';
-  const l = Object.entries(porBase).sort((a, b) => b[1] - a[1]), tot = l.reduce((x, [, n]) => x + n, 0);
-  if (!tot) return '<div class="nota">Nada no piso.</div>';
-  return `<div style="max-height:520px;overflow:auto">${tabela(['Segmento', 'Base de destino', 'Volume', '%'], l.map(([b, n]) => [segDe(b), b || 'destino não informado', n, (100 * n / tot).toFixed(1).replace('.', ',') + '%']), ['Total', `${fmt(l.length)} bases`, tot, '100%'])}</div>`;
-}
-// Grupo de embarque e doca pela base (plano de docas, em docas.js).
-const docaDe = (b) => (globalThis.DOCA_DA_BASE || {})[String(b).replace(/\s+/g, ' ').trim()] || ['Fora do plano de docas', '—'];
-const nomeDoca = (d) => d === '05,06,07,08' ? '5 a 8' : d.replace('-', ' e ');
-const ordemDoca = (d) => parseInt(d, 10) || 999;
-function tabelasEmbarque(porBase, quando) {
-  if (!porBase) return '';
-  const tot = Object.values(porBase).reduce((x, n) => x + n, 0);
-  if (!tot) return '';
-  const pct = (n) => (100 * n / tot).toFixed(1).replace('.', ',') + '%';
-  const grupos = new Map(), docas = new Map();
-  for (const [b, n] of Object.entries(porBase)) {
-    const [g, d] = docaDe(b);
-    let x = grupos.get(g); if (!x) grupos.set(g, (x = { d, n: 0 })); x.n += n;
-    let y = docas.get(d); if (!y) docas.set(d, (y = { g: new Set(), n: 0 })); y.g.add(g); y.n += n;
-  }
-  const tg = tabela(['Grupo de embarque', 'Doca', 'Volume', '%'], [...grupos].sort((a, b) => b[1].n - a[1].n).map(([g, x]) => [g, nomeDoca(x.d), x.n, pct(x.n)]), ['Total', '', tot, '100%']);
-  const td = tabela(['Doca', 'Grupo de embarque', 'Volume', '%'], [...docas].sort((a, b) => ordemDoca(a[0]) - ordemDoca(b[0])).map(([d, y]) => [nomeDoca(d), [...y.g].sort().join(' · '), y.n, pct(y.n)]), ['Total', '', tot, '100%']);
-  return `<h2 style="margin-top:14px">${quando} por grupo de embarque</h2>${tg}<h2 style="margin-top:14px">${quando} por número de doca</h2>${td}`;
-}
-function telaPisoAgora() {
-  const p = pisoAgora;
-  if (!p) return '<div class="card"><h2>PISO AGORA</h2>Ainda sem conferência. Primeiro os últimos 3 dias são lidos, depois cada remessa é conferida no JMS.</div>';
-  const falta = p.total - p.conferidas, rotulo = ['Processado hoje', 'Processado ontem', 'Processado anteontem'];
-  return `<div class="card" style="border-color:#e60012"><h2>PISO AGORA · parado sem bipe de carregamento (conferido ${new Date(p.at).toLocaleTimeString('pt-BR').slice(0, 5)})</h2>
-    <div class="kpis">${kpi('PISO AGORA', p.total, falta ? `${fmt(falta)} ainda aguardando conferência: o número tende a cair` : 'todas conferidas no JMS')}${p.porDia.map((d) => kpi(rotulo[d.idade], d.n, br(d.dia))).join('')}</div>
-    ${tabela(['Origem', 'Volume'], [['Em saca (sorter/ensacamento)', p.porTipo.saca], ['Processamento manual (DWS 1–8)', p.porTipo.dws], ['Rejeito manual', p.porTipo.rej]], ['Total', p.total])}
-    ${tabelasEmbarque(p.porBase, 'PISO AGORA')}<h2 style="margin-top:14px">PISO AGORA por segmento</h2>${tabelaSegmento(p.porBase)}
-    <div class="nota">${fmt(p.sacas)} sacas diferentes. Considera o que foi processado hoje, ontem e anteontem; mais antigo que isso fica fora.${p.faltamDias.length ? ` FALTA LER: ${p.faltamDias.map(br).join(', ')} (o número ainda está incompleto).` : ''}</div></div>`;
-}
+const faixa = (t) => { const [a, b] = { T1: [TURNOS.t1, TURNOS.t2], T2: [TURNOS.t2, TURNOS.t3], T3: [TURNOS.t3, TURNOS.t1] }[t]; return `${p2(a)}h–${p2(b)}h`; };
+const chave = () => `${TURNOS.t1}-${TURNOS.t2}-${TURNOS.t3}`;
+/** o turno é só um filtro em cima do dia já lido */
 function filtrar(d, t) {
   if (!d || t === 'dia') return d;
-  const T = t.toUpperCase(), horas = d.horas.filter((h) => turnoDe(h) === T), soma = (f) => horas.reduce((x, h) => x + (f(h) || 0), 0);
-  const bl = (b) => ({ ...b, viagens: b.viagens && b.viagens.filter((v) => turnoDe(v[3]) === T), total: soma((h) => b.horas[h].n), remessas: soma((h) => b.horas[h].rem), sacas: soma((h) => b.horas[h].sac), contas: b.contasT[T] });
-  const p = d.prod, v = (c) => soma((h) => p.horas[h][c]), [ini, fim] = janelaTurno(d.dia, t);
-  const prod = { ...p, sorterNormal: v('sorter'), rejSorter: v('rejSorter'), sorterTotal: v('sorter') + v('rejSorter'), bloqueio: v('blk'), manual: v('manual'), rejManual: v('rejManual'), total: v('total') };
-  const piso = { ...bl(d.piso), porBase: d.piso.porBaseT && d.piso.porBaseT[T], tipo: d.piso.tipoT[T], sacas: d.piso.sacasT[T], processados: d.piso.procT[T] };
-  return { ...d, ini, fim, horas, rec: bl(d.rec), car: bl(d.car), piso, prod, manualDet: { dws: bl(d.manualDet.dws), rej: bl(d.manualDet.rej) } };
-}
-async function carregarDia() {
-  let d = selDia ? await Guarda.ler('dia:' + selDia) : null;
-  if (d && d.turnosKey !== `${TURNOS.t1}-${TURNOS.t2}-${TURNOS.t3}`) d = null;
-  dia = d; snap = filtrar(d, selT);
-  if (aba !== 'cfg') desenhar();
-  status();
-}
-async function aplicar() {
-  mostrarSel();
-  if (!selDia) return;
-  if (janelaTurno(selDia, selT)[0] >= Date.now()) { dia = snap = null; desenhar(); status(); return; }
-  await Guarda.gravar({ cfgJanela: { dia: selDia, sel: selT } });
-  $('#aviso').textContent = '';
-  await carregarDia();
-  pingar();
-}
-$('#dia').onchange = (e) => { selDia = e.target.value; aplicar(); };
-$('#dia').onclick = (e) => { try { e.target.showPicker(); } catch (_) {} };     // abre o calendário em qualquer ponto do campo
-document.querySelectorAll('#selT button').forEach((b) => (b.onclick = () => { selT = b.dataset.t; aplicar(); }));
-function cartoesTurno(s) {
-  const campo = { prod: ['Produção', s.prod.turnos], rec: ['Recebido', s.rec.turnos], pro: ['Produção', s.prod.turnos], exp: ['Carregado', s.car.turnos], piso: ['Piso', s.piso.turnos] }[aba];
-  if (!campo || selT !== 'dia') return '';
-  return `<div class="kpis">${['T3', 'T1', 'T2'].map((t) => {
-    const hs = s.horas.filter((h) => turnoDe(h) === t), f = falta(s, hs);
-    return `<div class="kpi${f ? ' parc' : ''}"><small>${t} · ${faixaTurno(t)}</small><b>${f === 100 ? '…' : fmt(campo[1][t])}</b><span>${campo[0]}${f === 100 ? ': ainda não lido' : f ? ` até agora: falta ler ${f}% do turno` : hs.length ? '' : ': ainda não começou'}</span></div>`;
-  }).join('')}</div>`;
+  const K = t.toUpperCase(), horas = d.horas.filter((h) => turnoDe(h) === K), soma = (f) => horas.reduce((x, h) => x + (f(h) || 0), 0);
+  const bl = (b) => ({ ...b, viagens: b.viagens && b.viagens.filter((v) => turnoDe(v[3]) === K), total: soma((h) => b.horas[h].n), remessas: soma((h) => b.horas[h].rem), sacas: soma((h) => b.horas[h].sac), contas: b.contasT[K] });
+  const p = d.prod, v = (c) => soma((h) => p.horas[h][c]), [ini, fim] = janela(d.dia, t);
+  return { ...d, ini, fim, horas, rec: bl(d.rec), car: bl(d.car), piso: { ...bl(d.piso), porBase: d.piso.porBaseT && d.piso.porBaseT[K], tipo: d.piso.tipoT[K], sacas: d.piso.sacasT[K], processados: d.piso.procT[K] },
+    prod: { ...p, sorterNormal: v('sorter'), rejSorter: v('rejSorter'), sorterTotal: v('sorter') + v('rejSorter'), bloqueio: v('blk'), manual: v('manual'), rejManual: v('rejManual'), total: v('total') }, manualDet: { dws: bl(d.manualDet.dws), rej: bl(d.manualDet.rej) } };
 }
 /** quanto falta ler do JMS nessas horas, em % (0 = tudo lido) */
 function falta(s, horas) {
-  const n = horas.reduce((x, h) => x + ((s.falta && s.falta[h]) || 0), 0), tot = horas.reduce((x, h) => x + 3 * Math.min(6, Math.ceil((Math.min(s.aoVivo ? s.at : Infinity, h + 3600000) - h) / 600000)), 0);
+  const n = horas.reduce((x, h) => x + ((s.falta && s.falta[h]) || 0), 0), tot = horas.reduce((x, h) => x + 3 * Math.min(6, Math.ceil((Math.min(s.aoVivo ? s.at : Infinity, h + HORA) - h) / 600e3)), 0);
   return n ? Math.min(100, Math.max(1, Math.floor(100 * n / Math.max(1, tot)))) : 0;
 }
-/** hora que ainda não foi lida por inteiro: marca nas tabelas e nos gráficos */
-const lendo = (h) => !!(snap && snap.falta && snap.falta[h]);
-const rotT = (t) => `${t} ${faixaTurno(t)}` + (snap && falta(snap, snap.horas.filter((h) => turnoDe(h) === t)) ? ' · falta ler' : '');
-const rotHora = (h) => hh(h).replace(' ', '\u00a0') + (lendo(h) ? ' · falta ler' : '');
+const lendo = (h) => !!(snap && snap.falta && snap.falta[h]), correndo = (s, h) => !!s.aoVivo && s.at < h + HORA;
+/** rejeito só onde o sorter tem número oficial (ou da planilha). Nas horas contadas ao vivo ele não existe ainda */
+const temRej = (o) => o.f !== 'vivo';
+function rejeito(s) { let tot = 0, abn = 0, blk = 0, sem = 0; for (const h of s.horas) { const o = s.prod.horas[h]; if (!temRej(o)) { sem++; continue; } tot += o.sorter + o.rejSorter; abn += o.rejSorter; blk += o.blk || 0; } return { tot, abn, blk, sem }; }
+/** o mesmo número ontem, nas mesmas horas inteiras. Só compara o que foi lido por completo nos dois dias */
+function comparar(f) {
+  if (!snap || !ontem || ontem.v !== VERSAO || snap.v !== VERSAO) return ''; const hs = snap.horas.filter((h) => !correndo(snap, h)), tem = new Set(ontem.horas);
+  if (!hs.length || hs.some((h) => lendo(h) || !tem.has(h - 24 * HORA) || (ontem.falta && ontem.falta[h - 24 * HORA]))) return '';
+  const a = hs.reduce((n, h) => n + f(snap, h), 0), b = hs.reduce((n, h) => n + f(ontem, h - 24 * HORA), 0); if (!b) return ''; const q = Math.round(100 * (a - b) / b);
+  return `<small><b>${q > 0 ? '▲ ' : q < 0 ? '▼ ' : ''}${q ? Math.abs(q) + '%' : 'igual'}</b> ${q > 0 ? 'acima' : q < 0 ? 'abaixo' : ''} ${q ? 'do' : 'ao'} dia anterior${snap.aoVivo ? ' até ' + h2(hs[hs.length - 1] + HORA) : ''}</small>`;
+}
+const ritmo = (n, s) => { const f = falta(s, s.horas); if (f) return `até agora: falta ler ${f}%`; const h = Math.max(1 / 60, (Math.min(s.fim, s.aoVivo ? s.at : Infinity) - s.ini) / HORA); return fmt(n / h) + ' por hora'; };
 
-function telaTurnos(s) {
-  const G = new Map();
-  for (const t of horasDe(s)) {
-    const k = diaOpDe(t) + '|' + turnoDe(t);
-    const g = G.get(k) || { dia: diaOpDe(t), t: turnoDe(t), rec: 0, sorter: 0, rejSorter: 0, manual: 0, rejManual: 0, total: 0, car: 0, piso: 0 }; G.set(k, g);
-    const p = s.prod.horas[t];
-    g.rec += s.rec.horas[t].n; g.car += s.car.horas[t].n; g.piso += s.piso.horas[t].n;
-    for (const c of ['sorter', 'rejSorter', 'manual', 'rejManual', 'total']) g[c] += p[c];
+// ---------- para onde vai: segmento, grupo de embarque e doca pela base ----------
+const limpaBase = (b) => String(b).replace(/\s+/g, ' ').trim(), segDe = (b) => (globalThis.SEGMENTO_DA_BASE || {})[limpaBase(b)] || 'sem segmento', chaveBase = (b) => limpaBase(b).toUpperCase().replace(/\s*-\s*/g, '-');
+/** base -> [grupo, doca]: a regra do servidor, a mesma da Ordem de descarga; docas.js é a cópia para quando ele não responde */
+const gruposDe = (o) => new Map(Object.entries(o || {}).map(([b, x]) => [chaveBase(b), x])); let regra = gruposDe(globalThis.DOCA_DA_BASE), regraEm = 0;
+const docaDe = (b) => regra.get(chaveBase(b)) || [!limpaBase(b) ? 'Destino não informado' : /-(?!MG$)[A-Z]{2}$/.test(chaveBase(b)) ? 'Outros estados' : 'Sem grupo de embarque', '—'];
+async function lerGrupos(token) { if (Date.now() - regraEm < 6e5) return; regraEm = Date.now(); try { const n = gruposDe(await Jms.grupos(token)); if (n.size) { regra = n; desenhar(); PisoLista.mudou(); } } catch (_) { regraEm -= 54e4; } }
+const nomeDoca = (d) => (d === '05,06,07,08' ? '5 a 8' : d.replace('-', ' e ').replace('A DEFINIR', 'a definir'));
+function porGrupo(porBase) { const m = new Map(); for (const [b, n] of Object.entries(porBase || {})) { const [g, d] = docaDe(b), x = m.get(g) || { g, d, n: 0, bases: 0 }; x.n += n; x.bases++; m.set(g, x); } return [...m.values()].sort((a, b) => b.n - a.n); }
+
+// ---------- peças ----------
+const ic = (n) => window.Icone(n), card = (cls, titulo, corpo, sub = '', mais = '') => `<section class="card ${cls}"><h2>${titulo}${sub ? ` <small>${sub}</small>` : ''}${mais}</h2>${corpo}</section>`;
+const ver = (a, t = 'ver tudo') => `<button type="button" class="bt" data-ir="${a}">${t}</button>`;
+/** barras deitadas: l = [[nome, n, detalhe]] */
+function deitadas(l, tot, cor, max) { const m = max || Math.max(1, ...l.map((x) => x[1])); return `<div class="bs">${l.map(([n, v, sub, c]) => `<span class="n" title="${esc(n)}${sub ? ' · ' + esc(sub) : ''}">${esc(n)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span><span class="t"><i style="width:${(100 * v / m).toFixed(1)}%;--c:${c || cor}"></i></span><b>${fmt(v)}</b><em>${tot ? pct(v, tot, 0) : ''}</em>`).join('')}</div>`; }
+/** cab = [título] (o primeiro é texto; '=' na frente = texto); célula: número, texto ou { h: html, p: parte de 0 a 1 para a barra, c: cor } */
+function tabela(cab, linhas, total, alta) {
+  const txt = cab.map((c, i) => !i || c[0] === '='), cel = (x, i) => (x && typeof x === 'object' ? `<td class="${x.p === undefined ? '' : 'bar'}${txt[i] ? ' tx' : ''}${x.cl ? ' ' + x.cl : ''}"${x.p === undefined ? '' : ` style="--p:${(100 * x.p).toFixed(1)}%${x.c ? ';--b:' + x.c : ''}"`}>${x.h}</td>` : `<td${txt[i] ? ' class="tx"' : ''}>${typeof x === 'number' ? fmt(x) : esc(x)}</td>`);
+  return `<div class="q${alta ? ' alta' : ''}"><table><thead><tr>${cab.map((c, i) => `<th${txt[i] ? ' class="tx"' : ''}>${c[0] === '<' ? c : esc(c.replace(/^=/, ''))}</th>`).join('')}</tr></thead><tbody>${linhas.map((l) => `<tr${l.cl ? ` class="${l.cl}"` : ''}>${l.map(cel).join('')}</tr>`).join('')}${total ? `<tr class="tot">${total.map(cel).join('')}</tr>` : ''}</tbody></table></div>`;
+}
+
+// ---------- gráficos ----------
+const GF = new Map(); let nGf = 0;
+/** g = { tipo: 'linha' | 'barra', horas, series: [{ nome, cor, v(h) }], alt, pc (em %), dica(h) } */
+function grafico(g) { const id = 'g' + ++nGf; GF.set(id, g); const l = g.series.length > 1 ? `<div class="leg">${g.series.map((s) => `<span><i class="${g.tipo === 'linha' ? 'l' : ''}" style="--c:${s.cor}"></i>${esc(s.nome)} <b>${fmt(g.horas.reduce((n, h) => n + (s.v(h) || 0), 0))}</b></span>`).join('')}</div>` : ''; return `${l}<div class="gf" id="${id}" style="--h:${g.alt || 230}px" role="img" aria-label="${esc(g.nome || g.series.map((s) => s.nome).join(', ') + ' por hora')}"></div>`; }
+const passo = (mx) => { const b = 10 ** Math.floor(Math.log10(mx / 4 || 1)); return [1, 2, 2.5, 5, 10].map((k) => k * b).find((k) => mx / k <= 4.001) || 10 * b; };
+function pintar(el, g) {
+  const W = Math.max(240, el.clientWidth), H = g.alt || 230, pl = g.pc ? 38 : 50, pb = 22, pt = 16, hs = g.horas, n = Math.max(1, hs.length), bw = (W - pl - 6) / n, pilha = g.tipo === 'barra', val = (s, h) => s.v(h) || 0;
+  const mx0 = Math.max(g.pc ? 1 : 4, ...hs.map((h) => (pilha ? g.series.reduce((x, s) => x + val(s, h), 0) : Math.max(...g.series.map((s) => val(s, h)))))), st = passo(mx0), mx = Math.ceil(mx0 / st - 1e-9) * st, y = (v) => pt + (H - pt - pb) * (1 - v / mx), cx = (i) => pl + i * bw + bw / 2; let o = '';
+  hs.forEach((h, i) => { if (g.dias) return; if (lendo(h) || correndo(snap, h)) o += `<rect class="fx" x="${pl + i * bw}" y="${pt}" width="${bw}" height="${H - pt - pb}"/>`; });
+  for (let v = 0; v <= mx + 1e-9; v += st) o += `<line class="${v ? 'gr' : 'ze'}" x1="${pl}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${pl - 7}" y="${y(v) + 4}" text-anchor="end">${g.pc ? String(v).replace('.', ',') + '%' : fmt(v)}</text>`;
+  const cada = Math.ceil(n / Math.max(1, Math.floor((W - pl) / (g.dias ? 46 : 34)))); hs.forEach((h, i) => { if (i % cada === 0) o += `<text x="${cx(i)}" y="${H - 5}" text-anchor="middle">${g.dias ? dm(h) : h2(h)}</text>`; if (!g.dias && selT === 'dia' && (!i || turnoDe(h) !== turnoDe(hs[i - 1]))) o += `${i ? `<line class="gr" x1="${pl + i * bw}" x2="${pl + i * bw}" y1="4" y2="${H - pb}"/>` : ''}<text x="${pl + i * bw + 5}" y="11">${turnoDe(h)}</text>`; });
+  if (pilha) { const lb = Math.min(28, bw * 0.72); hs.forEach((h, i) => { let base = 0; const vs = g.series.map((s) => [s, val(s, h)]).filter((x) => x[1] > 0); vs.forEach(([s, v], k) => { const y0 = y(base), y1 = y(base + v), a = Math.max(0.5, y0 - y1 - (k ? 2 : 0)), r = k === vs.length - 1 ? Math.min(4, a, lb / 2) : 0, x = cx(i) - lb / 2; base += v; o += `<path fill="${s.cor}" d="M${x} ${y1 + a}V${y1 + r}q0 ${-r} ${r} ${-r}h${lb - 2 * r}q${r} 0 ${r} ${r}V${y1 + a}z"/>`; }); }); }
+  else for (const s of g.series) {
+    // hora sem nenhuma leitura fica sem ponto: zero ali seria mentira
+    const tem = hs.map((h, i) => [h, i]).filter(([h]) => g.dias || !lendo(h) || val(s, h)), p = tem.map(([h, i]) => [cx(i), y(val(s, h)), i]), ult = hs.length - 1, viva = !g.dias && p.length > 1 && p[p.length - 1][2] === ult && p[p.length - 2][2] === ult - 1 && correndo(snap, hs[ult]), cheia = viva ? p.slice(0, -1) : p, l = (a) => a.map((q) => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ');
+    const partes = []; for (const q of cheia) { const u = partes[partes.length - 1]; if (u && u[u.length - 1][2] === q[2] - 1) u.push(q); else partes.push([q]); }
+    o += partes.map((a) => `<polyline fill="none" stroke="${s.cor}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${l(a)}"/>`).join('') + (viva ? `<polyline fill="none" stroke="${s.cor}" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round" points="${l(p.slice(-2))}"/>` : '') + p.filter((q) => n <= 24 || q[2] === n - 1).map((q) => `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="3" fill="${s.cor}" stroke="#fff" stroke-width="1.5"/>`).join('');
   }
-  const ordem = { T3: 0, T1: 1, T2: 2 }, dias = [...new Set([...G.values()].map((g) => g.dia))].sort();
-  const INDIC = [['Recebido', 'rec'], ['Sorter (sem rejeito)', 'sorter'], ['Rejeito do sorter', 'rejSorter'], ['Processamento manual', 'manual'], ['Rejeito manual', 'rejManual'], ['Produção total', 'total'], ['Carregado', 'car'], ['Piso', 'piso']];
-  return dias.map((dia) => {
-    const l = [...G.values()].filter((g) => g.dia === dia).sort((a, b) => ordem[a.t] - ordem[b.t]);
-    const situacao = (g) => { if (falta(s, horasDe(s).filter((h) => diaOpDe(h) + turnoDe(h) === dia + g.t))) return 'falta ler parte do JMS'; const [a, b] = janelaTurno(dia, g.t.toLowerCase()); return a < s.ini || b > s.fim ? (b > Date.now() && a >= s.ini ? 'em andamento' : 'parcial') : 'completo'; };
-    return `<div class="card"><h2>Dia operacional ${br(dia)}</h2><div class="kpis">${l.map((g) => `<div class="kpi"><small>${g.t} · ${faixaTurno(g.t)}</small><b>${fmt(g.total)}</b><span>produção · ${situacao(g)}</span></div>`).join('')}</div>
-      ${tabela(['Indicador', ...l.map((g) => g.t), 'Total'], INDIC.map(([n, c]) => [n, ...l.map((g) => g[c]), l.reduce((x, g) => x + g[c], 0)]))}</div>`;
-  }).join('') + '<div class="nota">T3 começa na noite do dia anterior e conta no dia em que termina. Turno "parcial" = a janela escolhida não cobre o turno inteiro. Para ver um dia inteiro, clique em Dia completo no topo.</div>';
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}">${o}<line class="mira" x1="0" x2="0" y1="${pt}" y2="${H - pb}"/></svg>`; el.__g = { W, pl, bw, n, cx };
 }
-function telaCfg() {
-  const sel = (id) => `<select id="${id}">${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${TURNOS[id] === h ? ' selected' : ''}>${p2(h)}:00</option>`).join('')}</select>`;
-  return `<div class="card"><h2>Horário dos turnos</h2><p>T1 começa ${sel('t1')}</p><p>T2 começa ${sel('t2')}</p><p>T3 começa ${sel('t3')} (dia anterior)</p>
-    <button class="pri" id="salvarT">Salvar turnos</button> <span id="msgT" class="nota"></span>
-    <div class="nota">Cada turno termina quando o próximo começa; o T3 termina no início do T1.</div></div>
-    <div class="card"><h2>Histórico neste navegador</h2>
-    <p><label><input type="checkbox" id="cfgHist"> Ler e guardar também os últimos 30 dias</label></p>
-    <div class="nota">A primeira carga leva horas e só anda com esta página aberta. Desligado, são lidos o dia escolhido, hoje e os 2 dias anteriores.</div>
-    <p class="botoes"><button id="baixarCsv">Baixar CSV (Excel)</button><button id="baixarJson">Baixar JSON</button><button id="importar">Importar da extensão</button><input type="file" id="arqImp" accept=".json,application/json" hidden></p>
-    <div class="nota">Importar: escolha o arquivo <b>historico-produtividade.json</b>, que a extensão grava em Downloads\\ProdutividadeCGE. Os dias fechados entram prontos, com o sorter.</div>
-    <div id="msgH" role="status"></div></div>`;
+const pintarTodos = () => { for (const [id, g] of GF) { const el = $(id); if (el && el.clientWidth) pintar(el, g); } };
+/** a página é desenhada com escala: descobre quantos pixels da tela vale 1 px da dica */
+const escala = (el) => { el.style.left = '0px'; const a = el.getBoundingClientRect().left; el.style.left = '100px'; return (el.getBoundingClientRect().left - a) / 100 || 1; };
+function dica(e) {
+  const d = $('dica'), el = e.target.closest && e.target.closest('.gf'); for (const m of document.querySelectorAll('.gf .mira.on')) m.classList.remove('on');
+  if (!el || !el.__g) { d.hidden = true; return; } const g = GF.get(el.id), k = el.__g, r = el.firstChild.getBoundingClientRect(), i = Math.floor(((e.clientX - r.left) / r.width * k.W - k.pl) / k.bw); if (!g || i < 0 || i >= k.n) { d.hidden = true; return; }
+  const h = g.horas[i], m = el.querySelector('.mira'); m.setAttribute('x1', k.cx(i)); m.setAttribute('x2', k.cx(i)); m.classList.add('on');
+  const soma = g.tipo === 'barra' && g.series.length > 1 ? `<p>Total <b>${fmt(g.series.reduce((n, s) => n + (s.v(h) || 0), 0))}</b></p>` : '', aviso = g.dias ? '' : lendo(h) ? 'falta ler parte desta hora' : correndo(snap, h) ? 'hora em andamento, até ' + hm(snap.at) : '';
+  d.innerHTML = `<b>${g.dias ? br(h) : `${dh(h).slice(0, 5)} · ${h2(h)} às ${h2(h + HORA)}`}</b>${g.dica ? g.dica(h) : g.series.map((s) => `<p><i style="--c:${s.cor}"></i>${esc(s.nome)} <b>${fmt(s.v(h))}</b></p>`).join('') + soma}${aviso ? `<span>${aviso}</span>` : ''}`;
+  d.hidden = false; const z = escala(d), t = d.getBoundingClientRect(), x = e.clientX + 16 + t.width < innerWidth ? e.clientX + 16 : Math.max(6, e.clientX - 16 - t.width), y = Math.min(innerHeight - t.height - 6, Math.max(6, e.clientY - t.height / 2)); d.style.left = x / z + 'px'; d.style.top = y / z + 'px';
 }
-function ligarCfg() {
-  $('#salvarT').onclick = async () => {
-    const n = { t1: +$('#t1').value, t2: +$('#t2').value, t3: +$('#t3').value };
-    if (!(n.t1 < n.t2 && n.t2 < n.t3)) { $('#msgT').textContent = 'Os inícios precisam estar em ordem: T1 < T2 < T3.'; return; }
-    TURNOS = n; await Guarda.gravar({ cfgTurnos: n }); await aplicar();
-    desenhar(); $('#msgT').textContent = 'Turnos salvos.';
-  };
-  const msg = (m) => { const e = $('#msgH'); if (e) e.textContent = m; };
-  Guarda.ler('cfgHist').then((v) => { $('#cfgHist').checked = !!v; });
-  $('#cfgHist').onchange = async (e) => { await Guarda.gravar({ cfgHist: e.target.checked }); msg(e.target.checked ? 'Ligado. A leitura começa depois do dia escolhido e do dia de hoje.' : 'Desligado. O que já foi lido continua guardado.'); pingar(); };
-  const baixar = async (tipo, mime) => {
-    const r = await pedir('csv'); if (!r.dias) return msg('Ainda não há nenhum dia guardado.');
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([r[tipo]], { type: mime })); a.download = 'historico-produtividade.' + tipo; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000); msg(`${fmt(r.dias)} ${r.dias === 1 ? 'dia' : 'dias'} no arquivo.`);
-  };
-  $('#baixarCsv').onclick = () => baixar('csv', 'text/csv;charset=utf-8'); $('#baixarJson').onclick = () => baixar('json', 'application/json');
-  $('#importar').onclick = () => $('#arqImp').click();
-  $('#arqImp').onchange = async (e) => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return; msg('Lendo o arquivo…');
-    try { const r = await pedir('importar', { texto: await f.text() }); msg(`${fmt(r.dias)} ${r.dias === 1 ? 'dia importado' : 'dias importados'}.` + (r.outroTurno ? ` ${fmt(r.outroTurno)} ficaram de fora: foram lidos com outro horário de turno.` : '')); }
-    catch (x) { msg('Não importou: ' + x.message + '.'); }
-  };
-}
-let larguraAntes = innerWidth, redesenho = 0;   // virou o celular ou mudou a janela: refaz os gráficos na largura nova
-addEventListener('resize', () => { if (innerWidth === larguraAntes || aba === 'cfg') return; larguraAntes = innerWidth; clearTimeout(redesenho); redesenho = setTimeout(desenhar, 200); });
-$('#agora').onclick = () => pingar();
-document.querySelectorAll('#abas button').forEach((b) => (b.onclick = () => { aba = b.dataset.a; document.querySelectorAll('#abas button').forEach((x) => x.classList.toggle('on', x === b)); snap = filtrar(dia, selT); desenhar(); }));
 
-// ---------- gráficos e tabelas ----------
-/** largura do desenho dos gráficos: a da tela, para letra e barra não encolherem no celular */
-const largura = () => Math.max(260, Math.min(1100, $('#conteudo').clientWidth - 54)), marcas = (n, W) => Math.ceil(n / Math.min(24, Math.floor(W / 42)));
-function barras(horas, series, h = 220) {       // series: [{nome, cor, v:(hora)=>n}] empilhadas
-  const W = largura(), pl = 46, pb = 28, pt = 8, n = Math.max(1, horas.length);
-  const tot = horas.map((t) => series.reduce((s, x) => s + (x.v(t) || 0), 0)), mx = Math.max(1, ...tot), bw = (W - pl) / n, ev = marcas(n, W);
-  let g = '';
-  for (let i = 0; i <= 4; i++) { const y = pt + ((h - pt - pb) * i) / 4; g += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="#2a3142"/><text x="${pl - 6}" y="${y + 4}" text-anchor="end">${fmt(Math.round(mx * (1 - i / 4)))}</text>`; }
-  horas.forEach((t, i) => {
-    let y = h - pb; const x = pl + i * bw;
-    const tip = `${hh(t)} — ` + series.map((s) => `${s.nome}: ${fmt(s.v(t))}`).join(' · ') + ` · total ${fmt(tot[i])}`;
-    g += `<g><title>${esc(tip)}${lendo(t) ? ' · falta ler' : ''}</title>` + (lendo(t) ? `<rect x="${x}" y="${pt}" width="${bw}" height="${h - pt - pb}" fill="#ffffff" opacity=".07"/>` : '');
-    for (const s of series) { const v = s.v(t) || 0, alt = ((h - pt - pb) * v) / mx; y -= alt; if (alt > 0) g += `<rect x="${x + bw * .1}" y="${y}" width="${bw * .8}" height="${alt}" fill="${s.cor}"/>`; }
-    g += '</g>';
-    if (i % ev === 0) g += `<text x="${x + bw / 2}" y="${h - 9}" text-anchor="middle">${new Date(t).getHours()}h</text>`;
-  });
-  return `<svg viewBox="0 0 ${W} ${h}" width="100%">${g}</svg><div class="leg">${series.map((s) => `<span><i style="background:${s.cor}"></i>${esc(s.nome)}</span>`).join('')}</div>`;
+// ---------- números de cima ----------
+const quadro = (a, icone, cor, nome, n, l) => `<button type="button" class="num" data-ir="${a}" aria-pressed="${aba === a}"><span>${cor ? `<i class="c" style="--c:${cor}"></i>` : ic(icone)}${nome}</span><b>${n}</b>${l.filter(Boolean).map((x) => (x[0] === '<' ? x : `<small>${x}</small>`)).join('')}</button>`;
+function numeros(s) {
+  const p = s.prod, rj = rejeito(s), vr = caminhoes(s.rec.viagens).length, vc = caminhoes(s.car.viagens).length, velhos = piso ? piso.antigas + piso.porDia.filter((d) => d.idade).reduce((n, d) => n + d.n, 0) : 0;
+  return quadro('rec', '', COR.rec, 'Recebido', fmt(s.rec.total), [ritmo(s.rec.total, s), comparar((d, h) => d.rec.horas[h].n)]) + quadro('pro', '', COR.pro, 'Produção', fmt(p.total), [ritmo(p.total, s), comparar((d, h) => d.prod.horas[h].total)]) + quadro('exp', '', COR.exp, 'Expedido', fmt(s.car.total), [ritmo(s.car.total, s), comparar((d, h) => d.car.horas[h].n)])
+    + quadro('piso', 'patio', '', 'Piso agora', piso ? fmt(piso.total) : '—', piso ? [piso.faltamDias.length ? 'incompleto: falta ler ' + plural(piso.faltamDias.length, 'dia', 'dias') : `conferido às ${hm(piso.at)}`, `${fmt(velhos)} de dias anteriores`] : ['lendo os 3 últimos dias'])
+    + quadro('pro', 'proibido', '', 'Rejeito do sorter', rj.tot ? pct(rj.abn, rj.tot) : '—', rj.tot ? [`${fmt(rj.abn)} de ${fmt(rj.tot)} triados`, `chute block: ${fmt(rj.blk)}${rj.sem ? ` · ${rj.sem} h sem fechar` : ''}`] : [rj.sem ? 'o JMS fecha este número no dia seguinte' : 'o sorter não rodou neste período'])
+    + quadro('rec', 'tv', '', 'Veículos', fmt(vr), [vr === 1 ? 'descarregado' : 'descarregados', plural(vc, 'carregado', 'carregados')]).replace('aria-pressed="true"', 'aria-pressed="false"');
 }
-const kpi = (t, v, s = '') => `<div class="kpi"><small>${esc(t)}</small><b>${fmt(v)}</b><span>${s}</span></div>`;
-const tabela = (cab, linhas, totalLinha, cls = '') => `<table class="c${cab.length} ${cls}"><tr>${cab.map((c) => `<th>${esc(c)}</th>`).join('')}</tr>${linhas.map((l) => `<tr>${l.map((c, i) => `<td data-l="${esc(cab[i])}">${typeof c === 'number' ? fmt(c) : esc(c)}</td>`).join('')}</tr>`).join('')}${totalLinha ? `<tr class="tot">${totalLinha.map((c) => `<td>${typeof c === 'number' ? fmt(c) : esc(c)}</td>`).join('')}</tr>` : ''}</table>`;
-const horasDe = (s) => (s.horas || []);
-const porHora = (s, bloco) => tabela(['Hora', 'Total', 'Remessas', 'Sacas'], horasDe(s).map((t) => { const o = bloco.horas[t] || {}; return [rotHora(t), o.n || 0, o.rem || 0, o.sac || 0]; }), ['Total', bloco.total, bloco.remessas, bloco.sacas]);
-const turnos = (b) => tabela(['Turno', 'Volume'], ['T3', 'T1', 'T2'].map((t) => [rotT(t), b.turnos[t]]));
-const contas = (b) => tabela(['Conta', 'Volume'], (b.contas || []).map((c) => [c[0] || '—', c[1]]));
-/** falta a planilha do sorter, ou a que foi importada não cobre o dia */
-function avisoSorter(s) {
-  const p = s.prod; if (p.sorterOk) return '';
-  if (!p.sorterEm) return 'Falta a planilha do sorter: a produção mostra só o manual. Clique em "Planilha do sorter", no topo.';
-  const [ini, fim] = janelaTurno(s.dia, 'dia'), hora = (ms) => dh(ms).slice(6).replace(':00', 'h'), falta = [];
-  if (p.sorterDe >= ini + 3600000) falta.push(`das ${hora(ini)} às ${hora(p.sorterDe)}`);
-  if (!s.aoVivo && p.sorterEm < fim) falta.push(`das ${hora(p.sorterEm)} às ${hora(fim)}`);
-  return falta.length ? `A planilha do sorter deste dia não tem peças ${falta.join(' nem ')}. Se o sorter rodou nesse horário, importe também a planilha que falta.` : '';
-}
-const semSor = (s) => !s.prod.sorterOk && !s.prod.sorterEm;
-const media = (n, s) => { const f = falta(s, s.horas); if (f) return `até agora: falta ler ${f}% do JMS`; const h = Math.max(1 / 60, (Math.min(s.fim, Date.now()) - s.ini) / 3600000); return fmt(Math.round(n / h)) + ' por hora'; };
 
-// ---------- abas ----------
-const hm = (ms) => `${p2(new Date(ms).getDate())}/${p2(new Date(ms).getMonth() + 1)} ${p2(new Date(ms).getHours())}:${p2(new Date(ms).getMinutes())}`;
-function tabelaVeiculos(titulo, b, colParada) {
-  if (!b.viagens) return '<div class="card"><h2>IDs dos veículos</h2><div class="nota">Este dia foi guardado antes de existir o ID do veículo. Ele será relido enquanto estiver escolhido.</div></div>';
-  const com = b.viagens.filter((v) => v[0]), sem = b.viagens.find((v) => !v[0]);
-  return `<div class="card"><h2>${titulo} · ${fmt(com.length)} veículos</h2><div style="max-height:520px;overflow:auto">${tabela(['ID do veículo', colParada, 'Remessas', 'Sacas', '1º bipe', 'Último bipe'],
-    com.map((v) => [v[0], v[5] || '—', v[1], v[2], hm(v[3]), hm(v[4])]), null, 'veics')}</div>${sem ? `<div class="nota">Sem ID de veículo no bipe: ${fmt(sem[1])} remessas e ${fmt(sem[2])} sacas.</div>` : ''}</div>`;
+// ---------- visão geral ----------
+function porTurno() {
+  const s = dia, p = s.prod, soma = (t, f) => s.horas.filter((h) => turnoDe(h) === t).reduce((n, h) => n + (f(h) || 0), 0), hs = (t) => s.horas.filter((h) => turnoDe(h) === t);
+  const sit = (t) => { const [a, b] = janela(s.dia, t.toLowerCase()), f = falta(s, hs(t)); return a > Date.now() ? ['', 'não começou'] : f ? ['s2', `lendo ${100 - f}%`] : s.aoVivo && b > s.at ? ['vivo', 'ao vivo'] : ['ok', 'completo']; };
+  const vivo = (t) => (t ? hs(t) : s.horas).some((h) => p.horas[h].f === 'vivo'), nada = (t) => t && !hs(t).length;
+  const L = [['Recebido', (h) => s.rec.horas[h].n, COR.rec, 'forte'], ['Produção', (h) => p.horas[h].total, COR.pro, 'forte'], ['Sorter', (h) => p.horas[h].sorter + p.horas[h].rejSorter, '', 'sub'], ['Rejeito do sorter', (h) => p.horas[h].rejSorter, '', 'sub'], ['Manual (DWS 1 a 8)', (h) => p.horas[h].manual, '', 'sub'], ['Rejeito manual', (h) => p.horas[h].rejManual, '', 'sub'], ['Expedido', (h) => s.car.horas[h].n, COR.exp, 'forte'], ['Piso no fim do dia', (h) => s.piso.horas[h].n, '', '']];
+  const CL = { [COR.rec]: '#DCE8F7', [COR.pro]: '#FDE6DA', [COR.exp]: '#D5F3EC' };
+  const linhas = L.map(([n, f, c, cl]) => { const v = T.map((t) => soma(t, f)), tot = v.reduce((a, b) => a + b, 0), rj = n === 'Rejeito do sorter', cel = (x, t) => (nada(t) ? '—' : rj && !x && vivo(t) ? { h: '<small>—</small>' } : x), l = [n, ...v.map((x, i) => (c && !nada(T[i]) ? { h: fmt(x), p: tot ? x / Math.max(...v) : 0, c: CL[c] } : cel(x, T[i]))), cel(tot)]; if (cl) l.cl = cl; return l; });
+  const st = ['Situação', ...T.map((t) => { const [c, x] = sit(t); return { h: `<span class="tag ${c}">${x}</span>` }; }), '']; const cab = ['', ...T.map((t) => `<button type="button" data-turno="${t.toLowerCase()}" title="Ver só o ${t}">${t} <small>${faixa(t)}</small></button>`), 'Total'];
+  return tabela(cab, [st, ...linhas]);
 }
-/** de onde vem o recebido e o que não entrou, por turno (sempre do dia inteiro) */
-function tabelaConf() {
-  const c = dia && dia.rec.conf; if (!c || !c.sorter) return '';
-  const l = (n, x) => [n, x.T3, x.T1, x.T2, x.T3 + x.T1 + x.T2];
-  return `<div class="card"><h2>Conferência do recebido no dia</h2>${tabela(['Pela conta do 1º bipe', 'T3', 'T1', 'T2', 'Total'], [l('Sorter (EQUIPAMENTO CGE)', c.sorter), l('Coletor (pessoas)', c.coletor), l('Balança', c.bal)], l('Recebido', dia.rec.turnos))}
-    ${tabela(['Para conferir', 'T3', 'T1', 'T2', 'Total'], [l('Recebido sem ID de veículo no bipe', c.semVeic), l('Fora da conta: já tinha chegado no dia anterior', c.repetidas), l('Bipes de descarga no JMS, com repetição', c.bipes)])}</div>`;
+const tres = (l) => `<div class="tres">${l.map(([n, t, d]) => `<div><b>${n}</b><small>${t}${d ? '<br>' + d : ''}</small></div>`).join('')}</div>`;
+function cardPiso(cls, grupos) {
+  if (!piso) return card(cls, 'Piso agora', '<p class="nota">Primeiro são lidos os três últimos dias; depois cada remessa parada é conferida no JMS.</p>');
+  const g = porGrupo(piso.porBase), N = { 0: 'hoje', 1: 'ontem', 2: 'anteontem' }, falta = piso.total - piso.conferidas;
+  return card(cls, 'Piso agora', tres(piso.porDia.map((d) => [fmt(d.n), 'processado ' + N[d.idade]])) + (piso.antigas ? `<p class="nota">Mais ${plural(piso.antigas, 'parada', 'paradas')} há mais tempo que isso.</p>` : '') + (g.length ? deitadas(g.slice(0, grupos).map((x) => [x.g, x.n, x.d === '—' ? '' : 'doca ' + nomeDoca(x.d)]), piso.total, COR.piso) : '<p class="nota">Nada parado no piso.</p>') + (falta && !piso.faltamDias.length ? `<p class="nota">${fmt(falta)} ainda em conferência: o número tende a cair.</p>` : ''), 'processado e ainda não expedido', aba === 'piso' ? '' : ver('piso', 'ver uma a uma'));
 }
-function bloco(titulo, s, b, cor, extra = '') {
-  return `<div class="kpis">${kpi(titulo, b.total, media(b.total, s))}${kpi('Remessas', b.remessas)}${kpi('Sacas (etiqueta BR)', b.sacas)}${extra}</div>
-  <div class="card"><h2>${esc(titulo)} por hora</h2>${barras(horasDe(s), [{ nome: 'Remessas', cor, v: (t) => (b.horas[t] || {}).rem }, { nome: 'Sacas', cor: COR.d, v: (t) => (b.horas[t] || {}).sac }])}</div>
-  <div class="grid2"><div class="card"><h2>Por turno</h2>${turnos(b)}<h2 style="margin-top:14px">Por conta (12 maiores)</h2>${contas(b)}</div><div class="card"><h2>Hora a hora</h2>${porHora(s, b)}</div></div>`;
+function cardVeiculos(cls, titulo, b, cor, a, n) {
+  const l = (b.viagens || []).filter((v) => v[0]), v = l.slice().sort((x, y) => y[1] + y[2] - x[1] - x[2]).slice(0, n);
+  return card(cls, titulo, v.length ? deitadas(v.map((x) => [x[5] || x[0], x[1] + x[2], x[5] ? x[0] : '']), b.total, cor) : '<p class="nota">Nenhum veículo com bipe neste período.</p>', plural(caminhoes(l).length, 'veículo', 'veículos'), l.length ? ver(a) : '');
 }
-/** por que ainda não há números do dia escolhido */
-function semDados() {
-  if (!selDia) return 'Escolha o dia no calendário.';
-  if (janelaTurno(selDia, selT)[0] >= Date.now()) return 'Esse período ainda não começou.';
-  if (dia) return 'Este turno ainda não tem números.';
-  if (!token() || recusado) return 'Este dia ainda não foi lido. Insira o token do JMS para começar.';
-  return 'Buscando o dia escolhido no JMS. Ele tem prioridade; os números aparecem assim que os primeiros blocos chegam.';
+const TIPOS = (p) => [['Sorter, aproveitado', p.sorterNormal, '', COR.pro], ['Manual (DWS 1 a 8)', p.manual, '', COR.manual], ['Rejeito do sorter', p.rejSorter, '', COR.rej], ['Rejeito manual', p.rejManual, '', COR.rejM]];
+function cardTipos(cls, s) { const rj = rejeito(s), l = TIPOS(s.prod); if (rj.sem) { l[0][0] = 'Sorter'; if (!s.prod.rejSorter) l.splice(2, 1); } return card(cls, 'De onde vem a produção', deitadas(l, s.prod.total) + (rj.sem ? `<p class="nota">Em ${plural(rj.sem, 'hora', 'horas')} o sorter está contado ao vivo, com o rejeito dentro dele: o JMS separa no dia seguinte.</p>` : ''), fmt(s.prod.total) + ' pacotes'); }
+function cardRejeito(cls, s, alt) {
+  const hs = s.horas.filter((h) => temRej(s.prod.horas[h])), v = (h) => { const o = s.prod.horas[h], t = o.sorter + o.rejSorter; return t ? 100 * o.rejSorter / t : 0; }; if (!hs.some((h) => s.prod.horas[h].sorter)) return card(cls, 'Rejeito do sorter por hora', '<p class="nota">O JMS fecha o rejeito no dia seguinte ao da operação. Assim que ele sair, o gráfico aparece aqui sozinho.</p>');
+  return card(cls, 'Rejeito do sorter por hora', grafico({ tipo: 'barra', horas: s.horas, alt, pc: true, nome: 'Rejeito do sorter por hora, em %', series: [{ nome: 'Rejeito', cor: COR.rej, v }], dica: (h) => { const o = s.prod.horas[h]; return !temRej(o) ? '<p>O JMS ainda não fechou esta hora</p>' : `<p><i style="--c:${COR.rej}"></i>Rejeito <b>${v(h).toFixed(1).replace('.', ',')}%</b></p><p>Pacotes rejeitados <b>${fmt(o.rejSorter)}</b></p><p>Chute block <b>${fmt(o.blk)}</b></p><p>Triados <b>${fmt(o.sorter + o.rejSorter)}</b></p>`; } }), '% dos pacotes triados');
+}
+const cardContas = (cls, s) => card(cls, 'Quem mais bipou', [['Descarga', s.rec.contas, COR.rec], ['Processamento manual', s.manualDet.dws.contas, COR.manual], ['Carregamento', s.car.contas, COR.exp]].map(([n, l, c]) => `<h3>${n}</h3>${l && l.length ? deitadas(l.slice(0, 3).map((x) => [x[0] || 'sem conta', x[1]]), 0, c) : '<p class="nota">Sem bipes.</p>'}`).join(''));
+function horaAHora(s) {
+  const p = s.prod, hs = s.horas, mx = (f) => Math.max(1, ...hs.map(f)), R = (h) => s.rec.horas[h].n, P = (h) => p.horas[h].total, E = (h) => s.car.horas[h].n, a = mx(R), b = mx(P), c = mx(E), rj = rejeito(s);
+  return tabela(['Hora', 'Recebido', 'Produção', 'Sorter', 'Rejeito', '% rej.', 'Chute block', 'Manual', 'Rej. manual', 'Expedido', 'Piso', '=Sorter pelo'], hs.map((h) => { const o = p.horas[h], t = o.sorter + o.rejSorter, r = temRej(o); return [{ h: `${dh(h).slice(0, 5)} <b>${h2(h)}</b> <small>${turnoDe(h)}</small>${lendo(h) ? ' <span class="tag s2">lendo</span>' : correndo(s, h) ? ' <span class="tag vivo">ao vivo</span>' : ''}` }, { h: fmt(R(h)), p: R(h) / a, c: '#DCE8F7' }, { h: fmt(P(h)), p: P(h) / b, c: '#FDE6DA' }, t, r ? o.rejSorter : '—', r ? pct(o.rejSorter, t) : '—', r ? o.blk || 0 : '—', o.manual, o.rejManual, { h: fmt(E(h)), p: E(h) / c, c: '#D5F3EC' }, s.piso.horas[h].n, { jms: 'JMS, oficial', planilha: 'planilha', vivo: 'bipes ao vivo' }[o.f] || '—']; }),
+    ['Total', s.rec.total, p.total, p.sorterTotal, rj.tot ? rj.abn : '—', pct(rj.abn, rj.tot), rj.tot ? rj.blk : '—', p.manual, p.rejManual, s.car.total, s.piso.total, '']);
+}
+function geral(s) {
+  const p = s.prod;
+  return card('s7', 'Recebido, produzido e expedido por hora', grafico({ tipo: 'linha', horas: s.horas, alt: 296, series: [{ nome: 'Recebido', cor: COR.rec, v: (h) => s.rec.horas[h].n }, { nome: 'Produção', cor: COR.pro, v: (h) => p.horas[h].total }, { nome: 'Expedido', cor: COR.exp, v: (h) => s.car.horas[h].n }] }))
+    + card('s5', 'Por turno', porTurno(), selT === 'dia' ? '' : 'o dia inteiro') + cardTipos('s4', s) + cardRejeito('s4', s, 200) + cardPiso('s4', 5)
+    + cardVeiculos('s4', 'Veículos recebidos', s.rec, COR.rec, 'rec', 8) + cardVeiculos('s4', 'Veículos carregados', s.car, COR.exp, 'exp', 8) + cardContas('s4', s)
+    + card('s12', 'Hora a hora', horaAHora(s), 'tudo junto, da primeira à última hora');
+}
+
+// ---------- uma aba por etapa ----------
+function veiculos(cls, titulo, b, parada) {
+  if (!b.viagens) return card(cls, titulo, '<p class="nota">Este dia foi guardado antes de existir o ID do veículo. Ele é relido enquanto estiver na tela.</p>');
+  const com = b.viagens.filter((v) => v[0]), sem = b.viagens.find((v) => !v[0]), mx = Math.max(1, ...com.map((v) => v[1] + v[2]));
+  return card(cls, titulo, tabela(['ID do veículo', '=' + parada, 'Total', 'Remessas', 'Sacas', '1º bipe', 'Último bipe'], com.map((v) => [v[0], v[5] || '—', { h: fmt(v[1] + v[2]), p: (v[1] + v[2]) / mx }, v[1], v[2], dh(v[3]), dh(v[4])]), null, true) + (com.length > caminhoes(com).length ? `<p class="nota">${plural(caminhoes(com).length, 'veículo teve', 'veículos tiveram')} ${MIN_CAMINHAO} bipes ou mais. ${com.length - caminhoes(com).length === 1 ? 'A outra viagem teve' : 'As outras ' + fmt(com.length - caminhoes(com).length) + ' viagens tiveram'} só pacotes soltos, quase sempre de caminhões de dias anteriores.</p>` : '') + (sem ? `<p class="nota">Sem ID de veículo no bipe: ${fmt(sem[1])} remessas e ${fmt(sem[2])} sacas.</p>` : ''), plural(caminhoes(com).length, 'veículo', 'veículos'));
+}
+const contas = (b, cor) => ((b.contas || []).length ? deitadas(b.contas.map((x) => [x[0] || 'sem conta', x[1]]), b.total, cor) : '<p class="nota">Sem bipes neste período.</p>');
+const horas = (s, b) => tabela(['Hora', 'Total', 'Remessas', 'Sacas'], s.horas.map((h) => { const o = b.horas[h] || {}, m = Math.max(1, ...s.horas.map((x) => (b.horas[x] || {}).n || 0)); return [{ h: `${dh(h).slice(0, 5)} <b>${h2(h)}</b> <small>${turnoDe(h)}</small>${lendo(h) ? ' <span class="tag s2">lendo</span>' : ''}` }, { h: fmt(o.n), p: (o.n || 0) / m }, o.rem || 0, o.sac || 0]; }), ['Total', b.total, b.remessas, b.sacas], true);
+function etapa(s, b, nome, cor, titulo, parada, nota, extra = '') {
+  return card('s8', nome + ' por hora', grafico({ tipo: 'barra', horas: s.horas, alt: 250, series: [{ nome: 'Remessas', cor, v: (h) => (b.horas[h] || {}).rem }, { nome: 'Sacas', cor: COR.rej, v: (h) => (b.horas[h] || {}).sac }] })) + card('s4', 'Por conta', contas(b, cor), 'as 12 maiores') + veiculos('s8', titulo, b, parada) + card('s4', 'Hora a hora', horas(s, b)) + extra + `<p class="nota s12">${nota}</p>`;
+}
+function conferencia() {
+  const c = dia && dia.rec.conf; if (!c || !c.sorter) return ''; const l = (n, x) => [n, x.T3, x.T1, x.T2, x.T3 + x.T1 + x.T2], forte = Object.assign(l('Recebido', dia.rec.turnos), { cl: 'forte' });
+  return card('s12', 'De onde vem o recebido', tabela(['Pela conta do 1º bipe', 'T3', 'T1', 'T2', 'Total'], [l('Sorter (EQUIPAMENTO CGE)', c.sorter), l('Coletor (pessoas)', c.coletor), l('Balança', c.bal), forte, l('Recebido sem ID de veículo no bipe', c.semVeic), l('Fora da conta: já tinha chegado no dia anterior', c.repetidas), l('Bipes de descarga no JMS, com repetição', c.bipes)]), 'o dia inteiro');
+}
+function producao(s) {
+  const p = s.prod;
+  return card('s8', 'Produção por hora', grafico({ tipo: 'barra', horas: s.horas, alt: 262, series: [{ nome: 'Sorter', cor: COR.pro, v: (h) => p.horas[h].sorter }, { nome: 'Manual', cor: COR.manual, v: (h) => p.horas[h].manual }, { nome: 'Rejeito do sorter', cor: COR.rej, v: (h) => p.horas[h].rejSorter }, { nome: 'Rejeito manual', cor: COR.rejM, v: (h) => p.horas[h].rejManual }] })) + cardTipos('s4', s)
+    + cardRejeito('s4', s, 215) + card('s4', 'Contas do manual', contas(s.manualDet.dws, COR.manual), 'balanças 01 a 08') + card('s4', 'Contas do rejeito manual', contas(s.manualDet.rej, COR.rejM))
+    + card('s12', 'Hora a hora', horaAHora(s)) + '<p class="nota s12">Produção = sorter (o rejeito dele já está dentro) + processamento manual (BALANÇA CGE 01 a 08, os DWS 1 a 8) + rejeito manual (balanças 23, 24, 25, 31, 32, 33 e Laiane). Nos manuais cada remessa conta uma vez, no 1º bipe.</p>';
+}
+function tabelaBases(porBase, tot) { const l = Object.entries(porBase || {}).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...l.map((x) => x[1])); return tabela(['Base de destino', '=Segmento', '=Grupo de embarque', '=Doca', 'Pacotes', '%'], l.map(([b, n]) => { const [g, d] = docaDe(b); return [b || 'destino não informado', segDe(b), g, nomeDoca(d), { h: fmt(n), p: n / mx }, pct(n, tot)]; }), ['Total', plural(l.length, 'base', 'bases'), '', '', tot, '100%'], true); }
+const FEITO = (t) => [['Em saca', t.saca], ['Sorter, ainda sem saca', t.sor], ['Manual (DWS 1 a 8)', t.dws], ['Rejeito manual', t.rej]].map(([n, v]) => [n, v || 0]);
+/** o piso de agora: o resumo, com um botão para cada lista */
+function pisoResumo() {
+  if (!piso) return cardPiso('s12', 10); const linha = (v, n, t) => `<button type="button" class="atalho" data-lista="${v}"><b>${fmt(n)}</b><span>${t}</span></button>`, conf = piso.total ? Math.floor(100 * piso.conferidas / piso.total) : 100;
+  return cardPiso('s4', 6) + card('s4', 'Do que é o piso', deitadas(FEITO(piso.porTipo), piso.total, COR.piso) + `<p class="nota">${plural(piso.sacas, 'saca', 'sacas')} diferentes. ${conf < 100 ? `Conferido até agora: ${conf}%.` : 'Tudo conferido no JMS.'}</p>`) + card('s4', 'Olhe também', linha('piso', piso.problema, 'do piso com problema registrado no JMS') + linha('fora', piso.semBipe, 'saíram daqui sem bipe de carregamento') + linha('des', piso.semProc, 'chegaram e ainda não foram processadas'));
+}
+function pisoDoDia(s) {
+  let o = piso ? card('s12', 'Piso agora por base', tabelaBases(piso.porBase, piso.total)) : ''; if (!s) return o; const p = s.piso, t = p.tipo || {}, g = porGrupo(p.porBase);
+  return o + card('s8', 'Piso do dia escolhido, pela hora em que foi processado', grafico({ tipo: 'barra', horas: s.horas, alt: 215, series: [{ nome: 'Piso', cor: COR.piso, v: (h) => (p.horas[h] || {}).n }] }), `${fmt(p.total)} de ${fmt(p.processados)} processados`) + card('s4', 'Do que é o piso do dia', deitadas(FEITO(t), p.total, COR.piso) + `<h3>${plural(p.sacas, 'saca', 'sacas')}, por grupo de embarque</h3>` + deitadas(g.slice(0, 6).map((x) => [x.g, x.n, x.d === '—' ? '' : 'doca ' + nomeDoca(x.d)]), p.total, COR.piso))
+    + card('s12', 'Piso do dia por base', tabelaBases(p.porBase, p.total)) + '<p class="nota s12">Piso = remessa processada (no sorter, em saca, nos DWS 1 a 8 ou no rejeito manual) sem bipe de carregamento depois disso, nem dela nem da saca em que está. O piso do dia é a foto do fim daquele dia; o piso agora junta os dias e tira o que saiu até este momento.</p>';
+}
+function abaHist() {
+  const l = guardados.filter((d) => d.v === VERSAO && d.turnosKey === chave()).sort((a, b) => (a.dia < b.dia ? 1 : -1)), cresc = l.slice().reverse(), por = Object.fromEntries(l.map((d) => [d.dia, d])), mx = (f) => Math.max(1, ...l.map(f)), a = mx((d) => d.rec.total), b = mx((d) => d.prod.total), c = mx((d) => d.car.total);
+  return (l.length > 2 ? card('s12', 'Os dias lado a lado', grafico({ tipo: 'linha', dias: true, horas: cresc.map((d) => d.dia), alt: 240, series: [{ nome: 'Recebido', cor: COR.rec, v: (d) => por[d].rec.total }, { nome: 'Produção', cor: COR.pro, v: (d) => por[d].prod.total }, { nome: 'Expedido', cor: COR.exp, v: (d) => por[d].car.total }] })) : '')
+    + card('s12', 'Dia a dia', l.length ? tabela(['Dia', 'Recebido', 'Produção', 'Sorter', '% rejeito', 'Manual', 'Rej. manual', 'Expedido', 'Piso no fim', 'Veículos', '=Situação'], l.map((d) => { const r = rejeito(d), ok = d.completo ? ['ok', 'fechado'] : d.aoVivo ? ['vivo', 'em andamento'] : ['s2', d.jms.faltam ? 'falta ler' : 'fechando']; return [{ h: `<button type="button" class="bt" data-dia="${d.dia}" style="min-height:26px;padding:0 9px">${br(d.dia)}</button>` }, { h: fmt(d.rec.total), p: d.rec.total / a, c: '#DCE8F7' }, { h: fmt(d.prod.total), p: d.prod.total / b, c: '#FDE6DA' }, d.prod.sorterTotal, r.tot ? pct(r.abn, r.tot) : '—', d.prod.manual, d.prod.rejManual, { h: fmt(d.car.total), p: d.car.total / c, c: '#D5F3EC' }, d.piso.total, caminhoes(d.rec.viagens).length, { h: `<span class="tag ${ok[0]}">${ok[1]}</span>` }]; })) : '<p class="nota">Nenhum dia guardado ainda.</p>', hist && hist.total ? `${hist.prontos} de ${hist.total} dias fechados neste aparelho` : '')
+    + card('s12', 'Guardar e levar', `<label class="liga"><input type="checkbox" id="cfgHist"> Ler e guardar também os últimos 30 dias</label><p class="nota">A primeira carga demora e só anda com esta página aberta. Desligado, são lidos o dia escolhido, hoje e os 2 dias anteriores.</p><div class="campos"><button class="bt" id="baixarCsv">${ic('planilha')}Baixar CSV</button><button class="bt" id="baixarJson">Baixar JSON</button><button class="bt" id="importar">Importar histórico</button><input type="file" id="arqImp" accept=".json,application/json" hidden></div><p class="info" id="msgH" role="status"></p>`);
+}
+function abaCfg() {
+  const sel = (id) => `<select id="${id}">${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${TURNOS[id] === h ? ' selected' : ''}>${p2(h)}:00</option>`).join('')}</select>`, [ini, fim] = janela(selDia, 'dia');
+  return card('s6', 'Horário dos turnos', `<div class="campos"><label>T3 começa (véspera)${sel('t3')}</label><label>T1 começa${sel('t1')}</label><label>T2 começa${sel('t2')}</label><button class="bt" id="salvarT">Salvar turnos</button></div><p class="info" id="msgT" role="status"></p><p class="nota">Cada turno termina quando o próximo começa. Mudar o início do T3 muda o dia operacional: os dias são lidos de novo.</p>`)
+    + card('s6', 'Planilha do sorter', `<p class="nota">Não precisa mais: os números do sorter vêm do JMS. Se quiser o rejeito de hoje antes de o JMS fechar, exporte do sorter a <b>Sort Trace Data</b> e importe aqui. Para o dia ${br(selDia)}, o período é de ${dh(ini)} até ${dh(fim - 60e3)}. Ela é lida neste navegador e não vai para a internet.</p><div class="campos"><button class="bt" id="sorEscolher">${ic('planilha')}Escolher planilha</button><input type="file" id="sorArq" accept=".xlsx" multiple hidden></div><p class="info" id="sorInfo" role="status"></p>`)
+    + card('s6', 'Idioma', `<label class="liga"><input type="checkbox" id="cfgZh"${ZH_LIGADO() ? ' checked' : ''}> Mostrar os títulos também em chinês (中文)</label>`);
+}
+
+// ---------- desenho ----------
+const por = (el, h) => { if (el.__h !== h) { el.innerHTML = h; el.__h = h; } };
+function vazio() {
+  const e = TokenJms.estado(); if (e === 'lendo') return 'Conferindo o token do sistema…'; if (e !== 'ok') return 'O sistema está sem token do JMS. Basta uma pessoa colar para abrir para todos.<br><button type="button" class="bt" data-tk>Colar o token do JMS</button>';
+  if (janela(selDia, selT)[0] >= Date.now()) return selT === 'dia' ? 'Este dia ainda não começou.' : `O ${selT.toUpperCase()} deste dia ainda não começou.`; return dia ? 'Este turno ainda não tem números.' : 'Lendo este dia no JMS. Os números aparecem assim que os primeiros bipes chegam.';
 }
 function desenhar() {
-  const el = $('#conteudo');
-  if (aba === 'cfg') { el.innerHTML = telaCfg(); ligarCfg(); traduzir(el); return; }
-  if (!snap && aba === 'piso') { el.innerHTML = telaPisoAgora(); return; }
-  if (!snap) { el.innerHTML = '<div class="card">' + semDados() + '</div>'; $('#aviso').textContent = ''; return; }
-  if (snap.erro) { el.innerHTML = ''; $('#aviso').textContent = snap.erro; return; }
-  const s = snap, pr = s.prod;
-  $('#aviso').textContent = [s.v !== 3 ? 'Este dia foi lido com a conta antiga, que deixava o sorter fora do recebido: não use estes números. Ele é relido enquanto estiver escolhido.' : '', s.jms.erro && !(s.jms.erro === 'Falta o token do JMS.' && token()) ? s.jms.erro : '', s.jms.faltam ? textoFalta(s.jms.faltam, s.jms.blocos) + '. Os números ainda sobem.' : '', s.jms.inexatos ? `${s.jms.inexatos} bloco(s) que o JMS não entregou inteiro (conferir).` : '', s.v === 3 && s.rec.semAnterior && !s.jms.faltam ? 'O recebido ainda pode cair um pouco: falta ler o dia anterior, para não contar de novo o que já tinha chegado nele.' : '', avisoSorter(s)].filter(Boolean).join(' · ');
-  let h = '';
-  if (aba === 'turnos') h = telaTurnos(s);
-  else if (aba === 'prod') {
-    h = `<div class="kpis">${kpi('Recebido', s.rec.total, media(s.rec.total, s))}${kpi('Produção total', pr.total, semSor(s) ? 'SEM o sorter: só o manual' : media(pr.total, s))}${kpi('Expedido (carregado)', s.car.total, media(s.car.total, s))}${kpi('PISO AGORA', pisoAgora ? pisoAgora.total : 0, pisoAgora ? 'parado neste momento' : 'conferindo…')}</div>
-    <div class="card"><h2>Recebido × Produzido × Carregado por hora</h2>${linhas(s)}</div>
-    <div class="grid2"><div class="card"><h2>Por turno</h2>${tabela(['Turno', 'Recebido', 'Produção', 'Carregado'], ['T3', 'T1', 'T2'].map((t) => [rotT(t), s.rec.turnos[t], pr.turnos[t], s.car.turnos[t]]), ['Total', s.rec.total, pr.total, s.car.total])}</div>
-    <div class="card"><h2>Resumo</h2>${tabela(['Indicador', 'Valor'], [['Sorter (triado, com rejeito)', pr.sorterTotal], ['Processamento manual (DWS 1–8)', pr.manual], ['Rejeito manual', pr.rejManual], ['Produção total', pr.total]])}<div class="nota">Janela: ${dh(s.ini)} até ${dh(s.fim)}${s.aoVivo ? ' (ao vivo)' : ''}</div></div></div>`;
-  } else if (aba === 'rec') h = tabelaVeiculos('Veículos recebidos (descarga)', s.rec, 'Parada anterior') + bloco('Recebido', s, s.rec, COR.a) + tabelaConf() + '<div class="nota">Digitalização de descarga, base 53102, remessas e sacas únicas, na hora do 1º bipe, por qualquer conta: sorter, coletor ou balança. O que já tinha descarga no dia anterior não conta de novo.</div>';
-  else if (aba === 'exp') h = tabelaVeiculos('Veículos carregados', s.car, 'Próxima parada') + bloco('Carregado', s, s.car, COR.c) + '<div class="nota">Digitalização de carregamento, base 53102, remessas únicas (1º bipe).</div>';
-  else if (aba === 'piso') { const p = s.piso, t = p.tipo || {};
-    h = telaPisoAgora() + `<h2>Piso do dia escolhido, no fechamento do dia</h2><div class="kpis">${kpi('Piso do dia', p.total, `de ${fmt(p.processados)} processados na janela`)}${kpi('Em saca (sorter/ensacamento)', t.saca, `${fmt(p.sacas)} sacas diferentes`)}${kpi('Processamento manual (DWS 1–8)', t.dws, 'sem bipe de veículo')}${kpi('Rejeito manual', t.rej, 'sem bipe de veículo')}${kpi('Já carregados', Math.max(0, p.processados - p.total), 'tiveram bipe em ID de veículo')}</div>
-    <div class="card">${tabelasEmbarque(p.porBase, 'Piso do dia')}<h2 style="margin-top:14px">Piso do dia por segmento</h2>${tabelaSegmento(p.porBase)}</div>
-    <div class="card"><h2>Piso por hora do processamento</h2>${barras(horasDe(s), [{ nome: 'Piso', cor: COR.e, v: (t) => (p.horas[t] || {}).n }])}</div>
-    <div class="grid2"><div class="card"><h2>Por turno do processamento</h2>${turnos(p)}<h2 style="margin-top:14px">Por conta (12 maiores)</h2>${contas(p)}</div><div class="card"><h2>Hora a hora</h2>${tabela(['Hora', 'Piso'], horasDe(s).map((t) => [rotHora(t), (p.horas[t] || {}).n || 0]), ['Total', p.total])}</div></div>
-    <div class="nota">Piso = remessa processada na janela (ensacada, nos DWS 1–8 ou rejeito manual) sem nenhum bipe de carregamento na janela. Peças do sorter que ainda não entraram em saca não aparecem aqui (o JMS só as conhece quando ensacadas).</div>`; }
-  else {
-    const md = s.manualDet;
-    h = `<div class="kpis">${kpi('PRODUÇÃO TOTAL', pr.total, semSor(s) ? 'SEM o sorter: só o manual' : media(pr.total, s))}${kpi('Sorter (sem rejeito)', pr.sorterNormal, 'peças triadas e aproveitadas')}${kpi('Rejeito do sorter', pr.rejSorter, `dele, Chute block: ${fmt(pr.bloqueio)}`)}${kpi('Processamento manual', pr.manual, 'BALANÇA CGE 01–08 (DWS 1–8)')}${kpi('Rejeito manual', pr.rejManual, 'balanças 23,24,25,31,32,33 + Laiane')}</div>
-    <div class="card"><h2>Produção por hora e por tipo</h2>${barras(horasDe(s), [{ nome: 'Sorter', cor: COR.a, v: (t) => pr.horas[t].sorter }, { nome: 'Rejeito do sorter', cor: COR.b, v: (t) => pr.horas[t].rejSorter }, { nome: 'Processamento manual', cor: COR.c, v: (t) => pr.horas[t].manual }, { nome: 'Rejeito manual', cor: COR.d, v: (t) => pr.horas[t].rejManual }])}</div>
-    <div class="grid2"><div class="card"><h2>Por tipo</h2>${tabela(['Tipo', 'Volume', '%'], [['Sorter (sem rejeito)', pr.sorterNormal], ['Rejeito do sorter', pr.rejSorter], ['Processamento manual', pr.manual], ['Rejeito manual', pr.rejManual]].map((l) => [l[0], l[1], pr.total ? (100 * l[1] / pr.total).toFixed(1).replace('.', ',') + '%' : '—']), ['Total', pr.total, '100%'])}<h2 style="margin-top:14px">Por turno</h2>${tabela(['Turno', 'Produção'], ['T3', 'T1', 'T2'].map((t) => [rotT(t), pr.turnos[t]]))}</div>
-    <div class="card"><h2>Hora a hora</h2>${tabela(['Hora', 'Sorter', 'Rej. sorter', 'Manual', 'Rej. manual', 'Total'], horasDe(s).map((t) => { const o = pr.horas[t]; return [rotHora(t), o.sorter, o.rejSorter, o.manual, o.rejManual, o.total]; }), ['Total', pr.sorterNormal, pr.rejSorter, pr.manual, pr.rejManual, pr.total])}</div></div>
-    <div class="grid2"><div class="card"><h2>Contas do processamento manual</h2>${contas(md.dws)}</div><div class="card"><h2>Contas do rejeito manual</h2>${contas(md.rej)}</div></div>
-    <div class="nota">Produção = sorter (o rejeito dele é produção e já está no total do sorter) + processamento manual + rejeito manual. Cada remessa conta uma vez nos manuais (1º bipe).</div>`;
+  const pode = TokenJms.estado() === 'ok', s = pode ? snap : null, el = $('corpo'); for (const b of $('abas').children) b.setAttribute('aria-selected', String(b.dataset.a === aba));
+  por($('selT'), [['dia', 'Dia completo', ''], ...T.map((t) => [t.toLowerCase(), t, faixa(t)])].map(([k, n, f]) => `<button type="button" data-t="${k}" aria-pressed="${selT === k}">${n}${f ? ` <small>${f}</small>` : ''}</button>`).join(''));
+  $('dia').value = selDia; $('hoje').disabled = selDia === hojeOp(); $('depois').disabled = selDia >= hojeOp(); $('periodo').textContent = selDia ? `Dia operacional ${br(selDia)} · ${janela(selDia, selT).map(dh).join(' até ')}` : ''; $('excel').disabled = !s || !dia;
+  $('numeros').innerHTML = s ? numeros(s) : ''; avisos(s); GF.clear(); $('dica').hidden = true;
+  if (aba === 'cfg' || aba === 'hist') { if (el.__aba === aba && el.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return; el.innerHTML = aba === 'cfg' ? abaCfg() : pode ? abaHist() : `<div class="nada">${vazio()}</div>`; el.__aba = aba; ligar(); }
+  else if (aba === 'piso' && pode && (s || piso)) abaPiso(el, s);
+  else { const topo = el.__aba === aba && [...el.querySelectorAll('.q')].map((q) => [q.scrollTop, q.scrollLeft]); el.innerHTML = s ? { geral, rec: (x) => etapa(x, x.rec, 'Recebido', COR.rec, 'Veículos recebidos', 'Parada anterior', 'Remessas e sacas com bipe de descarga no CGE, contadas uma vez, na hora do 1º bipe, por qualquer conta: sorter, coletor ou balança. O que já tinha descarga no dia anterior não conta de novo.', conferencia()), pro: producao, exp: (x) => etapa(x, x.car, 'Expedido', COR.exp, 'Veículos carregados', 'Próxima parada', 'Remessas e sacas com bipe de carregamento no CGE, contadas uma vez, no 1º bipe.') }[aba](s) : `<div class="nada">${vazio()}</div>`; el.__aba = aba; if (topo) el.querySelectorAll('.q').forEach((q, i) => { if (topo[i]) [q.scrollTop, q.scrollLeft] = topo[i]; }); }
+  pintarTodos(); if (ZH_LIGADO()) traduzir(document.body); situacao();
+}
+/** a lista remessa por remessa fica no lugar entre um desenho e outro: quem está digitando na busca não perde o que escreveu */
+function abaPiso(el, s) {
+  if (el.__aba !== 'piso') { el.innerHTML = '<div class="solto"></div><div class="solto"></div>'; el.firstChild.after(PisoLista.montar({ Guarda, docaDe, nomeDoca, segDe, entregar, hoje: hojeOp, erro: (t) => { falhou = t; avisos(snap); falhou = ''; } })); el.__aba = 'piso'; }
+  const [a, b] = el.querySelectorAll(':scope>.solto'); por(a, pisoResumo()); const q = [...b.querySelectorAll('.q')].map((x) => x.scrollTop); b.innerHTML = pisoDoDia(s); b.querySelectorAll('.q').forEach((x, i) => { x.scrollTop = q[i] || 0; });
+}
+/** o que a pessoa precisa saber para confiar no número */
+function avisos(s) {
+  const l = [], p = s && s.prod; if (s) {
+    if (s.v !== VERSAO) l.push('<b>Dia lido com a conta antiga:</b> ele está sendo relido.');
+    if (p.sorterFontes && p.sorterFontes.vivo && s.horas.some((h) => p.horas[h].f === 'vivo')) l.push('<b>Sorter ao vivo:</b> contado pelos bipes da conta EQUIPAMENTO CGE, de 0 a 2% acima do oficial. O oficial e o rejeito entram sozinhos quando o JMS fecha o dia.');
+    if (s.jms.inexatos) l.push(`<b>${plural(s.jms.inexatos, 'bloco de 10 minutos', 'blocos de 10 minutos')}</b> ${s.jms.inexatos === 1 ? 'que o JMS não entregou inteiro: será relido' : 'que o JMS não entregou inteiros: serão relidos'}.`);
+    if (s.v === VERSAO && s.rec.semAnterior && !s.jms.faltam) l.push('O recebido ainda pode cair um pouco: falta ler o dia anterior, para não contar de novo o que já tinha chegado nele.');
+    if (!s.jms.faltam && s.aoVivo && !s.rec.total && !p.total && !s.car.total) l.push('<b>Nenhum bipe neste período até agora.</b> Use ‹ para ver o dia anterior.');
   }
-  el.innerHTML = (aba === 'piso' ? '' : cartoesTurno(s)) + h; traduzir(el);
+  $('aviso').hidden = !l.length; por($('aviso'), l.join(' ')); const e = falhou || (s && s.jms.erro && !/token/i.test(s.jms.erro) ? 'O JMS falhou na última leitura: ' + s.jms.erro + '. Tento de novo sozinho.' : ''); $('erro').hidden = !e; $('erro').textContent = e;
 }
-function linhas(s) {                              // linhas: recebido, produção, carregado
-  const hs = horasDe(s), W = largura(), H = 240, pl = 46, pb = 28, pt = 10, n = Math.max(1, hs.length);
-  const ser = [['Recebido', COR.a, (t) => s.rec.horas[t].n], ['Produção', COR.b, (t) => s.prod.horas[t].total], ['Carregado', COR.c, (t) => s.car.horas[t].n]];
-  const mx = Math.max(1, ...ser.flatMap((x) => hs.map(x[2]))), bw = (W - pl) / n, ev = marcas(n, W);
-  let g = '';
-  for (let i = 0; i <= 4; i++) { const y = pt + ((H - pt - pb) * i) / 4; g += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="#2a3142"/><text x="${pl - 6}" y="${y + 4}" text-anchor="end">${fmt(Math.round(mx * (1 - i / 4)))}</text>`; }
-  hs.forEach((t, i) => { if (lendo(t)) g += `<rect x="${pl + i * bw}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="#ffffff" opacity=".07"><title>${hh(t)}: falta ler</title></rect>`; });
-  for (const [nome, cor, f] of ser) g += `<polyline fill="none" stroke="${cor}" stroke-width="2.5" points="${hs.map((t, i) => `${pl + i * bw + bw / 2},${H - pb - ((H - pt - pb) * f(t)) / mx}`).join(' ')}"/>` + hs.map((t, i) => `<circle cx="${pl + i * bw + bw / 2}" cy="${H - pb - ((H - pt - pb) * f(t)) / mx}" r="3" fill="${cor}"><title>${nome} ${hh(t)}: ${fmt(f(t))}</title></circle>`).join('');
-  hs.forEach((t, i) => { if (i % ev === 0) g += `<text x="${pl + i * bw + bw / 2}" y="${H - 9}" text-anchor="middle">${new Date(t).getHours()}h</text>`; });
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%">${g}</svg><div class="leg">${ser.map((x) => `<span><i style="background:${x[1]}"></i>${x[0]}</span>`).join('')}</div>`;
+/** fontes e andamento: muda a cada segundo sem redesenhar o resto */
+function situacao() {
+  const e = TokenJms.estado(), s = e === 'ok' ? dia : null, li = (n, t, c = '') => `<li class="${c}"><span><b>${n}</b> ${t}</span></li>`, F = s && s.prod.sorterFontes;
+  por($('fontes'), (e === 'ok' ? li('JMS', !s ? 'lendo…' : s.completo ? 'dia fechado' : s.jms.faltam ? 'lendo…' : hm(s.at) + ':' + p2(new Date(s.at).getSeconds()), s && !s.jms.faltam ? '' : 'ler') : li('JMS', e === 'lendo' ? 'lendo…' : e === 'falta' ? 'sem token' : 'token venceu', e === 'lendo' ? 'ler' : 'ruim')) + (F ? li('Sorter', F.vivo ? (F.jms ? 'oficial e ao vivo' : 'ao vivo') : F.jms ? 'oficial do JMS' : F.planilha ? 'pela planilha' : 'sem peças', F.vivo ? 'vivo' : '') : '') + (e === 'ok' && piso ? li('Piso', piso.faltamDias.length ? 'lendo…' : hm(piso.at), piso.faltamDias.length ? 'ler' : '') : ''));
+  const p = prog, b = $('progresso'), on = e === 'ok' && !!(p && p.fase); b.hidden = !on; if (!on) return; const q = p.total ? Math.floor(100 * p.feito / p.total) : 0; b.className = p.total ? '' : 'sem'; b.querySelector('i').style.width = p.total ? q + '%' : '';
+  const ms = p.lidos > 4 ? (Date.now() - p.comeco) / p.lidos * (p.total - p.feito) : 0; b.querySelector('span').textContent = p.fase + (p.total ? ` · ${q}%` : '…') + (ms > 9e4 ? ` · uns ${Math.ceil(ms / 6e4)} min` : ms ? ' · menos de 2 min' : '');
 }
+
+// ---------- chinês, para quem quiser ----------
+const ZH = { 'Grupo de embarque': '装车组', 'Doca': '月台', 'ID do veículo': '任务单号', 'Parada anterior': '上一站', 'Próxima parada': '下一站', '1º bipe': '首次扫描', 'Último bipe': '末次扫描', 'Segmento': '段码', 'Base de destino': '目的网点', 'Configuração': '设置', 'Produtividade': '生产力', 'Recebimento': '收货', 'Expedição': '发货', 'Piso': '地面库存', 'Remessas': '运单', 'Sacas': '包', 'Hora': '小时', 'Total': '总计', 'Dia': '日期', 'Visão geral': '总览', 'Histórico': '历史', 'Recebido': '已收货', 'Produção': '生产', 'Expedido': '已发货', 'Piso agora': '当前地面库存', 'Rejeito do sorter': '分拣机退件', 'Veículos': '车辆', 'Por turno': '按班次', 'De onde vem a produção': '产量构成', 'Rejeito do sorter por hora': '每小时分拣机退件', 'Veículos recebidos': '到达车辆', 'Veículos carregados': '装车车辆', 'Quem mais bipou': '扫描最多的账号', 'Hora a hora': '按小时', 'Recebido, produzido e expedido por hora': '每小时 收货×生产×发货', 'Sorter': '分拣机', 'Manual': '人工', 'Manual (DWS 1 a 8)': '人工处理(DWS 1–8)', 'Rejeito': '退件', '% rej.': '退件率', 'Chute block': '格口堵塞', 'Rej. manual': '人工退件', 'Rejeito manual': '人工退件', 'Descarga': '卸车', 'Processamento manual': '人工处理', 'Carregamento': '装车', 'Sorter, aproveitado': '分拣机(不含退件)', 'Dia a dia': '每日', '% rejeito': '退件率', 'Piso no fim': '期末库存', 'Piso no fim do dia': '期末库存', 'Dia completo': '全天', 'Situação': '状态', 'Produção por hora': '每小时产量', 'Recebido por hora': '每小时收货', 'Expedido por hora': '每小时发货', 'Por conta': '按账号', 'Piso agora por base': '按网点的当前库存', 'Piso do dia por base': '按网点的当日库存', 'Horário dos turnos': '班次时间', 'Planilha do sorter': '分拣机表格', 'Idioma': '语言', 'Pacotes': '包裹' };
+const ZH_LIGADO = () => { try { return localStorage.getItem('produtividade.zh') === '1'; } catch (_) { return false; } };
+function traduzir(raiz) { raiz.querySelectorAll('h1,h2,h3,th,.num>span,.abas button,.turnos button,.leg span,.bs .n,td:first-child').forEach((e) => { if (e.querySelector('.zh')) return; const n = [...e.childNodes].find((x) => x.nodeType === 3 && ZH[x.textContent.trim()]); if (!n) return; const z = document.createElement('span'); z.className = 'zh'; z.textContent = ' ' + ZH[n.textContent.trim()]; n.after(z); }); }
+
+// ---------- dados ----------
+async function carregarDia() {
+  const [d, o] = await Promise.all([Guarda.ler('dia:' + selDia), Guarda.ler('dia:' + somaDia(selDia, -1))]); dia = d && d.turnosKey === chave() ? d : null; ontem = o && o.turnosKey === chave() ? o : null; snap = filtrar(dia, selT); if (snap && !snap.horas.length) snap = null;
+  if (aba === 'hist') guardados = await Guarda.varios('dia:'); desenhar();
+}
+async function aplicar() { seguindo = selDia === hojeOp(); await Guarda.gravar({ cfgJanela: { dia: selDia, sel: selT } }); await carregarDia(); pingar(); }
+function irPara(a) { aba = a; if (a === 'hist') Guarda.varios('dia:').then((l) => { guardados = l; desenhar(); }); desenhar(); }
 
 // ---------- motor (motor.js, num Web Worker) ----------
 const motor = new Worker('motor.js'), espera = new Map(); let nPedido = 0;
-/** pede algo ao motor e espera a resposta */
-const pedir = (t, dados) => new Promise((ok, no) => { const id = ++nPedido; espera.set(id, [ok, no]); motor.postMessage({ t, id, ...dados }); });
-const pingar = () => motor.postMessage({ t: 'tick' });
-motor.onmessage = ({ data: m }) => {
-  if (m.t === 'recusado') { recusado = true; botoesTk(); abrirTk(); desenhar(); return; }
-  const p = espera.get(m.id); if (!p) return; espera.delete(m.id);
-  if (m.erro) p[1](new Error(m.erro)); else p[0](m.r);
-};
-motor.onerror = () => { $('#aviso').textContent = 'O motor da página parou. Recarregue a página (F5).'; };
+const pedir = (t, dados) => new Promise((ok, no) => { const id = ++nPedido; espera.set(id, [ok, no]); motor.postMessage({ t, id, ...dados }); }), pingar = () => motor.postMessage({ t: 'tick' });
+const comToken = () => { const t = TokenJms.ler(); if (TokenJms.estado() === 'ok' && t) { motor.postMessage({ t: 'token', valor: t.valor }); lerGrupos(t.valor); } desenhar(); };
+motor.onmessage = ({ data: m }) => { if (m.t === 'recusado') { TokenJms.recusado(); return desenhar(); } const p = espera.get(m.id); if (!p) return; espera.delete(m.id); if (m.erro) p[1](new Error(m.erro)); else p[0](m.r); };
+motor.onerror = () => { falhou = 'A leitura parou nesta página. Recarregue (F5).'; desenhar(); };
 
-// ---------- token do JMS, colado à mão ----------
-let recusado = false;
-const token = () => (TokenJms.ler() || {}).valor || '';
-/** com token aceito o botão some do topo e fica o link do rodapé; volta quando falta o token ou o JMS o recusa */
-function botoesTk() { const tem = !!token(); $('#tkAbrir').hidden = tem && !recusado; $('#tkTrocar').hidden = !tem; status(); }
-const info = (id, t, ruim) => { $(id).textContent = t; $(id).className = ruim ? 'ruim' : ''; };
-function abrirTk() {
-  const t = TokenJms.ler(); $('#tkValor').value = '';
-  info('#tkInfo', recusado ? 'O JMS recusou o token salvo: está vencido ou foi copiado incompleto. Cole um novo.' : t ? 'Token colado em ' + new Date(t.em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + '. Cole outro para trocar.' : '', recusado);
-  if (!$('#dlgTk').open) $('#dlgTk').showModal(); $('#tkValor').focus();
+// ---------- configuração e histórico ----------
+function ligar() {
+  const info = (id, t, ruim) => { const e = $(id); if (e) { e.textContent = t; e.className = 'info' + (ruim ? ' ruim' : ''); } };
+  if (aba === 'cfg') {
+    $('salvarT').onclick = async () => { const n = { t1: +$('t1').value, t2: +$('t2').value, t3: +$('t3').value }; if (!(n.t1 < n.t2 && n.t2 < n.t3)) return info('msgT', 'Os inícios precisam estar em ordem: T1, T2 e depois T3.', true); TURNOS = n; await Guarda.gravar({ cfgTurnos: n }); await aplicar(); info('msgT', 'Turnos salvos.'); };
+    $('cfgZh').onchange = (e) => { try { localStorage.setItem('produtividade.zh', e.target.checked ? '1' : '0'); } catch (_) { /* sem memória */ } document.querySelectorAll('.zh').forEach((x) => x.remove()); document.activeElement.blur(); for (const i of ['selT']) $(i).__h = ''; desenhar(); };
+    $('sorEscolher').onclick = () => $('sorArq').click();
+    $('sorArq').onchange = async (e) => {
+      const arquivos = [...e.target.files]; e.target.value = ''; if (!arquivos.length) return; $('sorEscolher').disabled = true; info('sorInfo', 'Lendo…');
+      try { const { dias, erros } = await pedir('sorter', { arquivos }); info('sorInfo', [...dias.map((d) => `${br(d.dia)}: peças de ${dh(d.de)} até ${dh(d.ate)}. Total ${fmt(d.tot)}, com ${fmt(d.abn)} de rejeito.`), ...erros.map((x) => 'Não entrou: ' + x + '.')].join('\n'), !dias.length); } catch (x) { info('sorInfo', 'Não importou: ' + x.message + '.', true); } finally { if ($('sorEscolher')) $('sorEscolher').disabled = false; }
+    };
+  } else if ($('cfgHist')) {
+    Guarda.ler('cfgHist').then((v) => { if ($('cfgHist')) $('cfgHist').checked = !!v; });
+    $('cfgHist').onchange = async (e) => { await Guarda.gravar({ cfgHist: e.target.checked }); info('msgH', e.target.checked ? 'Ligado. A leitura começa depois do dia escolhido e do dia de hoje.' : 'Desligado. O que já foi lido continua guardado.'); pingar(); };
+    const baixar = async (tipo, mime) => { const r = await pedir('csv'); if (!r.dias) return info('msgH', 'Ainda não há nenhum dia guardado.'); entregar(new Blob([r[tipo]], { type: mime }), 'historico-produtividade.' + tipo); info('msgH', plural(r.dias, 'dia', 'dias') + ' no arquivo.'); };
+    $('baixarCsv').onclick = () => baixar('csv', 'text/csv;charset=utf-8'); $('baixarJson').onclick = () => baixar('json', 'application/json'); $('importar').onclick = () => $('arqImp').click();
+    $('arqImp').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; info('msgH', 'Lendo o arquivo…'); try { const r = await pedir('importar', { texto: await f.text() }); info('msgH', `${plural(r.dias, 'dia importado', 'dias importados')}.${r.outroTurno ? ` ${fmt(r.outroTurno)} ficaram de fora: foram lidos com outro horário de turno.` : ''}`); } catch (x) { info('msgH', 'Não importou: ' + x.message + '.', true); } };
+  }
 }
-function usarToken() { recusado = false; motor.postMessage({ t: 'token', valor: token() }); botoesTk(); desenhar(); }
-$('#tkForm').onsubmit = async (e) => {                      // só guarda o token depois de o JMS aceitar
-  e.preventDefault(); const valor = TokenJms.limpa($('#tkValor').value); if (!valor) return info('#tkInfo', 'Cole o token.', true);
-  $('#tkOk').disabled = true; info('#tkInfo', 'Testando no JMS…');
-  try {
-    const quando = (ms) => loc(ms).replace('T', ' ') + ':00', agora = Date.now();
-    await Jms.pagina(valor, Jms.corpo('卸车扫描', quando(agora - 600000), quando(agora), { size: 1 }), { vezes: 1 });
-    await TokenJms.guardar(valor); $('#tkValor').value = ''; $('#dlgTk').close(); usarToken();
-  } catch (x) { info('#tkInfo', 'Não salvou: ' + x.message + '.', true); } finally { $('#tkOk').disabled = false; }
-};
-$('#tkAbrir').onclick = $('#tkTrocar').onclick = abrirTk;
-$('#tkFechar').onclick = () => $('#dlgTk').close();
-TokenJms.aoMudar(usarToken);   // alguém colou um token, aqui ou em outro aparelho
+function entregar(blob, nome) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 6e4); }
 
-// ---------- planilha do sorter (ele só responde na rede da empresa) ----------
-function abrirSor() {
-  if (!selDia) return;
-  const [ini, fim] = janelaTurno(selDia, 'dia');
-  $('#sorPeriodo').textContent = `${dh(ini)} até ${dh(fim - 60000)}`; $('#sorDia').textContent = br(selDia); info('#sorInfo', ''); $('#dlgSor').showModal();
-}
-$('#stSor').onclick = abrirSor; $('#sorFechar').onclick = () => $('#dlgSor').close();
-$('#sorEscolher').onclick = () => $('#sorArq').click();
-$('#sorArq').onchange = async (e) => {
-  const arquivos = [...e.target.files]; e.target.value = ''; if (!arquivos.length) return;
-  $('#sorEscolher').disabled = true; info('#sorInfo', arquivos.length > 1 ? `Lendo ${arquivos.length} planilhas…` : 'Lendo a planilha…');
-  try {
-    const { dias, erros } = await pedir('sorter', { arquivos }), l = dias.map((d) => `${br(d.dia)}: peças de ${dh(d.de)} até ${dh(d.ate)}. Total do dia: ${fmt(d.tot)}, com ${fmt(d.abn)} de rejeito.`);
-    if (dias.length && !dias.some((d) => d.dia === selDia)) {   // a planilha é de outro dia: a tela vai para ele
-      selDia = dias.reduce((a, b) => (b.tot > a.tot ? b : a)).dia; await aplicar(); l.push(`A tela passou para o dia ${br(selDia)}.`);
-    } else await carregarDia();
-    info('#sorInfo', [...l, ...erros.map((x) => 'Não entrou: ' + x + '.')].join('\n'), !dias.length);
-  } catch (x) { info('#sorInfo', 'Não importou: ' + x.message + '.', true); } finally { $('#sorEscolher').disabled = false; }
-};
-
-// "Faltam X blocos de Y · aproximadamente Z minutos". O tempo sai do ritmo medido; antes de haver ritmo, ~2,3 s por bloco.
-function textoFalta(faltam, total) {
-  const p = prog, ritmo = p && p.lidos > 2 ? (Date.now() - p.comeco) / p.lidos : 2300, min = Math.max(1, Math.ceil(faltam * ritmo / 60000));
-  return `Faltam ${fmt(faltam)} blocos de ${fmt(total)} · aproximadamente ${min} ${min === 1 ? 'minuto' : 'minutos'}`;
-}
-
-// ---------- status ----------
-function status() {
-  const s = dia || {};
-  const j = $('#stJms'), so = $('#stSor'); so.hidden = !s.prod;
-  if (!token() || recusado) { j.textContent = recusado ? 'JMS: token recusado' : 'JMS: falta o token'; j.className = 'chip er'; j.title = ''; }
-  else if (!s.jms) { j.textContent = 'JMS …'; j.className = 'chip'; }
-  else { j.textContent = s.jms.erro ? 'JMS: erro' : s.jms.faltam ? `JMS: lendo (${s.jms.faltam})` : 'JMS: ok'; j.className = 'chip ' + (s.jms.erro ? 'er' : 'ok'); j.title = s.jms.erro || ''; }
-  if (s.prod) { const { sorterOk: ok, sorterEm: em } = s.prod; so.textContent = ok ? 'Sorter: ok' : em ? (s.aoVivo ? 'Sorter até ' + dh(em).slice(6) + ' · atualizar' : 'Sorter: faltam horas') : 'Planilha do sorter'; so.className = 'chip ' + (ok ? 'ok' : em && s.aoVivo ? '' : 'pri'); }
-  const seg = s.at ? Math.max(0, 30 - Math.round((Date.now() - s.at) / 1000)) : null;
-  $('#stAt').textContent = s.completo ? 'Dia fechado (guardado)' : s.at ? `Atualizado ${new Date(s.at).toLocaleTimeString('pt-BR')} · próxima em ${seg}s` : 'sem leitura';
-  const b = $('#barra'); let p = prog;
-  if ((p && p.fase) || (selDia && !dia && token() && !recusado)) {
-    if (!(p && p.fase)) p = { fase: 'Aguardando o motor começar a leitura', total: 0 };
-    b.style.display = 'block'; b.classList.toggle('girando', !p.total);
-    const pc = p.total ? Math.floor(100 * p.feito / p.total) : 0;
-    $('#barraIn').style.width = p.total ? pc + '%' : '30%';
-    $('#barraTxt').textContent = p.total ? `${p.fase}: ${textoFalta(p.total - p.feito, p.total)}` : p.fase + '…';
-  } else b.style.display = 'none';
-}
-async function carregar() {
-  hist = await Guarda.ler('hist'); pisoAgora = (await Guarda.ler('pisoAgora')) || null;
-  $('#stHist').textContent = hist && hist.total ? `Histórico: ${hist.prontos}/${hist.total} dias` : hist && hist.erro ? 'Histórico: parado' : 'Histórico …';
-  $('#stHist').title = (hist && hist.erro) || (hist && hist.lendo ? 'lendo ' + br(hist.lendo) : '');
-  status();
-}
-Guarda.ouvir((m) => {
-  if (m.prog) { prog = m.prog; status(); }
-  const k = m.mudou || [];
-  if (k.includes('dia:' + selDia)) carregarDia();
-  if (k.includes('hist')) carregar();
-  if (k.includes('pisoAgora')) carregar().then(() => { if (aba === 'piso' || aba === 'prod') desenhar(); });
+// ---------- cliques ----------
+$('dia').onchange = (e) => { if (!e.target.value) return; selDia = e.target.value > hojeOp() ? hojeOp() : e.target.value; aplicar(); }; $('dia').onclick = (e) => { try { e.target.showPicker(); } catch (_) { /* sem calendário */ } };
+$('antes').onclick = () => { selDia = somaDia(selDia, -1); aplicar(); }; $('depois').onclick = () => { if (selDia < hojeOp()) { selDia = somaDia(selDia, 1); aplicar(); } }; $('hoje').onclick = () => { selDia = hojeOp(); selT = 'dia'; aplicar(); };
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return; if (b.dataset.lista) { PisoLista.abrir(b.dataset.lista); document.querySelector('.lp').scrollIntoView({ block: 'start', behavior: 'smooth' }); } else if ('tk' in b.dataset) window.Menu.abrirToken(); else if (b.dataset.a) irPara(b.dataset.a); else if (b.dataset.ir) { irPara(aba === b.dataset.ir && b.closest('#numeros') ? 'geral' : b.dataset.ir); $('abas').scrollIntoView({ block: 'nearest' }); }
+  else if (b.dataset.t || b.dataset.turno) { const t = b.dataset.t || b.dataset.turno; selT = selT === t && b.dataset.turno ? 'dia' : t; aplicar(); } else if (b.dataset.dia) { selDia = b.dataset.dia; selT = 'dia'; aba = 'geral'; aplicar(); }
 });
-$('#stHist').onclick = () => $('#abas button[data-a="cfg"]').click();
-setInterval(status, 1000);
-traduzir(document.querySelector('header')); traduzir(document.querySelector('nav'));
+$('excel').onclick = async () => { const bt = $('excel'); bt.disabled = true; try { await window.comExcel(); const wb = ExcelDia({ d: dia, piso, nome: 'Produtividade · MG CGE · dia operacional ' + br(dia.dia), grupo: (b) => { const [g, d] = docaDe(b); return [segDe(b), g, nomeDoca(d)]; }, hora: hm, turnoDe, faixa }); entregar(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `produtividade-${dia.dia}.xlsx`); } catch (x) { falhou = 'A planilha não saiu: ' + x.message + '.'; avisos(snap); falhou = ''; } finally { bt.disabled = !dia; } };
+document.addEventListener('pointermove', dica); document.addEventListener('pointerdown', dica); addEventListener('scroll', () => { $('dica').hidden = true; }, { passive: true });
+let larg = innerWidth, medir = 0; addEventListener('resize', () => { if (innerWidth === larg) return; larg = innerWidth; clearTimeout(medir); medir = setTimeout(pintarTodos, 150); });
+
+// ---------- ciclo ----------
+const valePiso = (p) => (p && p.v === PEND ? p : null);
+let troca = 0; const logo = () => { clearTimeout(troca); troca = setTimeout(carregarDia, 120); };   // várias gravações seguidas viram um desenho só
+Guarda.ouvir((m) => {
+  if (m.prog) { prog = m.prog; situacao(); } const k = m.mudou || []; if (k.includes('dia:' + selDia) || k.includes('dia:' + somaDia(selDia, -1)) || (aba === 'hist' && k.some((x) => x.startsWith('dia:')))) logo();
+  if (k.includes('hist')) Guarda.ler('hist').then((h) => { hist = h; if (aba === 'hist') desenhar(); }); if (k.includes('pisoAgora')) Guarda.ler('pisoAgora').then((p) => { piso = valePiso(p); desenhar(); }); if (aba === 'piso' && k.some((x) => x.startsWith('pend:'))) PisoLista.mudou();
+});
+setInterval(() => { situacao(); const t = TokenJms.estado() === 'ok' && TokenJms.ler(); if (t) lerGrupos(t.valor); if (seguindo && selDia !== hojeOp()) { selDia = hojeOp(); selT = 'dia'; aplicar(); } }, 1000);   // às 22h a tela passa sozinha para o dia novo
+TokenJms.aoMudar(comToken); TokenJms.aoEstado(desenhar);
 (async () => {
-  TURNOS = (await Guarda.ler('cfgTurnos')) || TURNOS;
-  await carregar();
-  // ao abrir: sempre o dia operacional anterior (o último fechado), dia completo
-  const d = new Date(diaAtualOp() + 'T12:00'); d.setDate(d.getDate() - 1);
-  selDia = isoDia(d.getTime()); selT = 'dia';
-  await aplicar(); usarToken(); if (!token()) abrirTk();
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-})().catch((e) => { $('#aviso').textContent = 'Este navegador não deixou a página guardar os dados (janela anônima?): ' + e.message; });
+  TURNOS = (await Guarda.ler('cfgTurnos')) || TURNOS; selDia = hojeOp(); [hist, piso] = await Promise.all([Guarda.ler('hist'), Guarda.ler('pisoAgora')]); piso = valePiso(piso); await aplicar(); comToken(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+})().catch((e) => { falhou = 'Este navegador não deixou a página guardar os dados (janela anônima?): ' + e.message; desenhar(); });
+})();

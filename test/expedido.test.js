@@ -34,6 +34,30 @@ test('lê principais e secundárias e fecha a conta de cada veículo: planejado 
   assert.deepEqual(await paradas('DKGXTESTE3', t.DKGXTESTE3), [1, '']); const [n, fim] = await paradas('DKGXTESTE12', t.DKGXTESTE12); assert.equal(n, 0); assert.ok(fim);
 });
 
+test('o que a viagem mostra sem descarga é procurado no histórico: quem tem outro bipe no destino chegou; quem não tem, não chegou, e a tela diz onde apareceu', async () => {
+  const { criarChegou } = require('../servidor/chegou.js'), DE = '2026-12-23 04:00:00', C = '装车扫描', D = '卸车扫描', P = 'bipe de pacote problemático', b = (n) => 'P' + String(n).padStart(6, '0'), linhas = [], pedidos = []; let agora = Date.parse('2026-12-23T18:00:00Z');
+  const poe = (n, d, tipo, base, m = null) => linhas.push({ billNo: b(n), scanDate: '2026-12-23 ' + d, tipo, scanType: tipo === C ? 'Digitalização de carregamento' : tipo === D ? 'Digitalização de descarga' : tipo, inputDept: base, difficultType: m });
+  for (let n = 0; n < 300; n++) { poe(n, '04:00:00', C, 'SP BRE'); if (n < 100) poe(n, '12:00:00', C, 'MG CGE'); else if (n < 200) poe(n, '09:30:00', D, 'mg  cge'); }
+  poe(200, '10:00:00', 'Encomenda inserida em lote', 'MG CGE'); poe(201, '11:00:00', 'Encomenda inserida em lote', 'MG CHV'); poe(202, '11:30:00', P, 'MG CGE', 'Encomenda.expedida.mas.não.chegou.有发未到件'); poe(203, '02:00:00', D, 'MG CGE'); poe(204, '11:30:00', P, 'MG CGE', 'Erro.de.triagem.错分');
+  const pedir = async (tipo, l, p) => { pedidos.push([tipo, l.length]); assert.ok(l.length <= 24); const r = linhas.filter((x) => l.includes(x.billNo) && (!tipo || x.tipo === tipo)); return { total: r.length, records: r.slice((p - 1) * 100, p * 100) }; };
+  const chegou = criarChegou(() => agora), lista = Array.from({ length: 300 }, (_, n) => [b(n), DE]), [r] = await Promise.all([chegou(pedir, 'MG CGE', lista), chegou(pedir, 'MG CGE', lista)]);
+  assert.deepEqual([r[b(0)], r[b(150)], r[b(200)]], [['c', '2026-12-23 12:00:00'], ['c', '2026-12-23 09:30:00'], ['c', '2026-12-23 10:00:00']]); assert.deepEqual(r[b(201)], ['o', '2026-12-23 11:00:00', 'MG CHV', '']); assert.deepEqual(r[b(202)], ['', '', '', '2026-12-23 11:30:00']);
+  assert.deepEqual([r[b(203)], r[b(204)], r[b(299)]], [['', '', '', ''], ['', '', '', ''], ['', '', '', '']], 'bipe de antes do carregamento e registro de problema não provam a chegada'); assert.equal(pedidos.length, 13 + 9 + 15, 'dois aparelhos juntos: uma busca só, e o histórico inteiro só de quem não apareceu');
+  let n = pedidos.length; await chegou(pedir, 'MG CGE', lista); assert.equal(pedidos.length, n); agora += 30 * 60e3; poe(299, '15:20:00', D, 'MG CGE'); assert.equal((await chegou(pedir, 'MG CGE', lista))[b(299)][0], 'c', 'quem não chegou é procurado de novo'); assert.ok(pedidos.slice(n).reduce((t, x) => t + x[1], 0) <= 300, 'quem já chegou não é');
+  // a tela: mesma viagem, antes e depois da conferência
+  const t = { id: 'V1', pernas: [{ dir: 'chega', origem: 'SP BRE', carregado: 1000, grupos: [{ destino: 'MG CGE', deslacre: '2026-12-23 08:00:00', fim: '2026-12-23 12:00:00', itens: lista.map(([x, d]) => [x, '', d, 'MG CGE', 'X']) }] }] }, sabe = new Map(), H = '2026-12-23 15:30:00';
+  const antes = E.conta(t, t.pernas[0], H); assert.deepEqual([antes.recebido, antes.falta, antes.achadas, antes.semVer], [700, 300, 0, 300]); const lotes = []; let falta = null;
+  assert.equal(await E.conferir({ viagens: [t], sabe, vale: () => true, gravar: async () => {}, avancou: (x) => { falta = x; }, pedir: async (base, l) => { lotes.push([base, l.length]); return chegou(pedir, base, l); } }), 0); assert.deepEqual(lotes, [['MG CGE', 240], ['MG CGE', 60]]); assert.equal(falta, 0);
+  const u = E.comConferencia(t, sabe.get('V1')), c = E.conta(u, u.pernas[0], H); assert.deepEqual([c.carregado, c.recebido, c.falta, c.achadas, c.outra, c.registro, c.semVer], [1000, 902, 98, 202, 1, 1, 0]); assert.equal(t.pernas[0].grupos[0].itens.length, 300, 'o que foi lido não muda');
+  assert.deepEqual(E.paraConferir(t, sabe.get('V1'), Date.now()).length, 0, 'recém-conferida'); assert.equal(E.paraConferir(t, sabe.get('V1'), Date.now() + 7 * 3600e3)[0].l.length, 98); const emDescarga = { ...t, pernas: [{ ...t.pernas[0], grupos: [{ ...t.pernas[0].grupos[0], fim: '', deslacre: E.agoraBR(Date.now() - 3600e3) }] }] }; assert.deepEqual(E.paraConferir(emDescarga, null, Date.now()), [], 'veículo ainda descarregando não é conferido');
+});
+
+test('a consulta de chegada passa pelo servidor só com token e com pedido bem formado', async () => {
+  const pede = async (corpo, token = TOKEN) => { const r = await fetch(base + '/api/chegou', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { authToken: token }) }, body: JSON.stringify(corpo) }); return [r.status, await r.json()]; }, id = '888' + String(Math.floor((Date.now() - 8 * 3600e3) / 5e3)).padStart(11, '0'), um = [[id, '2026-01-01 04:00:00']];
+  const [s, { r }] = await pede({ base: 'MG CGE', l: um }); assert.equal(s, 200); assert.equal(r[id][0], 'c'); const corpo = falso.pedidos.at(-1).corpo; assert.deepEqual([corpo.billType, corpo.bilNos], [1, [id]]); assert.equal((await pede({ base: 'XX NADA', l: um }))[1].r[id][0], 'o', 'para outro destino, o mesmo pacote só apareceu em outra base');
+  assert.equal((await pede({ base: 'MG CGE', l: um }, ''))[0], 401); for (const c of [{ l: um }, { base: '<x>', l: um }, { base: 'MG CGE', l: [] }, { base: 'MG CGE', l: [['x', 'y']] }, { base: 'MG CGE', l: Array(241).fill(um[0]) }]) assert.equal((await pede(c))[0], 400, JSON.stringify(c).slice(0, 60));
+});
+
 test('o que falta só vira "expedido e não chegou" com a descarga concluída, 5 h do deslacre ou ENC lançado', () => {
   const D = '2026-12-23 10:00:00', ve = (hora, { fim = '', plan = '', deslPlan = '', enc = 0, dir = 'chega' } = {}) => {
     const t = { id: 'X', enc, fimPlan: plan, deslPlan, pernas: [{ dir, origem: 'SP BRE', carregado: 100, grupos: [{ destino: 'MG CGE', deslacre: D, fim, itens: Array.from({ length: 7 }, (_, i) => ['r' + i]) }] }] };

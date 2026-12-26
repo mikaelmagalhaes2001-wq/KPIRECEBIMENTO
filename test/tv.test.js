@@ -30,10 +30,15 @@ test('TV: nenhum segredo nem documento de motorista chega à tela, e a chave nã
   for (const p of ['public', 'servidor', 'test']) for (const n of fs.readdirSync(path.join(RAIZ, p), { recursive: true }).filter((n) => /\.(html|js|css)$/.test(n) && !n.startsWith('lib'))) assert.doesNotMatch(fs.readFileSync(path.join(RAIZ, p, n), 'utf8'), /pk\.eyJ|cli_[a-z0-9]{12,}/, n);
 });
 
-test('TV: recebido sai dos bipes do JMS: cada pacote uma vez, sem etiqueta de saca, sem balança', async () => {
+test('TV: no caminhão aberto, o que entrou antes do dia fica explicado e a conta fecha', () => {
+  const v = (q, t) => ({ id: 'A', prev: 1000, sit: 'patio', naFila: true, partiu: true, plan: '2026-12-24 20:00:00', chegou: '2026-12-24 20:00:00', eta: {}, receb: { q, f: 'JMS', t } }), c = R.cartoes([v(11, { '2026-12-24 T2': 11 }), v(300, { '2026-12-24 T2': 100, '2026-12-25 T3': 200 })], '2026-12-25', 'DIA', '2026-12-25');
+  assert.deepEqual([c.previsto, c.recebido, c.antes, c.pendente], [2000, 200, 111, 1689]); assert.equal(c.previsto, c.recebido + c.antes + c.pendente);
+});
+
+test('TV: recebido sai dos bipes do JMS: cada pacote uma vez, sem etiqueta de saca, com a balança', async () => {
   const d = cheio.dados, b = (n) => d.bipes['TSTX26000000' + String(n).padStart(3, '0')];
-  assert.equal(b(1).q, 12380); assert.equal(b(1).fechado, true); assert.equal(b(3).q, 3210); assert.equal(Object.values(b(1).t).reduce((x, y) => x + y, 0), 12380, 'dias e turnos somam o total');
-  assert.deepEqual([v(d, 1).receb.q, v(d, 1).receb.f], [12380, 'JMS']); assert.deepEqual([v(d, 2).receb.q, v(d, 2).rec], [8050, 8300]); assert.equal(v(d, 20).receb.q, 0);
+  assert.equal(b(1).q, 12420); assert.equal(b(1).fechado, true); assert.equal(b(3).q, 3250); assert.equal(Object.values(b(1).t).reduce((x, y) => x + y, 0), 12420, 'dias e turnos somam o total');
+  assert.deepEqual([v(d, 1).receb.q, v(d, 1).receb.f], [12420, 'JMS']); assert.deepEqual([v(d, 2).receb.q, v(d, 2).rec], [8090, 8300]); assert.equal(v(d, 20).receb.q, 0);
   const l = R.juntar(d, R.agoraBR()), hoje = R.diaOp(R.agoraBR()), al = R.alertas(l, hoje, hoje, R.agoraBR()).map((x) => x.ic + x.id.slice(-3)); if (R.diaOp(v(d, 2).fim) === hoje) assert.ok(al.includes('⚖002'), 'JMS e planilha não batem'); if (R.diaOp(v(d, 20).fim) === hoje) assert.ok(al.includes('✎020'), 'finalizada sem quantidade');
   for (const dia of [hoje, R.somaDia(hoje, -1)]) { const [T, ...t] = ['DIA', 'T1', 'T2', 'T3'].map((k) => R.cartoes(l, dia, k, hoje).recebido); assert.equal(t.reduce((x, y) => x + y, 0), T, 'os turnos somam o dia'); }
   assert.ok(!Object.keys(d.bipes).some((id) => id.endsWith('009')), 'quem está na estrada não é consultado');
@@ -43,7 +48,7 @@ test('TV: recebido sai dos bipes do JMS: cada pacote uma vez, sem etiqueta de sa
 test('TV: contagem dos bipes por dia e turno da operação (o dia começa às 22h)', () => {
   const x = (billCode, scanTime, scanUser) => ({ billCode, scanTime, scanUser });
   assert.deepEqual(contar([x('1', '2026-12-24 21:59:59'), x('2', '2026-12-24 22:00:00'), x('2', '2026-12-25 07:00:00'), x('3', '2026-12-25 06:00:00'), x('4', '2026-12-25 05:00:00', 'BALANCA CGE 01'), x('5', '2026-12-25 05:10:00', 'BALANÇA CGE 01'), x('5', '2026-12-25 15:00:00', 'COLETOR'), x('BR00000000001', '2026-12-25 05:00:00'), x('', '2026-12-25 05:00:00'), x('9', '')]),
-    { q: 4, t: { '2026-12-24 T2': 1, '2026-12-25 T3': 1, '2026-12-25 T1': 1, '2026-12-25 T2': 1 }, ini: '2026-12-24 21:59:59', ult: '2026-12-25 15:00:00' });
+    { q: 5, t: { '2026-12-24 T2': 1, '2026-12-25 T3': 3, '2026-12-25 T1': 1 }, ini: '2026-12-24 21:59:59', ult: '2026-12-25 06:00:00' });
 });
 
 test('TV: a lista de bipes só é relida quando o total muda, e a secundária junta os dois endereços', async () => {
@@ -113,7 +118,7 @@ test('TV: o estado só repete os dados quando mudaram', async () => { const e = 
 
 test('cruzamento: cada diferença entre planilha, JMS e Techis aparece com a que vale e o que fazer', () => {
   const ag = '2026-12-23 12:00:00', id = 'AAAA00000001', pl = (o) => R.daPlanilha([Object.assign({ A: 'AGUARDANDO DESCARGA', C: id, D: 'BRE-CGE', E: 'SP BRE', G: 1000, J: '2026-12-23 09:00:00' }, o)]).get(id), jm = (o) => Object.assign({ nome: 'BRE-CGE', origem: 'SP BRE', saiu: '2026-12-22 20:00:00', partiu: true, plan: '2026-12-23 09:00:00', chegou: '2026-12-23 09:00:00', prev: '', deslacre: '', fim: '', atraso: 0, placas: ['AAA1A11'] }, o), te = (o) => Object.assign({ situacao: 'fim', chegadas: ['2026-12-23 09:05'], placas: ['AAA-1A11'] }, o);
-  const ver = (x, j, t, b, carga) => { const l = R.juntar({ planilha: x ? [x] : [], jms: j ? { [id]: j } : { OUTRA: jm() }, techis: t ? { [id]: t } : {}, bipes: b ? { [id]: b } : {}, foraIds: x ? [] : [id] }, ag); return R.cruzar(l.find((v) => v.id === id), ag, carga); }, tipos = (...a) => ver(...a).map((x) => x.tipo);
+  const ver = (x, j, t, b, carga) => { const l = R.juntar({ planilha: x ? [x] : [], jms: j ? { [id]: j } : { OUTRA: jm() }, techis: t ? { [id]: t } : {}, bipes: b ? { [id]: b } : {}, cargas: carga == null ? {} : { [id]: carga }, foraIds: x ? [] : [id] }, ag); return R.cruzar(l.find((v) => v.id === id), ag); }, tipos = (...a) => ver(...a).map((x) => x.tipo);
   assert.deepEqual(tipos(pl({ N: '2026-12-23 09:00:00' }), jm(), te(), null, 1000), [], 'tudo batendo não acusa nada'); for (const x of ver(pl({ N: '2026-12-23 07:00:00' }), jm({ chegou: '' }), te({ placas: ['ZZZ9Z99'] }), null, 700)) assert.ok(x.vs.length >= 2 && x.vale && x.causa && x.acao, x.tipo);
   const antes = ver(pl({ N: '2026-12-23 07:00:00' }), jm(), te())[0]; assert.equal(antes.tipo, 'Chegada diferente'); assert.match(antes.causa, /2h05 antes de o rastreador/); assert.match(antes.vale, /Techis 09:05/); assert.deepEqual(antes.vs.map((y) => y[0]), ['Techis', 'planilha', 'JMS']);
   assert.match(ver(pl({ N: '2026-12-23 10:00:00' }), jm({ chegou: '2026-12-23 10:00:00' }), te())[0].causa, /55 min depois/); assert.deepEqual(tipos(pl({}), jm(), te()), ['Falta o check-in na planilha']); assert.deepEqual(tipos(pl({ N: '2026-12-23 09:00:00' }), jm({ chegou: '' }), te()), ['Falta a chegada no JMS']);
@@ -122,4 +127,21 @@ test('cruzamento: cada diferença entre planilha, JMS e Techis aparece com a que
   const rec = pl({ A: 'RECEBENDO', N: '2026-12-23 09:00:00', S: '2026-12-23 10:00:00' }); assert.ok(tipos(rec, jm(), te(), { q: 0, t: {}, ini: '', ult: '' }).includes('Doca sem bipe')); assert.ok(tipos(rec, jm(), te(), { q: 995, t: {}, ini: '2026-12-23 10:00:00', ult: '2026-12-23 11:00:00' }).includes('Parece terminada')); assert.ok(!tipos(rec, jm(), te(), { q: 0, t: {}, velho: true }).includes('Doca sem bipe'), 'leitura velha não acusa'); assert.ok(tipos(rec, jm({ fim: '2026-12-23 11:30:00' }), te()).includes('Terminada no JMS'));
   const semJms = R.juntar({ planilha: [pl({})], jms: {}, techis: {}, bipes: {} }, ag)[0]; assert.ok(!R.cruzar(semJms, ag).some((x) => /JMS/.test(x.tipo)), 'JMS ainda não lido: não diz que a viagem não está nele');
   const al = (x, j, t) => R.alertas(R.juntar({ planilha: [x], jms: { [id]: j }, techis: { [id]: t }, bipes: {} }, ag), '2026-12-23', '2026-12-23', ag); assert.ok(al(pl({ N: '2026-12-23 11:30:00' }), jm({ chegou: '2026-12-23 11:30:00' }), te({ chegadas: ['2026-12-23 11:30'], placas: ['ZZZ9Z99'] })).some((a) => /placa diferente/.test(a.d)), 'vira aviso na TV');
+});
+
+test('JMS primeiro: plano, quantidade e chegada saem dele; a planilha só cobre o que ele não tem', () => {
+  const ag = '2026-12-25 20:00:00', pl = (o) => [...R.daPlanilha([Object.assign({ A: 'VIAJANDO', C: 'AAAA00000001', E: 'RJ SJM', G: 8000, J: '2026-12-24 20:00:00' }, o)]).values()], jm = (o) => Object.assign({ nome: 'SJM-CGE', origem: 'RJ SJM', saiu: '', partiu: true, lacre: '2026-12-24 06:00:00', plan: '2026-12-25 20:00:00', chegou: '', prev: '', deslacre: '', fim: '', atraso: 0, qtd: 8115, direto: false, placas: [] }, o);
+  const um = (x, j, t, mais) => R.juntar(Object.assign({ planilha: x || [], jms: j ? { AAAA00000001: j } : { OUTRA: jm() }, techis: t ? { AAAA00000001: t } : {}, bipes: {}, foraIds: x ? [] : ['AAAA00000001'] }, mais), ag)[0], pos = (kmNorte, em) => ({ lat: R.CGE.lat + kmNorte / 111.2, lng: R.CGE.lng, em: em || '2026-12-25 19:55:00' }), te = (o) => Object.assign({ situacao: 'viagem', cge: true, km: null, eta: '', chegadas: [], placas: [] }, o);
+  // quantidade: a carga contada para o CGE vale mais que a QTD PREVISTA; rota com paradas ainda sem contagem não usa o total da viagem
+  assert.deepEqual(['prev', 'prevF', 'prevP', 'plan', 'planP'].map((k) => um(pl(), jm(), null, { cargas: { AAAA00000001: 3345 } })[k]), [3345, 'JMS', 8000, '2026-12-25 20:00:00', '2026-12-24 20:00:00']);
+  assert.deepEqual([um(pl(), jm()).prev, um(pl(), jm()).prevF], [8000, 'planilha']); assert.equal(um(pl(), jm({ direto: true })).prev, 8115); assert.deepEqual([um(null, jm()).prev, um(null, jm()).prevF], [0, '']); assert.deepEqual([um(pl(), jm(), null, { cargas: { AAAA00000001: 0 } }).prev, um(pl(), jm(), null, { cargas: { AAAA00000001: 0 } }).prevF], [0, 'JMS']);
+  assert.deepEqual([um(pl({ A: 'PLANEJADO' }), jm({ partiu: false }), null, { cargas: { AAAA00000001: 200 } }).prev, um(pl(), null).prev], [8000, 8000], 'ainda carregando na origem, ou sem JMS: a da planilha');
+  const c = R.cartoes([um(null, jm(), null, { cargas: { AAAA00000001: 3345 } })], '2026-12-25', 'DIA', '2026-12-25'); assert.equal(c.previsto, 3345, 'quem falta na planilha também entra no previsto');
+  // previsão: plano do JMS; com posição recente e sem previsão, a distância; perto daqui e sem viagem iniciada, espera a hora do plano
+  assert.deepEqual([um(pl(), jm()).eta.h, um(pl(), jm()).eta.f], ['2026-12-25 20:00:00', 'plano']); const longe = um(pl(), jm(), te({ pos: pos(400) })).eta; assert.equal(longe.f, 'distância'); assert.equal(longe.h.slice(0, 13), '2026-12-26 05'); assert.equal(um(pl(), jm({ plan: '2026-12-26 23:00:00' }), te({ situacao: 'espera', pos: pos(50) })).eta.f, 'plano');
+  // chegada: lacrado na origem e já aqui, mesmo com a Techis 'aguardando início'; encerrada a menos de 1,5 km do CGE; check-in feito e caminhão longe
+  assert.equal(R.naEstrada(jm(), te({ situacao: 'espera', pos: pos(1) })), true); assert.equal(R.naEstrada(jm({ lacre: '2026-12-25 19:58:00' }), te({ situacao: 'espera', pos: pos(1) })), false, 'posição de antes do lacre não prova nada'); assert.equal(R.naEstrada(jm({ partiu: false }), te({ situacao: 'espera', pos: pos(1) })), false);
+  const fim = um(null, jm({ plan: '2026-12-26 12:00:00' }), te({ situacao: 'fim', km: 0.57, fimEm: '2026-12-24 15:31:00' })); assert.deepEqual([fim.chegou, fim.fonte, fim.ate, fim.naFila], ['2026-12-24 15:31:00', 'Techis', true, true]); assert.equal(um(pl(), jm(), te({ situacao: 'fim', km: 188, fimEm: '2026-12-24 15:31:00' })).chegou, '');
+  const foi = um(pl({ N: '2026-12-25 10:00:00' }), jm({ chegou: '2026-12-25 10:00:00' }), te({ pos: pos(35) })); assert.equal(foi.saiuDaqui, 35); assert.ok(R.cruzar(foi, ag).some((x) => x.tipo === 'Fora do pátio agora'));
+  const solto = um(null, jm({ plan: '2026-12-26 12:00:00' }), te({ situacao: 'fim', km: 0.57, fimEm: '2026-12-24 15:31:00', pos: { ...pos(500), em: '2026-12-25 12:20:00' } })), av = R.cruzar(solto, ag).find((x) => x.tipo === 'Rastreador longe depois da chegada'); assert.ok(solto.naFila && !solto.saiuDaqui); assert.match(av.vs[1][1], /^a \d{3} km em .*12:20$/); assert.equal(av.avisa, true); assert.equal(fim.visto, null);
 });
