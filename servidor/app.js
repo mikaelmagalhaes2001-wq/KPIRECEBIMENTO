@@ -12,7 +12,7 @@
    Tudo isso só anda enquanto o sistema tiver um token do JMS que vale. As telas mandam authToken: sistema e o servidor põe o verdadeiro, que nunca vai para a página.
    O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');
-const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarDocas, plano: planoDeDocas } = require('./docas.js'), unidades = require('./unidades.js'), { criarConsulta } = require('./consulta.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js'), { criarKpi, criarExp } = require('./prontos.js'), { criarVigia } = require('./vigia.js'), { RELATORIOS } = require('./relatorios.js'), { criarModulos } = require('./modulos.js'), LISTA_MOD = require('./mod/lista.js');
+const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarDocas, plano: planoDeDocas } = require('./docas.js'), unidades = require('./unidades.js'), { criarConsulta } = require('./consulta.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js'), { criarKpi, criarExp } = require('./prontos.js'), { criarVigia } = require('./vigia.js'), { RELATORIOS, insistir } = require('./relatorios.js'), { criarModulos } = require('./modulos.js'), LISTA_MOD = require('./mod/lista.js');
 const { BASE, agoraBR, somaDia, horarios } = require('../public/analiserecebcore.js');
 
 const PUBLICO = path.join(__dirname, '..', 'public');
@@ -98,8 +98,8 @@ function criarServidor(op = {}) {
   const lerCom = (token) => async (c, o) => { const k = SO_TV.get(c) || CONSULTAS.get(c), d = k.corpo ? o : new URLSearchParams(o), foi = (x) => recusou(x.status, x.json, x.json && x.json.code !== 1 ? String(x.json.msg || '') : '') || semAcesso(x.json), r = token === SISTEMA ? await cofre.usar((t) => jms(k, d, t), foi, k.url) : await jms(k, d, token); if (token !== SISTEMA && foi(r)) throw new Falha(401, 'o JMS recusou o token'); if (!r.json || r.json.code !== 1) throw new Falha(502, 'o JMS recusou a consulta: ' + (String((r.json && r.json.msg) || '').slice(0, 120) || r.status)); return r.json.data; };
   // KPI e Expedido, lidos aqui para todos (prontos.js), e o vigia, que mantém tudo lido sem ninguém com a página aberta (vigia.js)
   const doSistema = lerCom(SISTEMA), daPlanilha = async () => (lerREC ? horarios((await planilha()).linhas) : new Map()), kpi = criarKpi({ api: doSistema, techis: lerTechis, relogio: op.relogio }), exp = criarExp({ api: doSistema, planilha: () => daPlanilha().catch(() => new Map()), chegou: (base, l) => bipes.chegou(doSistema, base, l), relogio: op.relogio });
-  const emMassa = criarConsulta(doSistema, Falha);
-  const modulos = criarModulos({ api: doSistema, agora: agoraDe, relogio: op.relogio, lista: op.modulos || LISTA_MOD, ctx: { tv, plano: planoDeDocas(secret), docas: lerDocas, unidades: unidades.abrir(op.secret), techis: lerTechis && ((ids) => lerTechis.veiculos(ids)) } }, Falha);
+  const firme = insistir(doSistema), emMassa = criarConsulta(firme, Falha);
+  const modulos = criarModulos({ api: firme, agora: agoraDe, relogio: op.relogio, lista: op.modulos || LISTA_MOD, ctx: { tv, plano: planoDeDocas(secret), docas: lerDocas, unidades: unidades.abrir(op.secret), techis: lerTechis && ((ids) => lerTechis.veiculos(ids)) } }, Falha);
   const vigia = criarVigia([
     { nome: 'tv', cada: 5e3, volta: async () => tv.vigiar() },
     { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: somaDia(h, -29), ate: h, fins: await lerFins() })).pronta; } },   // os 30 dias que a página abre
@@ -152,12 +152,13 @@ function criarServidor(op = {}) {
   }
 
   const prontas = new Map();
-  /** texto, ou { texto } para guardar a versão comprimida e usar de novo */
+  /** texto, ou { texto } para guardar a versão comprimida e usar de novo (o texto aberto sai da memória) */
   function responder(req, res, status, dado, mais) {
-    const guarda = typeof dado === 'string' ? {} : dado, texto = typeof dado === 'string' ? dado : dado.texto;
+    const g = typeof dado === 'string' ? { texto: dado } : dado, aceita = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     const h = Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' }, SEGURANCA, mais);
-    if (texto.length > 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { guarda.gz = guarda.gz || new Promise((ok) => zlib.gzip(texto, { level: texto.length > 1e6 ? 3 : 6 }, (e, gz) => ok(e ? null : gz))); return guarda.gz.then((gz) => { if (!gz) return res.writeHead(500).end(); res.writeHead(status, Object.assign(h, { 'Content-Encoding': 'gzip' })).end(gz); }); }
-    res.writeHead(status, h).end(texto);
+    if (!g.gz && (!aceita || g.texto.length <= 1024)) return void res.writeHead(status, h).end(g.texto);
+    if (!g.gz) { const t = g.texto; g.gz = new Promise((ok) => zlib.gzip(t, { level: t.length > 1e6 ? 3 : 6 }, (e, gz) => { if (!e) g.texto = null; ok(e ? null : gz); })); }
+    return g.gz.then((gz) => { if (!gz) return res.writeHead(500).end(); if (!aceita) return res.writeHead(status, h).end(zlib.gunzipSync(gz)); res.writeHead(status, Object.assign(h, { 'Content-Encoding': 'gzip' })).end(gz); });
   }
   /** só tempos e consumo, para saber quanto a hospedagem aguenta: em /saude, sem dado nenhum da operação */
   let cpu = { em: Date.now(), uso: process.cpuUsage(), pc: 0 }; const medida = () => { const t = Date.now(); if (t - cpu.em > 5e3) { const u = process.cpuUsage(cpu.uso); cpu = { em: t, uso: process.cpuUsage(), pc: Math.round((u.user + u.system) / (t - cpu.em)) / 10 }; } const m = process.memoryUsage(); return { ligado: Math.round(process.uptime()), memoria: Math.round(m.rss / 1048576), heap: Math.round(m.heapUsed / 1048576), cpu: cpu.pc, tarefas: Object.fromEntries(Object.entries(vigia.ver()).map(([k, { erro, em, ...x }]) => [k, Object.assign(x, { ha: em ? Math.round((Date.now() - em) / 1000) : null })])) }; };
@@ -192,7 +193,7 @@ function criarServidor(op = {}) {
       }
       if (u.pathname.startsWith('/api/m/')) {   // a tela pronta de um módulo de indicadores (sempre com a leitura do sistema, a mesma para todos)
         await entrar(); vigia.olhar(); const q = u.searchParams, f = {}; for (const [k, v] of q) if (/^f\.[a-z]{1,12}$/.test(k) && v.length <= 80) f[k.slice(2)] = v;
-        const r = modulos.ver(u.pathname.slice(7), { de: q.get('de') || '', ate: q.get('ate') || '', aba: (q.get('aba') || '').slice(0, 20), f, v: q.get('v') || '', resumo: q.has('resumo') }); return responder(req, res, 200, r.texto ? r : JSON.stringify(r));
+        const r = modulos.ver(u.pathname.slice(7), { de: q.get('de') || '', ate: q.get('ate') || '', aba: (q.get('aba') || '').slice(0, 20), f, v: q.get('v') || '', resumo: q.has('resumo') }); return responder(req, res, 200, r.texto !== undefined ? r : JSON.stringify(r));
       }
       if (u.pathname === '/api/consulta') {   // Consulta em massa (POST só porque a lista é grande)
         await entrar(); return responder(req, res, 200, JSON.stringify(await emMassa((await lerCorpo(req)).ids)));

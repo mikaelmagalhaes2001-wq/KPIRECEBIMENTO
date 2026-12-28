@@ -16,12 +16,12 @@ const diasEntre = (de, ate) => { const l = []; for (let d = de; d <= ate && l.le
 /** op = { api, agora: () => 'AAAA-MM-DD HH:MM:SS', relogio, lista: [módulos], ctx } */
 function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha) {
   const M = new Map(lista.map((m) => [m.nome, m])), dias = new Map(), telas = new Map(), fila = []; let rodando = 0, usado = 0, numero = 0;
-  const chave = (m, dia, parte) => m.nome + '|' + dia + (parte ? '|' + parte : ''), abre = (g) => JSON.parse(zlib.gunzipSync(g.gz).toString()), padrao = (m) => (m.periodo.vivo ? ['agora', 'agora'] : m.periodo.padrao(agora().slice(0, 10))), dosDias = (m, de, ate) => (m.periodo.vivo ? ['agora'] : diasEntre(de, ate));
+  const chave = (m, dia, parte) => m.nome + '|' + dia + (parte ? '|' + parte : ''), aperta = (t) => zlib.gzipSync(t, { level: 3 }), abre = (g) => JSON.parse(zlib.gunzipSync(g.gz).toString()), padrao = (m) => (m.periodo.vivo ? ['agora', 'agora'] : m.periodo.padrao(agora().slice(0, 10))), dosDias = (m, de, ate) => (m.periodo.vivo ? ['agora'] : diasEntre(de, ate));
   /** de quanto em quanto tempo vale perguntar de novo ao JMS se o dia mudou: os recentes a cada volta, os antigos quase nunca */
   const ritmo = (m, dia) => { if (m.ritmo) return m.ritmo(dia, agora().slice(0, 10)); if (dia === 'agora') return VISTO; const h = agora().slice(0, 10); return dia >= somaDia(h, -1) ? VISTO : dia >= somaDia(h, -3) ? VELHO : FECHADO; };
 
   function guardar(g, dados) {
-    const texto = JSON.stringify(dados), novo = createHash('sha256').update(texto).digest('hex').slice(0, 12); if (novo !== g.selo) { usado -= g.gz ? g.gz.length : 0; g.gz = zlib.gzipSync(texto, { level: 3 }); usado += g.gz.length; g.selo = novo; g.v = ++numero; }
+    const texto = JSON.stringify(dados), novo = createHash('sha256').update(texto).digest('hex').slice(0, 12); if (novo !== g.selo) { usado -= g.gz ? g.gz.length : 0; g.gz = aperta(texto); usado += g.gz.length; g.selo = novo; g.v = ++numero; }
     if (usado > TETO) for (const [k, x] of [...dias].sort((a, b) => a[1].usado - b[1].usado)) { if (usado <= TETO) break; if (x === g || x.lendo || !x.gz) continue; usado -= x.gz.length; dias.delete(k); }
   }
   async function trabalhar(m, dia, g, parte) {
@@ -56,20 +56,20 @@ function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha
     if (!m.periodo.vivo && (!DIA.test(de) || !DIA.test(ate) || de > ate || ate > hoje || diasEntre(de, ate).length > m.periodo.max)) throw new Falha(400, `período inválido: escolha até ${m.periodo.max} dia(s)`);
     if (m.direto) {
       const x = m.direto(ctx), k = JSON.stringify([nome, aba, Object.entries(f).sort()]); if (!x.completa) return { pronta: false, passos: x.passos, feito: x.passos.filter((p) => p.feito >= p.de).length, de: x.passos.length }; const lidoEm = agora(), selo = x.versao + '|' + lidoEm.slice(0, 16); let t = telas.get(k);
-      if (!t || t.selo !== selo) { const d = m.montar({ dados: x.dados, aba, f, agora: lidoEm, ctx }); t = { selo, corpo: JSON.stringify({ nome, vivo: true, ...d }), lidoEm, resumo: { frase: d.frase, cards: d.cards || [] } }; t.v = createHash('sha256').update(t.corpo).digest('hex').slice(0, 12); t.saida = { texto: `{"pronta":true,"v":"${t.v}","lidoEm":"${lidoEm}","tela":${t.corpo}}` }; telas.delete(k); telas.set(k, t); if (telas.size > TELAS) telas.delete(telas.keys().next().value); }
+      if (!t || t.selo !== selo) { const d = m.montar({ dados: x.dados, aba, f, agora: lidoEm, ctx }); const corpo = JSON.stringify({ nome, vivo: true, ...d }); t = { selo, lidoEm, resumo: { frase: d.frase, cards: d.cards || [] }, v: createHash('sha256').update(corpo).digest('hex').slice(0, 12) }; t.saida = { texto: `{"pronta":true,"v":"${t.v}","lidoEm":"${lidoEm}","tela":${corpo}}` }; telas.delete(k); telas.set(k, t); if (telas.size > TELAS) telas.delete(telas.keys().next().value); }
       return resumo ? { pronta: true, lidoEm: t.lidoEm, ...t.resumo } : v === t.v ? { pronta: true, igual: true, v, lidoEm } : t.saida;
     }
     const l = dosDias(m, de, ate), junta = (parte) => l.map((d) => { const g = !resumo && velho(m, d, parte) ? pedir(m, d, true, parte) : dias.get(chave(m, d, parte)) || {}; g.usado = relogio(); return g; }), base = junta(), mais = base.every((g) => g.gz) && m.precisa && !resumo ? m.precisa(aba, f) : [], extras = mais.map(junta), gs = [base, ...extras].flat(), falta = gs.filter((g) => !g.gz);
     if (falta.length) { const ruim = falta.find((g) => g.status === 401); if (ruim) throw new Falha(401, ruim.erro); if (resumo) return { pronta: false, feito: gs.length - falta.length, de: gs.length, erro: (falta.find((g) => g.erro) || {}).erro }; gs.forEach((g, i) => { if (!g.gz) pedir(m, l[i % l.length], true, mais[Math.floor(i / l.length) - 1]); });
       return { pronta: false, passos: gs.length > 14 ? [{ n: 'Dias lidos no JMS', feito: gs.length - falta.length, de: gs.length, vai: true, erro: (falta.find((g) => g.erro) || {}).erro }] : gs.map((g, i) => ({ n: dataBr(l[i % l.length]) + (i >= l.length ? ' · ' + (m.nomes || {})[mais[Math.floor(i / l.length) - 1]] : ''), feito: g.gz ? 1 : g.passo && g.passo[1] ? g.passo[0] : 0, de: g.gz ? 1 : g.passo && g.passo[1] ? Math.max(g.passo[1], g.passo[0] + 1) : 1, vai: !!g.lendo, erro: g.erro || undefined })) }; }
     const extra = m.extra ? m.extra(ctx) : '', selo = gs.map((g) => g.v).join('.') + '|' + extra + '|' + hoje, lidoEm = base.map((g) => g.em).sort()[0], k = JSON.stringify([nome, de, ate, aba, Object.entries(f).sort(), !!(resumo && m.precisa)]); let t = telas.get(k);   // com partes, o resumo é outra conta: não ocupa o lugar da tela
-    if (!t || t.selo !== selo) {
+    if (!t || t.selo !== selo) {   // guardada comprimida: 40 telas em texto aberto passavam de 100 MB
       const d = m.montar({ resumo: !!resumo, dias: base.map((g, i) => ({ dia: l[i], abrir: (parte) => abre(parte ? extras[mais.indexOf(parte)][i] : g) })), de, ate, aba, f, hoje, agora: agora(), ctx });
-      t = { selo, corpo: JSON.stringify({ nome, de, ate, max: m.periodo.max, vivo: !!m.periodo.vivo, padrao: [pd, pa], ...d }), resumo: { frase: d.frase, cards: d.cards || [] } }; t.v = createHash('sha256').update(t.corpo).digest('hex').slice(0, 12); telas.delete(k); telas.set(k, t); if (telas.size > TELAS) telas.delete(telas.keys().next().value);
+      const corpo = JSON.stringify({ nome, de, ate, max: m.periodo.max, vivo: !!m.periodo.vivo, padrao: [pd, pa], ...d }); t = { selo, corpo: aperta(corpo), resumo: { frase: d.frase, cards: d.cards || [] }, v: createHash('sha256').update(corpo).digest('hex').slice(0, 12) }; telas.delete(k); telas.set(k, t); if (telas.size > TELAS) telas.delete(telas.keys().next().value);
     }
     if (resumo) return { pronta: true, lidoEm, ...t.resumo };
     if (v === t.v) return { pronta: true, igual: true, v, lidoEm };
-    if (t.lidoEm !== lidoEm) { t.lidoEm = lidoEm; t.saida = { texto: `{"pronta":true,"v":"${t.v}","lidoEm":"${lidoEm}","tela":${t.corpo}}` }; }
+    if (t.lidoEm !== lidoEm) { t.lidoEm = lidoEm; t.saida = { texto: `{"pronta":true,"v":"${t.v}","lidoEm":"${lidoEm}","tela":${zlib.gunzipSync(t.corpo).toString()}}` }; }
     return t.saida;
   }
   const recomecar = () => { for (const g of dias.values()) { g.falhou = 0; g.erro = ''; g.status = 0; } };

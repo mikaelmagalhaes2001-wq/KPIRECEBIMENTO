@@ -24,7 +24,7 @@ module.exports = {
   async ler(api, dia, avisar) {
     const [res] = await lerUma(api, 'extravioResumo', { networkCode: SITE, dateType: 1, orgType: 3, startDate: dia, endDate: dia, mainSubCode: 'MAIN' }), a = await lerTudo(api, 'extravioDetalhe', corpo(dia)), vistos = new Set(), l = a.l.filter((r) => !vistos.has(r.id || r.orderNo) && vistos.add(r.id || r.orderNo)), ids = [...new Set(l.map((r) => txt(r.waybillNo)).filter(Boolean))];
     const dest = new Map(); for (let i = 0; i < ids.length; i += 1000) for (const r of linhasDe(await api('consolidado', { current: 1, size: 1000, dateDimension: '1', waybillNo: ids.slice(i, i + 1000), countryId: '1' }))) dest.set(txt(r.waybillNo), [txt(r.dispatchNetworkName), txt(r.receiverAgentName), txt(r.receiverProvinceName)]);
-    const h = await historico(api, ids, avisar);
+    const h = await historico(api, ids, avisar, { campos: ['scanDate', 'scanType', 'scanEmp', 'inputDept', 'transferCode', 'upOrNextStation'] });
     return { res: res ? { q: num(res.missingTotal), op: num(res.operationTotal), v: num(res.missingAmount) } : null, faltam: a.faltam,
       l: l.map((r) => { const x = rastrear(h.get(txt(r.waybillNo)) || [], txt(r.orderCreateTime)), d = dest.get(txt(r.waybillNo)) || ['', '', '']; return [txt(r.orderNo), txt(r.waybillNo), txt(r.orderFinishTime), turno(r.orderFinishTime), x.classe, x.motivo, ...d, pt(r.firstTypeName), pt(r.secondTypeName), num(r.missingAmount), num(r.responsibilityCount), txt(r.orderCreateTime), txt(r.createNetworkName), txt(r.orderSourceName), txt(r.expressTypeName), x.hora, x.tipo, x.quem, turno(x.hora)]; }) };
   },

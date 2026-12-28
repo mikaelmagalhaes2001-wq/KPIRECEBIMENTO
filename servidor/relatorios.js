@@ -31,6 +31,12 @@ const linhasDe = (d) => (Array.isArray(d) ? d : (d && d.records) || []), semNume
 function digital(s) { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return 4294967296 * (2097151 & b) + (a >>> 0); }
 async function emFila(l, juntos, f) { let i = 0; await Promise.all(Array.from({ length: Math.min(juntos, l.length) }, async () => { while (i < l.length) await f(l[i++]); })); }
 
+/** fica só com os campos pedidos de cada linha, e o texto que se repete (base, viagem, tipo) é guardado uma vez só. O JMS manda até 60 campos por linha: guardar a linha inteira de um dia passa da memória que a hospedagem tem (28/12/2026) */
+function soCampos(campos) { const tem = new Map(), um = (v) => { if (typeof v !== 'string') return v; const a = tem.get(v); if (a !== undefined) return a; if (tem.size < 2e4) tem.set(v, v); return v; }; return (r) => { const o = {}; for (const c of campos) o[c] = um(r[c]); return o; }; }
+
+/** a mesma api, que pergunta de novo quando o JMS não responde. Uma leitura são milhares de consultas: sem isto, uma que falhasse no fim jogava fora todas as outras (28/12/2026: 6.533 de 6.551 pacotes) */
+const insistir = (api, espera = 1500) => async (nome, corpo) => { for (let n = 1; ; n++) try { return await api(nome, corpo); } catch (e) { if (!(e.status === 502 && n < 4) && !(e.status === 504 && n < 2)) throw e; await new Promise((ok) => { const t = setTimeout(ok, espera * n); if (espera) t.unref(); }); } };   // unref: a espera não segura um servidor que está fechando
+
 /** uma consulta só (resumos): a lista de linhas */
 const lerUma = async (api, nome, corpo) => linhasDe(await api(nome, { current: 1, size: 100, countryId: '1', ...corpo }));
 /** quantas linhas o detalhe tem agora: consulta leve, serve de marca para saber se mudou */
@@ -62,4 +68,4 @@ async function lerJanelas(api, nome, corpo, campos, de, ate, { pega = (r) => r, 
   }
   return { l, total, faltam: Math.max(faltam, total - lidas) };
 }
-module.exports = { RELATORIOS, lerJanelas, PAGINA, lerUma, lerTudo, contar, emFila, linhasDe, digital };
+module.exports = { RELATORIOS, soCampos, insistir, lerJanelas, PAGINA, lerUma, lerTudo, contar, emFila, linhasDe, digital };

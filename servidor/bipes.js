@@ -99,7 +99,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     return guardar(k, await inteiro(api, tipo, ini), lido, fim);
   }
   // ---------- histórico de cada remessa: todos os bipes dela, em qualquer base. É a prova de que ela ainda está aqui ----------
-  const fichas = new Map(), pedindo = new Map();   // remessa -> { em, v }
+  const fichas = new Map(), pedindo = new Map(), lida = (b) => { const f = fichas.get(b); return f ? JSON.parse(f) : null; };   // remessa -> { em, ...ficha } em texto: aberta ocupa bem mais, e são até 60 mil
   async function trazer(api, l, r, tipo = '') {
     const d = { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000), bilNos: l, billType: 1 }, a = await pedirPagina(api, d), n = Number(a.total) || 0;
     if (n > PAGINA && l.length > 1) { const m = l.length >> 1; return void await Promise.all([trazer(api, l.slice(0, m), r, tipo), trazer(api, l.slice(m), r, tipo)]); }
@@ -107,10 +107,10 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     for (const x of todas) (r.get(txt(x.billNo)) || r.set(txt(x.billNo), []).get(txt(x.billNo))).push(x);
   }
   async function remessas(api, ids) {
-    const falta = ids.filter((b) => { const f = fichas.get(b); return !(f && (f.v.s || relogio() - f.em < VALE_FICHA)) && !pedindo.has(b); }), lotes = []; for (let i = 0; i < falta.length; i += POR_VEZ) lotes.push(falta.slice(i, i + POR_VEZ));
+    const falta = ids.filter((b) => { const f = lida(b); return !(f && (f.s || relogio() - f.em < VALE_FICHA)) && !pedindo.has(b); }), lotes = []; for (let i = 0; i < falta.length; i += POR_VEZ) lotes.push(falta.slice(i, i + POR_VEZ));
     const espera = new Set(ids.map((b) => pedindo.get(b)).filter(Boolean));
-    for (const l of lotes) { const p = (async () => { const r = new Map(), em = relogio(); await trazer(api, l, r); for (const b of l) { fichas.delete(b); fichas.set(b, { em, v: ficha(r.get(b) || []) }); } while (fichas.size > MAX_FICHAS) fichas.delete(fichas.keys().next().value); })().finally(() => { for (const b of l) pedindo.delete(b); }); for (const b of l) pedindo.set(b, p); espera.add(p); }
-    await Promise.all(espera); return Object.fromEntries(ids.map((b) => [b, fichas.get(b)]).filter((x) => x[1]).map(([b, f]) => [b, { em: f.em, ...f.v }]));
+    for (const l of lotes) { const p = (async () => { const r = new Map(), em = relogio(); await trazer(api, l, r); for (const b of l) { fichas.delete(b); fichas.set(b, JSON.stringify({ em, ...ficha(r.get(b) || []) })); } while (fichas.size > MAX_FICHAS) fichas.delete(fichas.keys().next().value); })().finally(() => { for (const b of l) pedindo.delete(b); }); for (const b of l) pedindo.set(b, p); espera.add(p); }
+    await Promise.all(espera); return Object.fromEntries(ids.map((b) => [b, lida(b)]).filter((x) => x[1]));
   }
   /** de onde veio cada um destes pacotes, bipados na descarga do CGE a partir de `desde` sem um caminhão conhecido (26/12/2026: "sem ID? tem que ter os dados").
       Primeiro os bipes de descarga dele em todas as bases: se o que vem antes de `desde` também é do CGE, ele não chegou agora, só passou de novo ('aqui'); se é de outra base, foi e voltou: é chegada.

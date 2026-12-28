@@ -2,7 +2,7 @@
 /* KPI RECEBIMENTO e EXPEDIDO E NÃO CHEGOU, lidos pelo servidor (somente leitura). As contas são as das páginas (public/analiserecebcore.js e public/expedido-n5qnad/core.js); aqui só muda quem lê:
    um lê, todos recebem pronto. Antes cada aparelho lia as mesmas viagens no JMS ao abrir a página.
    A página pede "o que mudou desde a última vez" e guarda; o que saiu do JMS (viagem cancelada) vem numa lista à parte. */
-const A = require('../public/analiserecebcore.js'), E = require('../public/expedido-n5qnad/core.js'), { linha } = require('./curva.js');
+const { createHash } = require('node:crypto'), A = require('../public/analiserecebcore.js'), E = require('../public/expedido-n5qnad/core.js'), { linha } = require('./curva.js');
 const MIN = 60e3, JUNTAS = 5, IDS_TECHIS = 40, MESES = 3, SEMANA = 7;
 
 /** f em cada item, n por vez. Token recusado para tudo; outro erro conta como falha e segue */
@@ -12,10 +12,10 @@ async function emFila(l, n, f) { let i = 0, falhas = 0; await Promise.all(Array.
 function criarBau(relogio) {
   const m = new Map(), idas = new Map(); let ult = 0; const hora = () => (ult = Math.max(relogio(), ult + 1));   // sempre crescente: duas gravações no mesmo instante não se confundem
   return {
-    tem: (k) => m.has(k), ler: (k) => (m.get(k) || {}).v, por(k, v) { const t = JSON.stringify(v), a = m.get(k); if (a && a.t === t) return false; m.set(k, { v, t, em: hora() }); idas.delete(k); return true; },
+    tem: (k) => m.has(k), ler: (k) => (m.get(k) || {}).v, por(k, v) { const s = createHash('sha1').update(JSON.stringify(v)).digest('base64'), a = m.get(k); if (a && a.s === s) return false; m.set(k, { v, s, em: hora() }); idas.delete(k); return true; },
     ultima: () => ult, tirar(k) { if (m.delete(k)) idas.set(k, hora()); }, chaves: () => [...m.keys()],
     /** { agora, m: [[chave, valor]], fora: [chaves] } do que mudou depois de desde, já em texto */
-    desde(desde, so = () => true) { let em = desde; const l = []; for (const [k, x] of m) { if (x.em > em) em = Math.max(em, x.em); if (x.em > desde && so(k, x.v)) l.push('[' + JSON.stringify(k) + ',' + x.t + ']'); } const fora = []; for (const [k, h] of idas) if (h > desde) { fora.push(k); em = Math.max(em, h); } return { agora: em, m: '[' + l.join() + ']', fora }; }
+    desde(desde, so = () => true) { let em = desde; const l = []; for (const [k, x] of m) { if (x.em > em) em = Math.max(em, x.em); if (x.em > desde && so(k, x.v)) l.push('[' + JSON.stringify(k) + ',' + JSON.stringify(x.v) + ']'); } const fora = []; for (const [k, h] of idas) if (h > desde) { fora.push(k); em = Math.max(em, h); } return { agora: em, m: '[' + l.join() + ']', fora }; }
   };
 }
 
