@@ -275,3 +275,13 @@ test('bipes: o servidor deixa lido o dia operacional inteiro, em pedaços, e dep
   n = 0; assert.equal(await B.manter(api), true); assert.equal(n, 0, 'acabou de ler'); agora += 30e3; await B.manter(api); assert.equal(n, 6, 'só o bloco que começou e o que acabou agora, de cada tipo');
   agora = Date.parse('2026-01-10T22:00:00Z'); dias.clear(); await B.manter(api); assert.equal(dias.size, 0, 'o dia novo começa às 22h');
 });
+
+test('bipes: os dois dias anteriores ficam prontos para o piso, e o que fechou não é perguntado de novo', async () => {
+  const { criarBipes } = require('../servidor/bipes.js'); let agora = Date.parse('2026-01-10T12:00:00Z'), n = 0; const texto = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' '), dias = new Set();
+  const B = criarBipes(() => texto(agora), () => agora, 1), api = async (_, c) => { n++; dias.add(c.startDates); return { total: 0, records: [] }; };
+  let voltas = 1; while (!(await B.anteriores(api))) voltas++; assert.equal(n, 864, '2 dias, 144 blocos, 3 tipos'); assert.equal(voltas, 72, 'aos poucos, para as TVs passarem no meio');
+  const l = [...dias].sort(); assert.deepEqual([l[0], l[l.length - 1]], ['2026-01-07 22:00:00', '2026-01-09 21:50:00'], 'o dia de agora é do manter');
+  n = 0; agora += 3600e3; assert.equal(await B.anteriores(api), true); assert.equal(n, 0, 'fechado não muda mais'); await B.ler(api, 'd', '2026-01-08 10:00:00'); assert.equal(n, 0, 'quem abre recebe da memória');
+  agora = Date.parse('2026-01-10T22:20:00Z'); dias.clear(); while (!(await B.anteriores(api))); assert.equal([...dias].sort()[0], '2026-01-09 22:00:00', 'virou o dia: só falta o que acabou agora'); assert.equal(dias.size, 144);
+  n = 0; agora += 301e3; while (!(await B.anteriores(api))); assert.ok(n > 0 && n <= 27, 'só o que ainda pode receber bipe atrasado: ' + n);
+});

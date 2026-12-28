@@ -105,8 +105,9 @@ function criarServidor(op = {}) {
     { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: somaDia(h, -29), ate: h, fins: await lerFins() })).pronta; } },   // os 30 dias que a página abre
     { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: () => exp.volta() },
     { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: 'expedido', volta: () => bipes.manter(doSistema) },
-    { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.mes() },
-    { nome: 'modulos', cada: RITMO, depoisDe: 'expedido', volta: async () => modulos.volta() }
+    { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'produtividade', volta: () => kpi.mes() },
+    { nome: 'piso', cada: 60e3, pesada: true, depoisDe: 'produtividade', volta: () => bipes.anteriores(doSistema) },
+    { nome: 'modulos', cada: RITMO, depoisDe: 'produtividade', volta: async () => modulos.volta() }
   ], { pode: () => !!cofre.atual(), relogio: op.relogio });
   let rec = { em: 0, pedido: null };
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
