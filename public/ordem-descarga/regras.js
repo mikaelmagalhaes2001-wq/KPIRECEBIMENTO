@@ -170,9 +170,9 @@
   }
   /** pacotes que contam para a tela: a carga lida no JMS ou, enquanto ela não vem, a quantidade do controle de pátio */
   const pacotes = (t) => (t.lida ? t.total : t.v.prev);
-  /** quem descarrega primeiro, na mesma regra da Fila do pátio: prioridade do controle de pátio, prioridade marcada (na ordem) e, no 'ideal', quem tem carga que precisa sair antes (depois a maior quantidade nessa saída e quem chegou antes). por: ideal | chegada | atraso | volume */
+  /** quem descarrega primeiro, na mesma regra da Fila do pátio: prioridade do controle de pátio, prioridade marcada (na ordem), origem CHV e, no 'ideal', quem tem carga que precisa sair antes (depois a maior quantidade nessa saída e quem chegou antes). por: ideal | chegada | atraso | volume */
   function ordenar(l, p, marcadas) {
-    const pr = (marcadas || []).map(up), pos = (t) => { const i = pr.indexOf(t.v.id); return t.v.prio ? -1 : i < 0 ? pr.length : i; }, chega = (a, b) => (a.v.chegou || '9').localeCompare(b.v.chegou || '9') || (a.plano || '9').localeCompare(b.plano || '9') || a.v.id.localeCompare(b.v.id);
+    const pr = (marcadas || []).map(up), pos = (t) => { const i = pr.indexOf(t.v.id); return t.v.prio ? -1 : i >= 0 ? i : pr.length + !R.daCHV(t.v); }, chega = (a, b) => (a.v.chegou || '9').localeCompare(b.v.chegou || '9') || (a.plano || '9').localeCompare(b.plano || '9') || a.v.id.localeCompare(b.v.id);
     return l.slice().sort((a, b) => pos(a) - pos(b) || !!a.v.saiuDaqui - !!b.v.saiuDaqui || (p.por === 'ideal' ? ((a.prazo && a.prazo.t) || '9').localeCompare((b.prazo && b.prazo.t) || '9') || (b.prazo ? b.prazo.q : 0) - (a.prazo ? a.prazo.q : 0) : p.por === 'atraso' ? b.dif - a.dif : p.por === 'volume' ? pacotes(b) - pacotes(a) : 0) || chega(a, b));
   }
 

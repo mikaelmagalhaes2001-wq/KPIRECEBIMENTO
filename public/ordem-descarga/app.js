@@ -19,7 +19,7 @@
   }
   const quem = (v) => `${esc(nomeV(v))} · ${esc(v.id)}${v.placas.length ? ' · ' + esc(v.placas.join(' · ')) : ''}`, traz = (t) => (t.lida && t.total ? `Traz mais para ${eLista(t.grupos.slice(0, 3).map((g) => `${esc(nomeG(g.g))} (${fmtN(g.q)})`))}.` : esc(fala(t)));
   /** por que este é o primeiro */
-  function motivo(t) { const v = t.v; if (v.prio) return 'Prioridade no controle de pátio.'; if (marcada(v)) return 'Prioridade marcada na Fila do pátio.'; const h = v.chegou ? `, às ${hora(v.chegou)} (espera há ${span(R.entre(v.chegou, agora))})` : ''; if (P.por === 'ideal' && t.prazo) return `Tem ${pac(t.prazo.q)} para sair até ${hora(t.prazo.t)}${t.perdeu ? `, além de ${fmtN(t.perdeu)} que já ${t.perdeu === 1 ? 'perdeu' : 'perderam'} a saída` : ''}.`; return P.por === 'atraso' ? (t.dif > 0 ? `É o mais atrasado: ${span(t.dif)} depois do planejado.` : 'Nenhum está atrasado; este chegou primeiro.') : P.por === 'volume' ? `É o que traz mais carga: ${pac(O.pacotes(t))}.` : `Chegou primeiro${h}.`; }
+  function motivo(t) { const v = t.v; if (v.prio) return 'Prioridade no controle de pátio.'; if (marcada(v)) return 'Prioridade marcada na Fila do pátio.'; if (R.daCHV(v)) return 'Veio do CHV: passa na frente da fila.'; const h = v.chegou ? `, às ${hora(v.chegou)} (espera há ${span(R.entre(v.chegou, agora))})` : ''; if (P.por === 'ideal' && t.prazo) return `Tem ${pac(t.prazo.q)} para sair até ${hora(t.prazo.t)}${t.perdeu ? `, além de ${fmtN(t.perdeu)} que já ${t.perdeu === 1 ? 'perdeu' : 'perderam'} a saída` : ''}.`; return P.por === 'atraso' ? (t.dif > 0 ? `É o mais atrasado: ${span(t.dif)} depois do planejado.` : 'Nenhum está atrasado; este chegou primeiro.') : P.por === 'volume' ? `É o que traz mais carga: ${pac(O.pacotes(t))}.` : `Chegou primeiro${h}.`; }
   function passo() {
     if (foco) {
       const q = (e) => r[e].map((t) => [t, O.doDestino(t, foco)]).filter((x) => x[1]).sort((a, b) => b[1] - a[1]), s = (l) => l.reduce((n, x) => n + x[1], 0), p = q('patio'), d = q('doca'), c = q('caminho'), px = c.slice().sort((a, b) => (a[0].v.esperada || '9').localeCompare(b[0].v.esperada || '9'))[0], nome = esc(nomeF(foco)), li = (rot, l) => (l.length ? `${rot} ${fmtN(s(l))} em ${carros(l.length)}` : '');
@@ -44,7 +44,7 @@
   /** tom do bloco: 1 (pouco) a 5 (muito), pela raiz para os pequenos não sumirem */
   const tom = (q) => Math.max(1, Math.min(5, Math.ceil(5 * Math.sqrt(q / Math.max(1, gr.maior)))));
   function etiquetas(t) {
-    const v = t.v, l = []; if (v.saiuDaqui) l.push(tag('s1', `Fora do pátio: a ${fmtN(v.saiuDaqui)} km`)); if (v.prio || marcada(v)) l.push(tag('pri', 'Prioridade')); if (t.dia === 'depois') l.push(tag('', 'Outro dia')); else if (t.dif > 15 && t.est !== 'feito') l.push(tag('s2', 'Atrasado ' + span(t.dif))); else if (v.chegou && t.dif < -15) l.push(tag('ok', 'Adiantado ' + span(-t.dif)));
+    const v = t.v, l = []; if (v.saiuDaqui) l.push(tag('s1', `Fora do pátio: a ${fmtN(v.saiuDaqui)} km`)); if (v.prio || marcada(v) || (t.est === 'patio' && R.daCHV(v))) l.push(tag('pri', 'Prioridade')); if (t.dia === 'depois') l.push(tag('', 'Outro dia')); else if (t.dif > 15 && t.est !== 'feito') l.push(tag('s2', 'Atrasado ' + span(t.dif))); else if (v.chegou && t.dif < -15) l.push(tag('ok', 'Adiantado ' + span(-t.dif)));
     if (v.fora) l.push(tag('s1', 'Falta no controle de pátio')); if (v.encerrada) l.push(tag('s1', 'Confira no pátio')); return l.join('');
   }
   /** horário ideal em poucas letras (no bloco): a hora do JMS; perdida, riscada com a próxima ao lado */

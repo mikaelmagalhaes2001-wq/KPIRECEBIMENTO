@@ -1,4 +1,10 @@
 'use strict';
+/* Memória: a hospedagem grátis derruba o processo que passa de 512 MB, e com ele tudo o que já foi lido. Nos mesmos limites (512 MB e 15% de um núcleo), em 28/12/2026, o Node como vem chegou a 476 MB em sete minutos e,
+   com estes ajustes, a 206 MB: menos áreas de alocação, blocos grandes devolvidos ao sistema na hora e pilha com teto. Só valem no início do processo, então ele se troca por si mesmo uma vez. */
+const AJUSTE = { MALLOC_ARENA_MAX: '2', MALLOC_MMAP_THRESHOLD_: '131072', MALLOC_TRIM_THRESHOLD_: '131072' };
+if (process.env.RENDER && !process.env.MALLOC_ARENA_MAX && typeof process.execve === 'function') {
+  try { process.execve(process.execPath, [process.execPath, '--max-old-space-size=300', '--max-semi-space-size=8', ...process.argv.slice(1)], { ...process.env, ...AJUSTE }); } catch (e) { console.log('Partida sem o ajuste de memória: ' + e.message); }
+}
 const { criarServidor } = require('./servidor/app.js');
 try { process.loadEnvFile(); } catch (_) { /* sem .env: valem as variáveis da hospedagem */ }
 

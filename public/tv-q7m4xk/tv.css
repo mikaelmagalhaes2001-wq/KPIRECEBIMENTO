@@ -64,6 +64,7 @@ main{flex:1 1 0;min-height:0;display:grid;gap:12px;grid-template-columns:minmax(
 .fila{break-inside:avoid;margin-bottom:4px;padding:3px 8px;border:1px solid var(--linha);border-left:4px solid #CBD2DA;border-radius:8px;line-height:1.25;white-space:nowrap}
 .fila i{font-style:normal;font-size:14px;font-weight:800}.fila b{font-size:17px}.fila em{font-style:normal;font-size:17px;font-weight:800}
 .fila small,.lv small{flex-basis:100%;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;column-gap:10px}.fila small{font-size:14px}.fila .placas,.lv .placas{font-weight:800;letter-spacing:.3px}
+.fila s{flex:none;align-self:center;padding:2px 6px;border-radius:6px;background:var(--jt);color:#fff;font-size:11.5px;font-weight:800;text-decoration:none}.fila s+em{flex:none}.fila.prox1 s{background:#fff;color:#0F5C2C}
 .fila.atr{border-left-color:var(--jt)}.fila.atr em{color:var(--tarde)}
 .fila.prox1{background:var(--ok);border-color:var(--ok);border-left-color:#0F5C2C;color:#fff}.fila.prox1 b,.fila.prox1 em{font-size:20px;color:#fff}
 .lv b{max-width:70%;font-size:16px;overflow:hidden;text-overflow:ellipsis}.lv em{font-style:normal;font-size:16px;font-weight:800}.lv em.sem{font-size:14px;font-weight:600;color:var(--muted)}.lv small{font-size:13px;color:var(--muted)}.lv small .placas{color:var(--ink)}
@@ -112,7 +113,7 @@ main{flex:1 1 0;min-height:0;display:grid;gap:12px;grid-template-columns:minmax(
 .parada{width:24px;height:24px;border:2px solid #fff;border-radius:7px;background:#7A8594;color:#fff;font-size:12px;font-weight:800;line-height:20px;text-align:center;box-shadow:0 1px 4px #0006}.parada.feita{background:#15803D}.parada.frente{background:#1D4ED8}
 
 /* quadro em tela cheia: chamar o próximo da fila, ou lançar na planilha quem chegou */
-#chamada{position:fixed;inset:0;z-index:2000;display:flex;align-items:center;justify-content:center;background:#780A10B8}
+#chamada{position:fixed;inset:var(--menu-topo) 0 0 var(--menu);z-index:2000;display:flex;align-items:center;justify-content:center;background:#780A10B8}
 .ch-box{flex:none;width:1500px;overflow:hidden;border:6px solid var(--jt);border-radius:26px;background:#fff;text-align:center;box-shadow:0 20px 70px #0009}
 .ch-box>div:first-child{display:flex;align-items:center;gap:28px;padding:18px 32px;background:var(--jt);color:#fff}.ch-box img{height:96px}.ch-box h2{flex:1;font-size:48px}
 .ch-item{display:grid;grid-template-columns:1fr 1.3fr .8fr;gap:18px 28px;align-items:start;padding:26px 40px 30px;border-top:2px solid #F3D5D6}

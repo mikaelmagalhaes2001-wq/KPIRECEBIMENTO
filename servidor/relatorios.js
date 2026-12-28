@@ -12,7 +12,7 @@ const RELATORIOS = {
   // falta de bipe
   faltaResumo: R('BuildSideLeakageNewNew', 'detail/center_missscan_next_sum'), faltaDetalhe: R('BuildSideLeakageNewNew', 'detail/center_missscan_next_detail', 90),
   // sacas, triagem e sorter
-  sacas: R('CirculationBagReport', 'detail/sdploopbagBuildbagDetail'), triagemResumo: R('ErrorRateStandard', 'detail/center_error_rate_new_sum'), triagemDetalhe: R('ErrorRateStandard', 'detail/center_error_rate_new_detail', 90),
+  sacas: R('CirculationBagReport', 'detail/sdploopbagBuildbagDetail'), sacaQuem: R('outPutDetail', '/smartdevice/api/rbStockChangeRecord/page'), triagemResumo: R('ErrorRateStandard', 'detail/center_error_rate_new_sum'), triagemDetalhe: R('ErrorRateStandard', 'detail/center_error_rate_new_detail', 90),
   esteira: R('SortingResultsInfo', 'detail/sdp_ass_scan_small_upper_detail'),
   // parados
   parados: R('TrackRealTimeMonitoringNew', 'detail/trajectory_monitor_detail', 90), paradosHora: R('TrackRealTimeMonitoringNew', 'detail/trajectory_monitor_update'),
@@ -48,4 +48,18 @@ async function lerTudo(api, nome, corpo, { pega = (r) => r, chave = (r) => digit
   }
   return { l: [...tem.values()], total, faltam: Math.max(0, total - tem.size) };
 }
-module.exports = { RELATORIOS, PAGINA, lerUma, lerTudo, contar, emFila, linhasDe, digital };
+/** um detalhe que o JMS filtra por horário, lido em janelas que cabem numa página: nenhuma linha volta nem some, e não é preciso reler. campos = nomes do início e do fim no corpo; de/ate = 'AAAA-MM-DD HH:MM:SS' */
+async function lerJanelas(api, nome, corpo, campos, de, ate, { pega = (r) => r, avisar, juntas = JUNTAS } = {}) {
+  const seg = (s) => Date.parse(s.replace(' ', 'T') + 'Z') / 1e3, hora = (n) => new Date(n * 1e3).toISOString().slice(0, 19).replace('T', ' '), l = []; let total = 0, lidas = 0, faltam = 0, fila = [[seg(de), seg(ate)]], topo = true;
+  while (fila.length) {
+    const prox = []; await emFila(fila, juntas, async ([a, z]) => {
+      const c = { countryId: '1', ...corpo, [campos[0]]: hora(a), [campos[1]]: hora(z) }, d = await api(nome, { ...c, current: 1, size: PAGINA }) || {}, r = linhasDe(d), t = Math.max(Number(d.total) || 0, r.length); if (topo) total = t;
+      if (r.length >= t) { for (const x of r) l.push(pega(x)); lidas += t; }
+      else if (a === z) { const u = await lerTudo(api, nome, c, { pega, leituras: 14, juntas: 2 }); for (const x of u.l) l.push(x); lidas += t; faltam += u.faltam; }
+      else { const n = Math.min(z - a + 1, Math.ceil(t / (PAGINA * 0.6))), passo = Math.ceil((z - a + 1) / n); for (let i = a; i <= z; i += passo) prox.push([i, Math.min(z, i + passo - 1)]); }
+      if (avisar) avisar(Math.min(lidas, total), total);
+    }); topo = false; fila = prox;
+  }
+  return { l, total, faltam: Math.max(faltam, total - lidas) };
+}
+module.exports = { RELATORIOS, lerJanelas, PAGINA, lerUma, lerTudo, contar, emFila, linhasDe, digital };

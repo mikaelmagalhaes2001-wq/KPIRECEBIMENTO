@@ -235,8 +235,8 @@
     const av = $('aviso'); av.hidden = e === 'ok' || e === 'lendo'; if (!av.hidden) por(av, `<span>${e === 'falta' ? 'O sistema está sem token do JMS. Basta uma pessoa colar: ele abre tudo para todos.' : 'O token do JMS venceu. Basta uma pessoa colar o novo: ele abre tudo para todos.'}</span><button type="button" class="bt" data-tk>Colar o token do JMS</button>`);
   }
 
-  // ---------- Qualidade: os números de cima de cada módulo, os mesmos da página dele ----------
-  const QUAL = ['extravios', 'avarias', 'semmov'], qual = {}, valor = (c) => { const d = (v, k) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: k, maximumFractionDigits: k }); return typeof c.v !== 'number' ? esc(c.v ?? '—') : c.u === 'r' ? 'R$ ' + d(c.v, 2) : c.u === 'p' ? d(100 * c.v, 1) + '%' : d(c.v, 0); };
+  // ---------- módulos de indicadores: os números de cima de cada módulo, os mesmos da página dele ----------
+  const QUAL = [...document.querySelectorAll('.m.mod')].map((e) => e.dataset.m), qual = {}, valor = (c) => { const d = (v, k) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: k, maximumFractionDigits: k }); return typeof c.v !== 'number' ? esc(c.v ?? '—') : c.u === 'r' ? 'R$ ' + d(c.v, 2) : c.u === 'p' ? d(100 * c.v, 1) + '%' : d(c.v, 0); };
   async function lerQual() {
     for (const n of QUAL) { const g = qual[n] || (qual[n] = { em: 0 }); if (Date.now() - g.em < (g.d && g.d.pronta ? 30e3 : 10e3)) continue; g.em = Date.now();
       try { const r = await fetch(`/api/m/${n}?resumo`, { headers: { authToken: 'sistema' }, cache: 'no-store' }), j = await r.json(); if (!r.ok) throw new Error(j.erro || 'erro ' + r.status); if (j.pronta || !(g.d && g.d.pronta)) g.d = j; g.erro = j.erro || ''; } catch (e) { g.erro = e.message; } }

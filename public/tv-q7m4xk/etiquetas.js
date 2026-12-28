@@ -8,7 +8,7 @@
   /** listas deste aparelho: { id: { v, em } }, esquecidas depois de 5 dias */
   const lembrar = (k) => { const m = ler(k, {}), lim = Date.now() - LEMBRA * 864e5; return Object.fromEntries(Object.entries(m).filter(([, x]) => x && x.em > lim)); };
   let impressas = lembrar('impressas'), fones = lembrar('fones');
-  const foneDe = (v) => R.zap((fones[v.id] || {}).v) || R.zap(v.fone), marcada = (v) => C.prioridades().map(R.up).includes(v.id), pri = (v) => v.prio || marcada(v), nova = (v) => !!v.chegou && !impressas[v.id];
+  const foneDe = (v) => R.zap((fones[v.id] || {}).v) || R.zap(v.fone), marcada = (v) => C.prioridades().map(R.up).includes(v.id), pri = (v) => v.prio || marcada(v) || R.daCHV(v), nova = (v) => !!v.chegou && !impressas[v.id];
   const temCheckin = (v) => !v.semCheckin && (v.checkin || /JMS|planilha/.test(v.fonte)), rotulo = (v) => (H.pego(v.ponto) ? 'Check-in antes de chegar' : !v.chegou ? 'Sem check-in' : temCheckin(v) ? 'Com check-in' : 'Chegou, sem check-in');
   const hora = (v) => (v.chegou ? `${v.ate ? 'no pátio às' : 'chegou'} ${quando(v.chegou)} (${v.fonte})` : v.plan ? 'combinado ' + quando(v.plan) : '');
 
@@ -26,7 +26,7 @@
       const p = marcada(v), z = foneDe(v);
       return `<tr data-id="${esc(v.id)}" class="${pri(v) ? 'pri' : ''}">${td('Ordem', i + 1 + 'º', 'n')}${td('Situação', `${pri(v) ? '<span class="tag p">Prioridade</span> ' : ''}${pri(v) && !H.pego(v.ponto) ? '' : `<span class="tag ${H.pego(v.ponto) ? 'x' : temCheckin(v) ? 'c' : 's'}">${rotulo(v)}</span>`}${v.fora ? ' <b>falta na planilha</b>' : ''}`)}${td('Viagem', `${esc(v.id)}<br><small>${esc(v.rota)}</small>`)}${td('Origem', esc(v.origem))}${td('Motorista', esc(v.motorista))}${td('Transportadora', esc([v.transp, v.veiculo].filter(Boolean).join(' · ')))}${td('Placas', v.placas.map(esc).join(' · '), 'n')}${td('Pacotes', v.prevF ? fmtN(v.prev) : '', 'n')}${td('Check-in e chegada', H.selo(v.ponto, agora) || esc(hora(v)).replace(/ \(([^)]*)\)$/, '<br><small>$1</small>'), 'h')}
         ${td('Contato', `<input inputmode="tel" aria-label="Telefone do motorista" placeholder="telefone com DDD" value="${esc((fones[v.id] || {}).v || R.foneBonito(v.fone))}">${z ? ` <a class="wa" href="https://wa.me/${z}" target="_blank" rel="noopener noreferrer">${Icone('conversa')}WhatsApp</a>` : ''}`, 'cel')}
-        ${td('Fila', `${v.prio ? '<small>prioridade da planilha</small>' : `<button data-a="prio">${p ? 'Tirar prioridade' : Icone('prioridade') + 'Priorizar'}</button>${p && np > 1 ? `<button data-a="sobe" aria-label="Subir na fila">${Icone('sobe')}</button><button data-a="desce" aria-label="Descer na fila">${Icone('desce')}</button>` : ''}`}<button data-a="uma">${Icone('imprimir')}Imprimir</button>`, 'acoes')}</tr>${fontes(v)}`;
+        ${td('Fila', `${v.prio ? '<small>prioridade da planilha</small>' : `${R.daCHV(v) && !p ? '<small>prioridade: origem CHV</small>' : ''}<button data-a="prio">${p ? 'Tirar prioridade' : Icone('prioridade') + 'Priorizar'}</button>${p && np > 1 ? `<button data-a="sobe" aria-label="Subir na fila">${Icone('sobe')}</button><button data-a="desce" aria-label="Descer na fila">${Icone('desce')}</button>` : ''}`}<button data-a="uma">${Icone('imprimir')}Imprimir</button>`, 'acoes')}</tr>${fontes(v)}`;
     }).join('') + '</tbody></table>';
   }
   const lendo = () => [['JMS', 'jms'], ['Techis', 'techis']].filter(([, k]) => est && !est.fontes[k].em && !est.fontes[k].erro).map((x) => x[0]);

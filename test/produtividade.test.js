@@ -267,3 +267,11 @@ test('piso: ensacado é o que está num lote BR, o resto é solto, e as duas par
   const r = JSON.parse(JSON.stringify(somarPiso({ [dia]: { b: [n('1', 'saca', 'BR00000000001', 'A'), n('2', 'saca', 'BR00000000001', 'B'), n('3', 'saca', 'BR00000000002', 'A'), n('4', 'dws', '', 'A'), n('5', 'rej', '', 'C'), n('6', 'sor', '', 'B'), n('7', 'des', '', 'A')], fora: [] } }, [dia], dia, [])));
   assert.deepEqual([r.total, r.porTipo.saca, r.sacas, r.porBaseE, r.porBase], [6, 3, 2, { A: 2, B: 1 }, { A: 3, B: 2, C: 1 }]); assert.deepEqual(r.lotes, [['A', 'B'], ['A']], 'saca com duas bases aparece nas duas, mas é uma só no total'); assert.equal(r.porTipo.dws + r.porTipo.rej + r.porTipo.sor, r.total - r.porTipo.saca);
 });
+
+test('bipes: o servidor deixa lido o dia operacional inteiro, em pedaços, e depois só pergunta o que ainda pode mudar', async () => {
+  const { criarBipes } = require('../servidor/bipes.js'); let agora = Date.parse('2026-01-10T01:30:00Z'), n = 0; const texto = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' '), dias = new Set();
+  const B = criarBipes(() => texto(agora), () => agora, 1), api = async (_, c) => { n++; dias.add(c.startDates.slice(0, 13)); return { total: 0, records: [] }; };
+  assert.equal(await B.manter(api), false, '21 blocos de 3 tipos não cabem numa volta'); assert.equal(await B.manter(api), false); assert.equal(await B.manter(api), true); assert.equal(n, 63); assert.deepEqual([...dias].sort(), ['2026-01-09 22', '2026-01-09 23', '2026-01-10 00', '2026-01-10 01']);
+  n = 0; assert.equal(await B.manter(api), true); assert.equal(n, 0, 'acabou de ler'); agora += 30e3; await B.manter(api); assert.equal(n, 6, 'só o bloco que começou e o que acabou agora, de cada tipo');
+  agora = Date.parse('2026-01-10T22:00:00Z'); dias.clear(); await B.manter(api); assert.equal(dias.size, 0, 'o dia novo começa às 22h');
+});

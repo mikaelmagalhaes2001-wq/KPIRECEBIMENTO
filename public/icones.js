@@ -20,6 +20,16 @@
     extravios: { f: CX, p: TAMPA, a: 'M10.200 12.700a1.850 1.850 0 1 1 2.750 1.600c-.600.350-.950.700-.950 1.350M12 18h.01' },
     avarias: { f: CX, p: 'M4 8.500l1.900-4.200a1.300 1.300 0 0 1 1.200-.8h9.800a1.300 1.300 0 0 1 1.200.8L20 8.500', a: 'M12.700 3.500l-2.200 5 3.600 3.300-3.300 3.400 2.400 5.300' },
     semmov: { f: CX, p: TAMPA, a: 'M10 12.300v4.600M14 12.300v4.600' },
+    scsc: { f: 'M3.500 14.500H9V20H3.500zM15 14.500h5.500V20H15z', p: 'M9 17.200h6', a: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM12 5v2.200l1.500.9' },
+    schub: { f: 'M3.500 14.500H9V20H3.500zM20.500 14.300a1.700 1.700 0 1 1-3.400 0 1.700 1.700 0 0 1 3.400 0zM20.500 19.700a1.700 1.700 0 1 1-3.400 0 1.700 1.700 0 0 1 3.400 0z', p: 'M9 17h3.500l4.600-2.400M12.500 17l4.600 2.400', a: 'M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM12 5v2.200l1.500.9' },
+    faltarec: { p: 'M4 4.500v8.500M7.200 4.500v8.500M10.400 4.500v8.500M13.600 4.500v8.500M16.800 4.500v8.500M20 4.500v8.500', a: 'M12 14.500V21M9 18.200l3 2.800 3-2.800' },
+    faltaexp: { p: 'M4 4.500v8.500M7.200 4.500v8.500M10.400 4.500v8.500M13.600 4.500v8.500M16.800 4.500v8.500M20 4.500v8.500', a: 'M12 21v-6.500M9 17.300l3-2.800 3 2.800' },
+    sacas: { f: 'M8 8.500c-3 2.500-4.200 5.300-4.200 8A3.500 3.500 0 0 0 7.300 20h9.400a3.500 3.500 0 0 0 3.500-3.500c0-2.700-1.200-5.500-4.200-8z', p: 'M8 8.500 6.300 4h11.400L16 8.500z', a: 'M9.300 14.300l1.900 1.900 3.500-3.800' },
+    triagem: { p: 'M12 20.500v-6.700L5.500 7.300M5 11.500V6.800h4.700', a: 'M14.700 4.700l5 5M19.700 4.700l-5 5' },
+    matriz: { f: 'M5 3.500h14A1.500 1.500 0 0 1 20.500 5v14a1.500 1.500 0 0 1-1.500 1.500H5A1.500 1.500 0 0 1 3.500 19V5A1.500 1.500 0 0 1 5 3.500z', p: 'M3.500 8.500h17', a: 'M7 17l3.200-3.200 2.500 2 4.300-4.600' },
+    saidas: { f: 'M4.700 17.500H3.500a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v11H9.300', p: 'M14.500 9.500h3.700a1 1 0 0 1 .8.400l2.300 3a1 1 0 0 1 .2.600v3a1 1 0 0 1-1 1h-.7M9.300 17.700a2.300 2.300 0 1 1-4.600 0 2.300 2.300 0 0 1 4.600 0zM19.700 17.700a2.300 2.300 0 1 1-4.600 0 2.300 2.300 0 0 1 4.600 0z', a: 'M5.500 10.500h6M9 8l2.500 2.500L9 13' },
+    docas: { f: 'M3 6.500a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v13.500H3z', p: 'M3 10h18M9 10v10M15 10v10', a: 'M5 14.500h2M11 14.500h2M17 14.500h2M11 17.500h2' },
+    consulta: { p: 'M4 5.500h13M4 10h5.500M4 14.500h4.500M4 19h7', a: 'M18.500 14.500a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM17.400 17.400l3.400 3.400' },
     token: { f: 'M12.300 15.500a4.700 4.700 0 1 1-9.400 0 4.700 4.700 0 0 1 9.400 0z', p: 'M11 12.200 20.200 3', a: 'M16.600 6.600l3.200 3.200M13.200 10l2.200 2.200' },
     // operação
     produtividade: { f: 'M4.500 18a8.500 8.500 0 1 1 15 0z', p: 'M7.200 14h.01M8.600 10.600h.01M12 9.200h.01M16.800 14h.01', a: 'M12 14.200l3.600-4.100' },
@@ -58,7 +68,7 @@
     tirar: { f: BOLA, a: 'M8.200 12h7.600' },
     sobe: { p: 'M6 15l6-6 6 6' }, desce: { p: 'M6 9l6 6 6-6' }, volta: { p: 'M19.500 12H5M11 5.800 4.800 12l6.200 6.200' }, menu: { p: 'M4 7h16M4 17h16M4 12h16' }
   };
-  const SINAL = { '🗓': 'data', '🔔': 'lancar', '⛔': 'proibido', '📡': 'sinal', '📍': 'pino', '🚚': 'adiantado', '⏳': 'descarga', '🏁': 'espera', '⏰': 'atraso', '📵': 'checkin', '📦': 'expedido', '✎': 'corrigir', '⚖': 'diferenca', '≠': 'corrigir' };
+  const SINAL = { '⭐': 'prioridade', '🗓': 'data', '🔔': 'lancar', '⛔': 'proibido', '📡': 'sinal', '📍': 'pino', '🚚': 'adiantado', '⏳': 'descarga', '🏁': 'espera', '⏰': 'atraso', '📵': 'checkin', '📦': 'expedido', '✎': 'corrigir', '⚖': 'diferenca', '≠': 'corrigir' };
   const Icone = (nome) => { const d = D[nome] || D.alerta; return `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${['f', 'p', 'a'].map((k) => (d[k] ? `<path class="${k}" d="${d[k]}"/>` : '')).join('')}</svg>`; };
   /** o desenho do módulo para a aba do navegador: o mesmo do menu, em branco no quadrado vermelho da marca, com traço mais grosso porque aparece com 16 px. Vai pronto em icons/aba-<nome>.svg */
   Icone.aba = (nome) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.5" fill="#D0202E"/><g transform="translate(2.400 2.400) scale(.8)" fill="none" stroke="#fff" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round">${['f', 'p', 'a'].map((k) => (D[nome][k] ? `<path${k === 'f' ? ' fill="#fff" fill-opacity=".25"' : ''} d="${D[nome][k]}"/>` : '')).join('')}</g></svg>`;

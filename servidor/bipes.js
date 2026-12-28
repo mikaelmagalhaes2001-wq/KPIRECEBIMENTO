@@ -4,7 +4,7 @@
    Bloco que ainda recebe bipes: pergunta só o total; se mudou, lê só o que é novo e confere a soma. Uma hora depois do fim (coletor sem rede envia mais tarde) ele não muda mais. */
 const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
 const { criarChegou } = require('./chegou.js');
-const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, MAX_FICHAS = 60e3;
+const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, CALMO = 300e3, POR_VOLTA = 24, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, MAX_FICHAS = 60e3;
 const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim(), up = (x) => txt(x).toUpperCase();
 
 /* FICHA de uma remessa, tirada do histórico inteiro (o JMS responde em português: o servidor pede lang PT). Bipe de pacote problemático não prova onde ela está: outra base registra
@@ -125,6 +125,12 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
   const conferir = criarChegou(relogio);
   return {
     remessas, deOnde,
+    /** deixa lido o dia operacional de agora (começa às 22h, no T3), do bloco mais novo para o mais antigo: quem abre a Produtividade recebe tudo da memória. O bloco que ainda enche é perguntado a cada volta; o que acabou há pouco, a cada 5 minutos */
+    async manter(api) {
+      const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), ini = d0 <= agora ? d0 : d0 - 864e5, l = [];
+      for (let t = ini; t < agora; t += BLOCO) for (const tipo of ['d', 'c', 'e']) { const g = blocos.get(tipo + hora(t)); if (!g || (!g.final && relogio() - g.visto > (agora - t - BLOCO < FOLGA ? VIVO : CALMO))) l.push([tipo, hora(t), g ? g.total : -1]); }
+      l.reverse(); const vai = l.splice(0, POR_VOLTA); await Promise.all(Array.from({ length: 4 }, async () => { while (vai.length) await this.ler(api, ...vai.shift()); })); return !l.length;   // em pedaços: o KPI e o Expedido passam no meio
+    },
     /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js) */
     chegou: (api, base, lista) => conferir((tipo, l, p) => pedirPagina(api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
     /** de = início do bloco; sabe = total que a página já tem (ou -1). Devolve { igual: true, total } ou { gz, total } */

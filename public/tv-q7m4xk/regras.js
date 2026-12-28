@@ -210,10 +210,12 @@
   const aCaminho = (l, dia, esc, hoje) => l.filter((v) => v.sit !== 'feito' && v.sit !== 'descg' && !v.naFila && v.partiu && (pertence(v, dia, esc, hoje) || (esc === 'DIA' && soDepois(v, dia) && v.plan && diaOp(v.plan) < dia && diaOp(v.plan) >= somaDia(dia, -ESQUECIDA_DIAS)))).sort((a, b) => (a.esperada || '9').localeCompare(b.esperada || '9') || (a.km === null ? 1e9 : a.km) - (b.km === null ? 1e9 : b.km) || a.id.localeCompare(b.id));
   /** onde está cada caminhão agora, uma conta só para todos os quadros: doca (do deslacre até o fim da descarga), pátio, a caminho com carga do dia e a caminho com carga de outro dia (depois) */
   function agoraNoCge(l, hoje, prioridades) { const doca = l.filter((v) => v.sit === 'descg'), vem = aCaminho(l, hoje, 'DIA', hoje), depois = vem.filter((v) => !pertence(v, hoje, 'DIA', hoje)); return { doca, patio: fila(l, prioridades), vem: vem.filter((v) => !depois.includes(v)), depois }; }
-  /** fila do pátio: prioridade da planilha, prioridade marcada na tela (na ordem) e depois quem chegou primeiro */
+  /** quem vem do CHV passa na frente da fila e gera alerta (pedido de 28/12/2026). Só a origem conta: a viagem que veio de outra base e segue para o CHV não entra. Quem está longe daqui agora também não, até voltar */
+  const daCHV = (v) => !v.saiuDaqui && /^(MG )?CHV\b/.test(up(v.origem || v.rota));
+  /** fila do pátio: prioridade da planilha, prioridade marcada na tela (na ordem), origem CHV e depois quem chegou primeiro */
   function fila(l, prioridades) {
     const pr = (prioridades || []).map(up), pos = (v) => { const p = pr.indexOf(v.id); return p < 0 ? pr.length : p; };
-    return l.filter((v) => v.naFila).sort((a, b) => (b.prio - a.prio) || pos(a) - pos(b) || !!a.saiuDaqui - !!b.saiuDaqui ||   // fez a chegada e está longe daqui agora: não dá para chamar, fica no fim até voltar
+    return l.filter((v) => v.naFila).sort((a, b) => (b.prio - a.prio) || pos(a) - pos(b) || daCHV(b) - daCHV(a) || !!a.saiuDaqui - !!b.saiuDaqui ||   // fez a chegada e está longe daqui agora: não dá para chamar, fica no fim até voltar
        (a.chegou || '9').localeCompare(b.chegou || '9') || (a.plan || '9').localeCompare(b.plan || '9') || a.id.localeCompare(b.id));
   }
   const foraDaPlanilha = (l) => l.filter((v) => v.fora);
@@ -289,6 +291,7 @@
       if (!demorado && naBase && v.chegou && min(v.chegou) > SLA_MIN) por(v, v.naFila ? 1 : 2, '🏁', `${v.naFila ? 'esperando' : 'chegou'} há {${min(v.chegou)}}: passou do limite de 3h`, min(v.chegou));
       if (naBase && v.chegou && !v.ate && v.plan && entre(v.plan, v.chegou) > 15) por(v, 3, '⏰', `chegou {${entre(v.plan, v.chegou)}} depois do combinado`);
       const hs = v.chegou ? (v.chegou.slice(0, 10) === agora.slice(0, 10) ? 'às ' : 'em ' + dm(v.chegou) + ' às ') + v.chegou.slice(11, 16) : '', chegou = v.ate ? `já estava no pátio ${hs}` : `chegou ${hs}`;
+      if (v.naFila && daCHV(v)) por(v, 1, '⭐', `prioridade: origem CHV, passa na frente da fila${v.chegou ? ' · ' + chegou : ''} · ${carga(v)}`, 2e9);
       if (v.semCheckin && v.chegou && min(v.chegou) >= SEM_CHECKIN_MIN) por(v, 1, '📵', `${chegou} (${v.fonte}) e está sem check-in há {${min(v.chegou)}}`, 8e8 + min(v.chegou));
       else if (v.naFila && !v.fora && v.sit === 'viaj') por(v, 2, '≠', `${chegou} (${v.fonte}) e a planilha ainda diz VIAJANDO`);
       if ((v.sit === 'descg' || v.sit === 'feito') && v.desl && v.desl >= desdeDia && v.enc == null && min(v.desl) >= ENC_AVISO_MIN) {   // só até a coluna ser preenchida, inclusive com 0 (18/12/2026)
@@ -310,6 +313,6 @@
     return [...m.values()];
   }
 
-  const API = { situar, carga, controleDe, acabou, fimDe, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, previsao, juntar, conta, pertence, cartoes, aCaminho, agoraNoCge, fila, foraDaPlanilha, cruzar, conhecem, durar, alertas };
+  const API = { situar, carga, controleDe, acabou, fimDe, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, previsao, juntar, conta, pertence, cartoes, aCaminho, agoraNoCge, fila, daCHV, foraDaPlanilha, cruzar, conhecem, durar, alertas };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.TV = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -7,26 +7,27 @@
   const brD = (s) => (s ? s.slice(8, 10) + '/' + s.slice(5, 7) + (s.length === 10 ? '/' + s.slice(0, 4) : '') : ''), curto = (n) => (Math.abs(n) >= 1e6 ? nd(n / 1e6, 1) + ' mi' : Math.abs(n) >= 1e4 ? nd(n / 1e3, 0) + ' mil' : Math.abs(n) >= 1e3 ? nd(n / 1e3, 1) + ' mil' : Number.isInteger(n) ? n0(n) : nd(n, n < 10 ? 1 : 0));
   // tipos de valor: n número, d decimal, p fração em %, r R$, h minutos em horas, m por milhão, dh data e hora, da data, t texto, id texto de código, tag etiqueta
   const FMT = { n: n0, d: (v) => (Math.abs(v - Math.round(v)) < 1e-6 ? n0(v) : nd(v, 1)), p: (v) => nd(v * 100, v && Math.abs(v) < .1 ? 2 : 1) + '%', r: (v) => 'R$ ' + nd(v, 2), m: n0, h: (v) => { const a = Math.abs(Math.round(v)); return (v < 0 ? '−' : '') + (a < 60 ? a + ' min' : Math.floor(a / 60) + 'h' + String(a % 60).padStart(2, '0')); }, dh: (v) => brD(v) + ' ' + v.slice(11, 16), da: (v) => (/^\d{4}-/.test(v) ? brD(v.slice(0, 10)) : v) };
-  const fmt = (u, v) => (v === null || v === undefined || v === '' ? '–' : FMT[u] ? FMT[u](v) : String(v)), num = (u) => /^[ndprmh]$/.test(u);
+  const fmt = (u, v) => (v === null || v === undefined || v === '' ? '–' : FMT[u] ? FMT[u](v) : String(v)), num = (u) => /^([ndprmh]|misto)$/.test(u);
   const S = { de: '', ate: '', aba: '', f: {}, v: '', tela: null, lidoEm: '', tab: new Map(), pedido: 0, relogio: 0, serie: 0 };
 
   // ---------- desenho ----------
   const barra = (x, y, w, h, cor, topo) => { if (h <= 0) return ''; const r = topo ? Math.min(4, w / 2, h) : 0; return `<path fill="var(--${cor})" d="M${x} ${y + h}V${y + r}${r ? `Q${x} ${y} ${x + r} ${y}` : ''}H${x + w - r}${r ? `Q${x + w} ${y} ${x + w} ${y + r}` : ''}V${y + h}Z"/>`; };
-  const passo = (max, l = 4) => { const p = 10 ** Math.floor(Math.log10(max || 1)); return [1, 2, 2.5, 5, 10].map((x) => x * p).find((x) => max / x <= l) || p * 10; };
+  const passo = (max, inteiro) => { const p = 10 ** (Math.floor(Math.log10(max || 1)) - 1); return [1, 2, 2.5, 5, 10, 20, 25, 50].map((x) => x * p).find((x) => max / x <= 4.0001 && (!inteiro || (x >= 1 && x % 1 === 0))) || Math.max(1, p * 100); };
   /** b = { tipo: 'colunas' | 'linhas', x: rótulos, nx: rótulos inteiros?, series: [{ n, v, c }], u, empilha?, meta?: { n, v } } */
   function grafico(el, b) {
     const n = b.x.length, W = Math.max(280, Math.round(el.clientWidth || 800)), L = 54, R = 12, A0 = 22, A1 = 206, H = 230, slot = (W - L - R) / n, linhas = b.tipo === 'linhas', S0 = b.series, por = b.empilha || linhas ? 1 : S0.length, larg = Math.max(2, Math.min(24, (slot - 6) / por - 2)), x0 = (i) => L + slot * (i + .5);
-    const topo = Math.max(b.meta ? b.meta.v * 1.08 : 0, ...b.x.map((_, i) => (b.empilha ? S0.reduce((s, z) => s + (z.v[i] || 0), 0) : Math.max(...S0.map((z) => z.v[i] || 0)))), b.u === 'p' ? .001 : 1), p = passo(topo), mx = Math.ceil(topo / p - 1e-9) * p, base = b.base || 0, y = (v) => A1 - (A1 - A0) * (v - base) / (mx - base), rot = (v) => (b.u === 'p' ? nd(v * 100, mx < .02 ? 1 : 0) + '%' : curto(v));
-    let s = ''; for (let v = base; v <= mx + 1e-9; v += base ? (mx - base) / 4 : p) s += `<line class="${v > base ? 'grade' : 'chao'}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 7}" y="${y(v) + 4}" text-anchor="end">${rot(v)}</text>`;
+    const topo = Math.max(b.meta ? b.meta.v * 1.08 : 0, ...b.x.map((_, i) => (b.empilha ? S0.reduce((s, z) => s + (z.v[i] || 0), 0) : Math.max(...S0.map((z) => z.v[i] || 0)))), b.u === 'p' ? .001 : 1), cheio = b.u === 'p' && S0.every((z) => z.v.every((v) => !(v > 1))) && (!b.meta || b.meta.v <= 1), teto = cheio ? Math.min(1, topo) : topo, p = passo(teto, b.u !== 'p'), mx = Math.ceil(teto / p - 1e-9) * p, base = b.base || 0, y = (v) => A1 - (A1 - A0) * (v - base) / (mx - base), rot = (v) => (b.u === 'p' ? nd(v * 100, (mx - base) < .02 || (v * 100) % 1 > 1e-6 && (v * 100) % 1 < 1 - 1e-6 ? 1 : 0) + '%' : curto(v));
+    let s = '', rotulos = ''; for (let v = base; v <= mx + 1e-9; v += base ? (mx - base) / 4 : p) s += `<line class="${v > base ? 'grade' : 'chao'}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 7}" y="${y(v) + 4}" text-anchor="end">${rot(v)}</text>`;
     const cada = Math.max(1, Math.ceil((Math.max(...b.x.map((t) => String(t).length)) * 6.6 + 8) / slot)), valores = !linhas && (b.empilha || S0.length === 1) && slot >= 34;
     for (let i = 0; i < n; i++) {
       let g = `<rect class="foco" x="${L + slot * i}" y="${A0 - 6}" width="${slot}" height="${A1 - A0 + 6}"/>`, soma = 0;
       if (!linhas) { if (b.empilha) { const c = S0.filter((z) => z.v[i] > 0); c.forEach((z, j) => { const y0 = y(soma) - (j ? 2 : 0); soma += z.v[i]; g += barra(x0(i) - larg / 2, y(soma), larg, Math.max(0, y0 - y(soma)), z.c, j === c.length - 1); }); } else S0.forEach((z, j) => { soma = z.v[i] || 0; g += barra(x0(i) - (por * (larg + 2) - 2) / 2 + j * (larg + 2), y(soma), larg, A1 - y(soma), z.c, true); }); }
-      if (valores && soma) g += `<text class="v" x="${x0(i)}" y="${y(soma) - 5}" text-anchor="middle">${b.u === 'p' ? nd(soma * 100, 1) + '%' : curto(soma)}</text>`;
+      if (valores && soma) rotulos += `<text class="v" x="${x0(i)}" y="${y(soma) - 5}" text-anchor="middle">${b.u === 'p' ? nd(soma * 100, 1) + '%' : curto(soma)}</text>`;
       s += `<g data-i="${i}">${g}<rect x="${L + slot * i}" y="0" width="${slot}" height="${H}" fill="transparent"/></g>`; if (i % cada === 0) s += `<text x="${x0(i)}" y="${A1 + 16}" text-anchor="middle">${esc(b.x[i])}</text>`;
     }
     if (linhas) for (const z of S0) { let t = []; const joga = () => { if (t.length) s += `<polyline pointer-events="none" fill="none" stroke="var(--${z.c})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${t.join(' ')}"/>`; t = []; }; z.v.forEach((v, i) => (v === null || v === undefined ? joga() : t.push(x0(i).toFixed(1) + ',' + y(v).toFixed(1)))); joga(); z.v.forEach((v, i) => { if (v !== null && v !== undefined && (n <= 31 || i === n - 1)) s += `<circle class="pt" pointer-events="none" cx="${x0(i)}" cy="${y(v)}" r="4" fill="var(--${z.c})"/>`; }); }
     if (b.meta) s += `<line class="meta" x1="${L}" x2="${W - R}" y1="${y(b.meta.v)}" y2="${y(b.meta.v)}"/>`;
+    s += rotulos;
     el.innerHTML = (S0.length > 1 || b.meta ? `<div class="lg">${S0.map((z) => `<span><i style="--k:var(--${z.c})"></i>${esc(z.n)}</span>`).join('')}${b.meta ? `<span><i class="meta"></i>${esc(b.meta.n)}: ${fmt(b.u, b.meta.v)}</span>` : ''}</div>` : '') + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(b.t || 'Gráfico')}. Os números estão na tabela da mesma tela.">${s}</svg>`;
     const svg = $('svg', el), dica = $('#dica'); let em = null; const sai = () => { if (em) em.classList.remove('on'); em = null; dica.hidden = true; };
     svg.onpointermove = svg.onpointerdown = (e) => {
@@ -59,7 +60,7 @@
   }
   const graficos = () => document.querySelectorAll('[data-gf]').forEach((el) => grafico(el, B.get(el.dataset.gf)));
   function pintar() {
-    const t = S.tela; $('#frase').textContent = t.frase || ''; $('#fontes').innerHTML = `<li>JMS · conferido às ${S.lidoEm.slice(11, 16)}</li>` + (t.fontes || []).map((x) => `<li class="${x[1] || ''}">${esc(x[0])}</li>`).join('');
+    const t = S.tela; $('#frase').textContent = t.frase || ''; $('#fontes').innerHTML = `<li>JMS${S.lidoEm ? ` · conferido às ${S.lidoEm.slice(11, 16)}` : ''}</li>` + (t.fontes || []).map((x) => `<li class="${x[1] || ''}">${esc(x[0])}</li>`).join('');
     const e = $('#erro'); e.hidden = !(t.avisos || []).length; e.textContent = (t.avisos || []).join(' ');
     const a = $('#abas'); a.hidden = (t.abas || []).length < 2; a.innerHTML = (t.abas || []).map(([id, n]) => `<button type="button" role="tab" data-aba="${esc(id)}" aria-selected="${id === t.aba}">${esc(n)}</button>`).join('');
     const f = $('#periodo'), foco = document.activeElement, dig = foco && foco.dataset && foco.dataset.q; if (!t.vivo && !f.contains(foco)) { f.de.value = t.de; f.ate.value = t.ate; }
@@ -74,6 +75,7 @@
   const url = (x = {}) => { const p = new URLSearchParams({ aba: S.aba, ...(S.de && { de: S.de, ate: S.ate }), ...x }); for (const [k, v] of Object.entries(S.f)) if (v) p.set('f.' + k, v); return '/api/m/' + mod + '?' + p; };
   async function pega(u) { let r, j; try { r = await fetch(u, { cache: 'no-store', signal: AbortSignal.timeout(90e3), headers: { authToken: 'sistema' } }); j = await r.json(); } catch (_) { throw new Error('o servidor da página não respondeu'); } if (r.status === 401) T.recusado(); if (!r.ok) throw Object.assign(new Error(j.erro || 'erro ' + r.status), { status: r.status }); return j; }
   async function ler(troca) {
+    if (local) { S.tela = root.MOD_LOCAL(S); S.lidoEm = S.tela.lidoEm || ''; $('#corpo').style.opacity = ''; $('#periodo').hidden = !S.tela.cards; Carga.por('mod', [{ n: 'Dados do JMS', feito: 1, de: 1 }], true); return pintar(); }   // a página monta a própria tela, sem leitura automática
     clearTimeout(S.relogio); const eu = ++S.serie; if (troca) { S.v = ''; if (S.tela) $('#corpo').style.opacity = .45; }
     let depois = RITMO; try {
       const j = await pega(url({ v: S.v })); if (eu !== S.serie) return;
@@ -87,6 +89,7 @@
   async function excel() {
     const b = $('#xls'); b.disabled = true; b.dataset.t = b.innerHTML; b.textContent = 'Montando a planilha…';
     try {
+      if (root.MOD_EXCEL) return await root.MOD_EXCEL();
       await root.comExcel(); const wb = new root.ExcelJS.Workbook(), nomes = new Set(), NF = { n: '#,##0', d: '#,##0.0', p: '0.00%', r: 'R$ #,##0.00', m: '#,##0', h: '[h]:mm', dh: 'dd/mm/yyyy hh:mm', da: 'dd/mm/yyyy' }, dt = (v) => new Date(Date.UTC(+v.slice(0, 4), v.slice(5, 7) - 1, +v.slice(8, 10), +(v.slice(11, 13) || 0), +(v.slice(14, 16) || 0)));
       const folha = (t, cols, l, tot) => { let n = t.replace(/[\\/?*[\]:]/g, ' ').slice(0, 28).trim() || 'Dados', i = 2; const n1 = n; while (nomes.has(n.toLowerCase())) n = n1 + ' ' + i++; nomes.add(n.toLowerCase()); const w = wb.addWorksheet(n, { views: [{ state: 'frozen', ySplit: 1 }] }), c = (u, x) => { const v = valor(x); return v === null || v === undefined ? null : u === 'h' ? v / 1440 : (u === 'dh' || u === 'da') && /^\d{4}-/.test(v) ? dt(v) : v; }; w.columns = cols.map(([h, u]) => ({ header: h, width: Math.min(46, Math.max(11, h.length + 3)), style: NF[u] ? { numFmt: NF[u] } : {} })); w.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } }; w.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF212529' } }; for (const r of l) w.addRow(r.slice(0, cols.length).map((x, i) => c(cols[i][1], x))); if (tot) w.addRow(tot.map((x, i) => c(cols[i][1], x))).font = { bold: true }; w.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: cols.length } }; };
       const vai = (x) => { if (x.k === 'tab' && x.l.length) { folha(x.t || 'Tabela', x.cols, x.l, x.tot); if (x.det) folha(x.t + ' passos', [x.cols[0], ...x.det.map((t) => [t, 't'])], x.l.flatMap((r) => (r[x.cols.length] || []).map((d) => [r[0], ...d]))); } else if (x.k === 'dupla') x.l.forEach(vai); else if (x.k === 'barras' && x.l.length) folha(x.t, [['Item', 't'], ['Valor', x.u || 'n'], ['Detalhe', 't']], x.l.map((r) => [r[0], r[1], r[2] ?? ''])); else if (x.k === 'graf' && x.x.length) folha(x.t, [['Quando', 't'], ...x.series.map((s) => [s.n, x.u || 'n'])], x.x.map((q, i) => [(x.nx || x.x)[i], ...x.series.map((s) => s.v[i])])); };
@@ -97,7 +100,7 @@
   }
 
   // ---------- montagem da página ----------
-  const titulo = document.title.replace(/ · CGE$/, ''), vivo = document.body.dataset.vivo !== undefined;
+  const titulo = document.title.replace(/ · CGE$/, ''), vivo = document.body.dataset.vivo !== undefined, local = document.body.dataset.local !== undefined;
   document.body.insertAdjacentHTML('afterbegin', `<header class="barra"><div><h1>${esc(document.body.dataset.titulo || titulo)}</h1><p id="frase"></p></div><ul id="fontes" aria-label="Fontes"></ul></header><p id="erro" class="erro" role="alert" hidden></p><form id="periodo" class="per filtros">${vivo ? '' : '<label>De<input type="date" name="de" required></label><label>Até<input type="date" name="ate" required></label><button type="button" data-r="ontem">Ontem</button><button type="button" data-r="7">7 dias</button><button type="button" data-r="mes">Mês até ontem</button>'}<span id="mais" style="display:contents"></span><span class="sp"></span><button type="button" id="xls">${root.Icone('planilha')}Baixar Excel</button></form><nav class="ir" id="abas" role="tablist" aria-label="Partes do módulo" hidden></nav><div id="corpo"></div><details class="notas" hidden><summary>De onde vem cada número</summary><div id="notas"></div></details><div id="dica" role="tooltip" hidden></div>`);
   const dia = (n) => { const d = new Date(Date.now() - 3 * 3600e3 + n * 864e5); return d.toISOString().slice(0, 10); }, periodo = $('#periodo');
   const muda = (de, ate) => { if (!de || !ate) return; if (de > ate) [de, ate] = [ate, de]; S.de = de; S.ate = ate; S.tab.clear(); ler(true); };
@@ -112,5 +115,5 @@
   $('#corpo').addEventListener('input', (e) => { const id = e.target.dataset.q; if (id) { const st = S.tab.get(id); st.q = e.target.value; st.p = 0; refaz(id); } });
   $('#xls').onclick = excel; let lg = 0; addEventListener('resize', () => { clearTimeout(lg); lg = setTimeout(() => S.tela && graficos(), 150); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ler(); }); T.aoMudar(() => ler());
-  Carga.espera(['mod']); root.Mod = { ler, S, pega, fmt, esc }; ler();
+  Carga.espera(['mod']); root.Mod = { ler, S, pega, fmt, esc }; if (root.MOD_PRONTO) root.MOD_PRONTO(); ler();
 })(window);

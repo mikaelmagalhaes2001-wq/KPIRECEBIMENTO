@@ -24,7 +24,7 @@ async function lerLinhas(api) {
   const erros = [], um = async (f) => { try { return await paginas(f); } catch (e) { if (e.status === 401) throw e; erros.push(e); return { l: [], inteira: false }; } };
   const s = await um((current, size) => api(LINHAS_SEC, { current, size, isEnable: 1, timeType: 1, startDate: '', endDate: '', queryAll: 1, transportType: 2, startCode: BASE }));
   const p = await um((current, size) => api(LINHAS_PRI, { current, size, isEnable: 1 })), linhas = [];
-  for (const r of s.l) { const h = hora(r.plannedDepartureTime), para = semHtml(r.endName); if (String(r.startCode) === BASE && ligada(r) && h && para) linhas.push(cadastro(r, { tipo: 'S', hora: h, para, serve: [para] })); }
+  for (const r of s.l) { const h = hora(r.plannedDepartureTime), para = semHtml(r.endName); if (String(r.startCode) === BASE && ligada(r) && h && para) linhas.push(cadastro(r, { tipo: 'S', hora: h, para, serve: [para], ...(String(r.vehiclelineType) === '5' ? { propria: true } : {}) })); }   // modo 5: a base busca por conta própria e o JMS não cria viagem (em 28/12/2026, 22 linhas assim e nenhuma viagem delas)
   for (const r of p.l) {
     const ps = PARADAS.map((n) => ({ c: txt(r['stop' + n + 'NetworkCode']), n: semHtml(r['stop' + n + 'NetworkName']), h: hora(r['stop' + n + 'PlannedDepartureTime']) })).filter((x) => x.c), i = ps.findIndex((x) => x.c === BASE);
     if (i < 0 || i >= ps.length - 1 || !ps[i].h || !ligada(r)) continue;

@@ -221,3 +221,13 @@ test('Gestão do Recebimento: os mesmos números da TV, e cada tabela soma o dia
   const P = await pede('aba=pendencias'), at = R.aCaminho(R.juntar(e, agora), hoje, 'DIA', hoje).filter((x) => x.atrasado); assert.deepEqual(tab(P, 'Atrasados').l.map((x) => x[0]).sort(), at.map((x) => x.id).sort()); assert.equal(P.cards.find((x) => x.t.startsWith('Atrasados')).v, at.length, 'uma conta só');
   for (const x of ['tempos', 'nada']) assert.ok((await pede('aba=' + x)).blocos.length); assert.doesNotMatch(JSON.stringify([g, O, V, P]), /motorista"|\b\d{11}\b/); const n = await pede('aba=geral&f.dia=ontem&f.turno=T1'); assert.match(n.frase, /turno T1/);
 });
+
+test('TV: caminhão do CHV que chega passa na frente da fila e gera alerta de prioridade', () => {
+  const v = (id, m) => ({ id, prio: false, naFila: true, origem: 'SP GRU', rota: 'GRU-CGE', chegou: '2026-12-23 08:00:00', plan: '2026-12-23 08:00:00', saiuDaqui: 0, ...m }), chv = (id, m) => v(id, { origem: 'MG CHV', rota: 'CHV-CGE-1400-1', ...m }), ids = (l, p) => R.fila(l, p).map((x) => x.id);
+  assert.deepEqual(ids([v('A'), chv('B', { chegou: '2026-12-23 10:00:00' }), chv('C', { chegou: '2026-12-23 09:00:00' })]), ['C', 'B', 'A'], 'entre dois do CHV, quem chegou antes');
+  assert.deepEqual(ids([v('A'), chv('B'), v('P', { prio: true }), v('M')], ['M']), ['P', 'M', 'B', 'A'], 'o que uma pessoa marcou continua antes');
+  assert.deepEqual(ids([v('A'), chv('B', { chegou: '2026-12-23 07:00:00', saiuDaqui: 12 })]), ['A', 'B'], 'marcou a chegada e está longe daqui: espera voltar'); assert.deepEqual(ids([v('A'), chv('B', { naFila: false })]), ['A'], 'a caminho não entra');
+  assert.equal(R.daCHV(v('X', { origem: 'SP RBP', rota: 'RBP-CGE-CHV-0400-1' })), false, 'vai para o CHV, não veio de lá'); assert.equal(R.daCHV(v('X', { origem: '', rota: 'CHV-CGE1400(1)' })), true); assert.equal(R.daCHV(v('X', { origem: 'chv' })), true);
+  const l = R.juntar(cheio.dados, R.agoraBR()), hoje = R.diaOp(R.agoraBR()), alvo = R.fila(l, []).pop(), avisos = () => R.alertas(l, hoje, hoje, R.agoraBR()).filter((x) => x.ic === '⭐'); assert.equal(avisos().length, 0);
+  Object.assign(alvo, { origem: 'MG CHV', saiuDaqui: 0 }); const a1 = avisos(); assert.deepEqual([a1.length, a1[0].id, a1[0].sev], [1, alvo.id, 1]); assert.match(a1[0].d, /prioridade: origem CHV/); assert.equal(R.alertas(l, hoje, hoje, R.agoraBR())[0].ic, '⭐', 'é o primeiro da lista');
+});

@@ -200,7 +200,9 @@ function criarTv(op, Falha) {
   function jaEstavam(dia) { if (!recebidos) return { pronto: false, l: [] }; if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); return { pronto: dia in recebidos.ver().dias, l: recebidos.jaEstavam(dia) }; }
   /** a mesma leitura que a tela da TV recebe, para o módulo gerencial. Os dados só são abertos quando mudam */
   let aberto = { versao: '', dados: null }; function leituraDeAgora() { const rec = recebidos ? recebidos.ver() : null, x = leitura('estado', rec); if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); if (!x.completa) return x; if (!versao) montar(); if (aberto.versao !== versao) aberto = { versao, dados: JSON.parse(texto) }; return { completa: true, versao, dados: aberto.dados }; }
-  return { tratar, recomecar, jaEstavam, vigiar, leituraDeAgora };
+  /** o que a Ordem de descarga usa (linhas, saídas, horários ideais, embarques e grupos), para o Plano de docas: nenhuma leitura a mais no JMS */
+  let daOrdem = { versao: '', dados: null }; function ordemDeAgora() { const x = leitura('ordem', null); if (!x.completa) return x; if (!ordem.versao) montarOrdem(); if (daOrdem.versao !== ordem.versao) daOrdem = { versao: ordem.versao, dados: JSON.parse(ordem.texto) }; return { completa: true, versao: ordem.versao, dados: daOrdem.dados }; }
+  return { tratar, recomecar, jaEstavam, vigiar, leituraDeAgora, ordemDeAgora };
 }
 
 module.exports = { criarTv };

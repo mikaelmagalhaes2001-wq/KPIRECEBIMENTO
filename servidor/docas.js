@@ -33,6 +33,11 @@ function doArquivo(segredo) {
   const t = decifrar(PLANO, segredo); if (!t) return null; const { g, b } = JSON.parse(zlib.inflateRawSync(Buffer.from(t, 'base64')).toString('utf8'));
   return { grupos: Object.fromEntries(Object.entries(g).map(([k, x]) => [k, { doca: x.doca }])), bases: Object.fromEntries(Object.entries(b).map(([k, x]) => [k, { g: x }])) };
 }
+/** o plano inteiro, para o módulo Plano de docas: { grupos: { grupo: { doca, h: ['HH:MM'], est } }, seg: { base: segmento }, linhas: { doca: linha de esteira } }. O horário daqui só serve para comparar com o do JMS, que é o que vale */
+function plano(segredo) {
+  const t = decifrar(PLANO, segredo); if (!t) return null; const o = JSON.parse(zlib.inflateRawSync(Buffer.from(t, 'base64')).toString('utf8'));
+  return { grupos: Object.fromEntries(Object.entries(o.g).map(([k, x]) => [k, { doca: x.doca, est: x.e || '', h: (String(x.h || '').match(/\d{1,2}:\d{2}/g) || []).map((h) => h.padStart(5, '0')).sort() }])), seg: o.s || {}, linhas: o.l || {} };
+}
 /** a do Feishu só acrescenta base que a corrigida não tem, e só em grupo que ainda existe nela */
 function completar(certa, feishu) {
   if (!certa || !feishu) return certa || feishu; const curto = (b) => norm(b).replace(/MG$/, ''), tem = new Set(Object.keys(certa.bases).map(curto)), nome = new Map(Object.keys(certa.grupos).map((g) => [norm(g), g])), bases = Object.assign({}, certa.bases);
@@ -51,4 +56,4 @@ function criarDocas(cfg) {
   };
   return async () => { let f = null; try { f = await doFeishu(); } catch (e) { if (!certa) throw e; } return completar(certa, f); };
 }
-module.exports = { criarDocas, cifrar, decifrar, montar, tabela, completar, doArquivo };
+module.exports = { criarDocas, cifrar, decifrar, montar, tabela, completar, doArquivo, plano };

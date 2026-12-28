@@ -97,7 +97,7 @@
   function patio() {
     const q = R.fila(l, C.prioridades()), pr = new Set(C.prioridades()), el = $('vivoCorpo'); $('vivoPag').textContent = q.length ? `${q.length} na fila` : '';
     const chegou = (v) => (v.chegou ? `${v.ate ? 'no pátio às' : 'chegou'} ${dmhm(v.chegou)} · ${v.fonte}${v.semCheckin ? ', sem check-in' : ''}` : 'sem hora de chegada');
-    por(el, q.length ? '<div class="cabe">' + q.map((v, i) => `<div class="fila ${i ? '' : 'prox1'} ${v.chegou && R.entre(v.chegou, agora) > R.SLA_MIN ? 'atr' : ''}"><div class="fq"><p><i>${i ? i + 1 + 'º' : 'PRÓXIMO'}</i><b>${v.prio || pr.has(v.id) ? Icone('prioridade') : ''}${esc(v.origem || v.id)}</b><em>${v.chegou ? (v.ate ? '≥ ' : '') + ha(v.chegou) : ''}</em><u>${esc(v.id)}</u></p><small>${placas(v)}<b>${esc(R.carga(v))}</b></small></div>${H.selo(v.ponto, agora, true) || `<small><span>${esc(chegou(v))}</span></small>`}</div>`).join('') + '</div>' : `<p class="vazio">${lendoTechis() ? 'Lendo quem já chegou…' : 'Ninguém na fila.'}</p>`);
+    por(el, q.length ? '<div class="cabe">' + q.map((v, i) => `<div class="fila ${i ? '' : 'prox1'} ${v.chegou && R.entre(v.chegou, agora) > R.SLA_MIN ? 'atr' : ''}"><div class="fq"><p><i>${i ? i + 1 + 'º' : 'PRÓXIMO'}</i><b>${(v.prio || pr.has(v.id)) && !R.daCHV(v) ? Icone('prioridade') : ''}${esc(v.origem || v.id)}</b>${R.daCHV(v) ? '<s>PRIORIDADE</s>' : ''}<em>${v.chegou ? (v.ate ? '≥ ' : '') + ha(v.chegou) : ''}</em><u>${esc(v.id)}</u></p><small>${placas(v)}<b>${esc(R.carga(v))}</b></small></div>${H.selo(v.ponto, agora, true) || `<small><span>${esc(chegou(v))}</span></small>`}</div>`).join('') + '</div>' : `<p class="vazio">${lendoTechis() ? 'Lendo quem já chegou…' : 'Ninguém na fila.'}</p>`);
     caber(el, 0.6);
   }
   let abrirNoMapa = M.pedido(); const viagemNoMapa = M.viagemPedida();
@@ -119,7 +119,7 @@
   // ---------- recebido por turno ----------
   function turnos() {
     const el = $('horas'), W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
-    const L = [['DIA', W < 420 ? 'Dia' : 'Dia todo', ''], ['T1', 'T1', '06h às 13h'], ['T2', 'T2', '13h às 22h'], ['T3', 'T3', '22h às 06h']], v = L.map(([k]) => R.cartoes(l, dia, k, hoje, C.recebidos())), mx = Math.max(1, ...v.map((x) => x.previsto));
+    const L = [['DIA', W < 420 ? 'Dia' : 'Dia todo', ''], ['T1', 'T1', '06h às 13h'], ['T2', 'T2', '13h às 22h'], ['T3', 'T3', '22h às 06h']], v = L.map(([k]) => R.cartoes(l, dia, k, hoje, C.recebidos())), mx = Math.max(1, ...v.flatMap((x) => [x.previsto, x.recebido]));
     const topo = 52, pe = 50, alt = H - topo - pe, base = topo + alt, vao = 18, passo = (W - vao) / 4, g = passo * 0.86, w = g / 2 - 3, tam = Math.max(12, Math.min(26, w / 2.9));
     const t = (x, y, s, cls, anc, st) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="${cls}" text-anchor="${anc || 'middle'}"${st ? ` style="${st}"` : ''}>${s}</text>`, r = (x, y, a, b, cor) => `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${a.toFixed(1)}" height="${b.toFixed(1)}" rx="3" fill="${cor}"/>`;
     let s = r(4, 5, 12, 12, 'var(--previsto)') + t(22, 16, 'previsto', 'leg', 'start') + r(110, 5, 12, 12, 'var(--ok)') + t(128, 16, 'recebido', 'leg', 'start') + (W > 480 ? t(206, 16, '% = do previsto, o que já entrou', 'leg', 'start') : '');
@@ -168,7 +168,7 @@
   function quadro(titulo, itens, rodape, falas, ativo) {
     if (M.emUso()) return; const el = $('chamada'), eu = ++vez, fecha = () => { if (eu === vez) el.hidden = true; }, espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
     el.innerHTML = `<div class="ch-box"><div><img src="logo-jt.png" alt="J&amp;T Express"><h2>${esc(titulo)}</h2></div>${itens.map((v) => `<div class="ch-item"><div class="ch-nome"><small>Motorista</small><b>${esc(v.motorista || 'não informado')}</b><span>${esc(v.transp || 'transportadora não informada')}</span></div><div class="ch-placa"><small>Placa</small>${(v.placas.length ? v.placas : ['— — —']).map((p) => `<b>${esc(p)}</b>`).join('')}</div><div><small>Viagem</small><b>${esc(v.id)}</b><span>${esc(nome(v))}</span></div><div><small>Pacotes</small><b>${v.prev ? fmtN(v.prev) : '—'}</b></div></div>`).join('')}<p>${esc(rodape)}</p></div>`;
-    el.hidden = false; const cx = el.firstElementChild; cx.style.zoom = ''; if (!celular()) cx.style.zoom = Math.min(1.6, innerWidth * 0.94 / 1500, innerHeight * 0.92 / cx.offsetHeight) || 1;
+    el.hidden = false; const cx = el.firstElementChild; cx.style.zoom = ''; if (!celular()) cx.style.zoom = Math.min(1.6, el.clientWidth * 0.94 / 1500, el.clientHeight * 0.92 / cx.offsetHeight) || 1;
     Promise.race([Promise.all([espera(QUADRO_MIN), ...falas]), espera(QUADRO_MAX)]).then(fecha);
     if (ativo) { const t = setInterval(() => { if (eu !== vez || el.hidden) clearInterval(t); else if (!ativo()) { clearInterval(t); fecha(); } }, 500); }
   }
@@ -188,6 +188,13 @@
     f.forEach((v) => avisados.add(chave(v))); lembrado = C.agoraMs(); if (!vem.length) return; V.campainha();
     V.falar([CHAMA, ...vem.slice(0, 5).flatMap((v) => ['Atualize a planilha. Veículo que está vindo para cá.', V.rota(v.rota || v.origem), 'Viagem', V.soletrar(v.id) + '.']), ...(vem.length > 5 ? [`E mais ${vem.length - 5} fora da planilha.`] : [])], ainda(vem));
   }
+  /** chegou caminhão do CHV: campainha, quadro na tela e voz, uma vez por caminhão no dia. O alerta fica na lista enquanto ele espera */
+  function prioridadeCHV() {
+    if (!est.fontes.jms.em || (celular() && !V.ligado())) return; let f = ler('falados', {}); if (f.dia !== hoje) f = { dia: hoje, k: {} };
+    const q = R.fila(l, C.prioridades()).filter((v) => R.daCHV(v) && !f.k['⭐' + v.id]); if (!q.length || !quadroLivre()) return; const vs = q.slice(0, 3), ativo = () => vs.some((v) => { const x = existe(v.id); return x && x.naFila; });
+    V.campainha(); const fala = V.falar([CHAMA + ' Prioridade na descarga.', ...vs.flatMap((v) => ['Chegou veículo de', V.soletrar('CHV') + '.', ...(v.placas[0] ? ['Placa', V.soletrar(v.placas[0]) + '.'] : []), 'Viagem', V.soletrar(v.id) + '.']), 'Descarregar primeiro.'], ativo);
+    quadro('Prioridade: chegou caminhão do CHV', vs, 'Origem CHV passa na frente da fila de descarga', [fala], ativo); for (const v of vs) f.k['⭐' + v.id] = 1; gravar('falados', f);
+  }
   /** veículo concluído na planilha: anuncia e chama o próximo da fila */
   function concluidos() {
     if (!est.fontes.planilha.em) return; const agoraF = l.filter((v) => v.sit === 'feito' && v.fim && R.entre(v.fim, agora) <= 180);
@@ -206,7 +213,7 @@
   function falarAlertas(todos) {
     if (!V.ligado() || !est.fontes.planilha.em) return; let f = ler('falados', {}); if (f.dia !== hoje) f = { dia: hoje, k: {} }; let mudou = false;
     for (const a of todos) {
-      const k = a.ic + a.id; if (a.ic === '🔔' || f.k[k]) continue;   // fora da planilha é falado com a faixa
+      const k = a.ic + a.id; if (a.ic === '🔔' || a.ic === '⭐' || f.k[k]) continue;   // estes dois têm o aviso deles
       const v = existe(a.id); if (!v) continue;
       if (a.ic === '≠') { if (!avisarChegada([v], () => { const x = existe(a.id); return !!x && x.sit === 'viaj'; })) continue; }
       else { if (a.ic === '📵') V.campainha(); if (!V.falar(['Atenção.', a.nome + '.', 'Viagem', V.soletrar(a.id) + '.', (a.ic !== '⛔' || v.sit === 'problema') && FRASE[a.ic] ? FRASE[a.ic] : duracoes(a.d) + '.'], () => R.alertas(l, hoje, hoje, agora).some((b) => b.ic === a.ic && b.id === a.id))) break; }
@@ -222,7 +229,7 @@
     if (parada('jms')) d = Object.assign({}, d, { jms: Object.fromEntries(Object.entries(d.jms).map(([k, v]) => [k, Object.assign({}, v, { prev: '', atraso: 0 })])) });   // previsão do JMS parado não serve
     l = R.juntar(d, agora);
     $('diaTxt').textContent = `${dia === hoje ? 'hoje' : 'dia'} ${dm(dia)}`; $('dia').classList.toggle('outro', dia !== hoje); $('dPrev').disabled = dia < hoje; $('dNext').disabled = dia > hoje;
-    fontes(); concluidos(); foraDaPlanilha(); kpis(); patio(); aCaminho(); alertas(); turnos();
+    fontes(); prioridadeCHV(); concluidos(); foraDaPlanilha(); kpis(); patio(); aCaminho(); alertas(); turnos();
   }
   window.TokenJms.aoMudar(() => perguntar());   // colado pelo menu ou em outra aba
   let rodando = false;
