@@ -5,7 +5,7 @@
    Quanto cada volta levou fica em ver(), só com tempos: é assim que se sabe quanto a hospedagem aguenta. */
 const PASSO = 1000, DESCANSO = 3e3, FALHOU = 15e3;
 
-/** tarefas = [{ nome, cada: ms, volta(): Promise, pesada?, depoisDe?: nome }]; op = { pode(): tem token?, relogio? } */
+/** tarefas = [{ nome, cada: ms, volta(): Promise, pesada?, depoisDe?: nome ou nomes }]; op = { pode(): tem token?, relogio? } */
 function criarVigia(tarefas, op) {
   const agora = op.relogio || Date.now, T = tarefas.map((t) => Object.assign({ indo: null, inicio: 0, proxima: 0, voltas: 0, em: 0, durou: 0, ritmo: 0, falhas: 0, erro: '' }, t)), achar = (n) => T.find((t) => t.nome === n); let relogio = null;
   function andar(t) {
@@ -17,7 +17,7 @@ function criarVigia(tarefas, op) {
   /** uma olhada: põe para andar o que já passou da hora. Volta false = ainda lendo, tenta de novo logo */
   function olhar() {
     if (!op.pode()) return; const t0 = agora();
-    for (const t of T) { if (t.indo || t0 < t.proxima || (t.depoisDe && !achar(t.depoisDe).voltas) || (t.pesada && T.some((x) => x.pesada && x.indo))) continue; andar(t); }
+    for (const t of T) { if (t.indo || t0 < t.proxima || [].concat(t.depoisDe || []).some((n) => !achar(n).voltas) || (t.pesada && T.some((x) => x.pesada && x.indo))) continue; andar(t); }
   }
   /** outro token: tudo de novo já */
   const recomecar = () => { for (const t of T) t.proxima = 0; };

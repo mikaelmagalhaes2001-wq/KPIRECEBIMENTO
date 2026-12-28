@@ -2,18 +2,20 @@
 /* KPI RECEBIMENTO e EXPEDIDO E NÃO CHEGOU, lidos pelo servidor (somente leitura). As contas são as das páginas (public/analiserecebcore.js e public/expedido-n5qnad/core.js); aqui só muda quem lê:
    um lê, todos recebem pronto. Antes cada aparelho lia as mesmas viagens no JMS ao abrir a página.
    A página pede "o que mudou desde a última vez" e guarda; o que saiu do JMS (viagem cancelada) vem numa lista à parte. */
-const { createHash } = require('node:crypto'), A = require('../public/analiserecebcore.js'), E = require('../public/expedido-n5qnad/core.js'), { linha } = require('./curva.js');
+const { createHash } = require('node:crypto'), A = require('../public/analiserecebcore.js'), E = require('../public/expedido-n5qnad/core.js'), { linha } = require('./curva.js'), { parte, juntar } = require('./pedacos.js'), VIRGULA = parte(',');
 const MIN = 60e3, JUNTAS = 5, IDS_TECHIS = 40, MESES = 3, SEMANA = 7;
 
 /** f em cada item, n por vez. Token recusado para tudo; outro erro conta como falha e segue */
 async function emFila(l, n, f) { let i = 0, falhas = 0; await Promise.all(Array.from({ length: Math.min(n, l.length) }, async () => { while (i < l.length) { const x = l[i++]; try { await f(x); } catch (e) { if (e.status === 401) { i = l.length; throw e; } falhas++; } } })); return falhas; }
 
-/** o que as páginas guardam, com a hora em que cada coisa mudou */
-function criarBau(relogio) {
+/** o que as páginas guardam, com a hora em que cada coisa mudou. pesado = cada coisa já fica comprimida (pedacos.js) */
+function criarBau(relogio, pesado = false) {
   const m = new Map(), idas = new Map(); let ult = 0; const hora = () => (ult = Math.max(relogio(), ult + 1));   // sempre crescente: duas gravações no mesmo instante não se confundem
   return {
-    tem: (k) => m.has(k), ler: (k) => (m.get(k) || {}).v, por(k, v) { const s = createHash('sha1').update(JSON.stringify(v)).digest('base64'), a = m.get(k); if (a && a.s === s) return false; m.set(k, { v, s, em: hora() }); idas.delete(k); return true; },
+    tem: (k) => m.has(k), ler: (k) => (m.get(k) || {}).v, por(k, v) { const t = JSON.stringify(v), s = createHash('sha1').update(t).digest('base64'), a = m.get(k); if (a && a.s === s) return false; m.set(k, { v, s, em: hora(), z: pesado ? parte(`[${JSON.stringify(k)},${t}]`) : null }); idas.delete(k); return true; },
     ultima: () => ult, tirar(k) { if (m.delete(k)) idas.set(k, hora()); }, chaves: () => [...m.keys()],
+    /** as partes comprimidas do que mudou depois de desde, com as vírgulas */
+    partes(desde) { const l = []; for (const x of m.values()) if (x.em > desde) { if (l.length) l.push(VIRGULA); l.push(x.z); } return l; },
     /** { agora, m: [[chave, valor]], fora: [chaves] } do que mudou depois de desde, já em texto */
     desde(desde, so = () => true) { let em = desde; const l = []; for (const [k, x] of m) { if (x.em > em) em = Math.max(em, x.em); if (x.em > desde && so(k, x.v)) l.push('[' + JSON.stringify(k) + ',' + JSON.stringify(x.v) + ']'); } const fora = []; for (const [k, h] of idas) if (h > desde) { fora.push(k); em = Math.max(em, h); } return { agora: em, m: '[' + l.join() + ']', fora }; }
   };
@@ -45,6 +47,8 @@ function criarKpi(op) {
   return {
     /** hoje: a cada volta */
     async volta() { const h = hoje(), r = await faixa(h, h, Infinity, !hojeEm); await techis(correndo); faltas = r.falhas; hojeEm = agora(); return !r.falhas; },
+    /** só a semana: é ela que o KPI precisa para abrir */
+    async semana() { if (!inteiro) await this.mes(); return !!inteiro; },
     /** aos poucos, do mais novo ao mais velho: a semana (é como o KPI abre) e os três últimos meses. Mês relido depois de 10 dias do fim não muda mais */
     async mes() {
       const h = hoje(); if (!inteiro) { const de = A.somaDia(h, -SEMANA), r = await faixa(de, h, 30), l = [...lido.keys()].length; semana = [l, l + r.faltam]; if (r.faltam || (r.falhas && ++tentou < 4)) return false; await techis((v) => v.dia && v.dia >= de); inteiro = de; return false; }
@@ -60,7 +64,7 @@ function criarKpi(op) {
 
 /** op = { api, chegou(base, lista), planilha() -> Map ID -> { deslacre, fim }, relogio? } */
 function criarExp(op) {
-  const agora = op.relogio || Date.now, serie = agora().toString(36), bau = criarBau(agora), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], conferiu = 0;
+  const agora = op.relogio || Date.now, serie = agora().toString(36), bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], conferiu = 0;
   const br = () => E.agoraBR(agora()), api = (c, rota, { q, corpo } = {}) => op.api(c, corpo || q), V = (id) => bau.ler('v:' + id);
   const com = (t, m) => { const x = m.get(t.id.toUpperCase()) || {}; return E.comPlanilha(Object.assign({}, t, { deslPlan: x.deslacre || '', fimPlan: x.fim || '', enc: 0 }), br()); };
   return {
@@ -74,7 +78,8 @@ function criarExp(op) {
       const ruins = await E.conferir({ viagens, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [Math.max(0, Math.max(confere[1], n) - n), Math.max(confere[1], n)]; } }); confere = [0, 0];
       faltas = falhas + ruins; em = conferiu = agora(); return !faltas;
     },
-    ver(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, d = bau.desde(cheio ? 0 : marca.ate), pronta = em > 0; return `{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":${pronta ? d.m : '[]'},"fora":${JSON.stringify(d.fora)}}`; },
+    /** gzip da resposta, montado com as partes que já estavam comprimidas */
+    gz(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, desde = cheio ? 0 : marca.ate, pronta = em > 0, d = bau.desde(desde, () => false); return juntar([parte(`{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":[`), ...(pronta ? bau.partes(desde) : []), parte(`],"fora":${JSON.stringify(d.fora)}}`)]); },
     pronta: () => em > 0, estado: () => `${em}|${bau.ultima()}`
   };
 }

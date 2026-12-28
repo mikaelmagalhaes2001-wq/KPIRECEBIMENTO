@@ -14,6 +14,11 @@ test('vigia: no ritmo de cada módulo, sem volta em cima de volta, e só com tok
   soltar.pop()(true); await respira(); await passa(4e3); assert.equal(andou.b, 2); soltar.pop()(true); await respira(); v.recomecar(); await passa(0); assert.equal(andou.a, 2, 'token novo: tudo de novo já');
 });
 
+test('vigia: quem depende de duas espera a primeira volta das duas', async () => {
+  let t = 1e6, n = 0, pronta = false; const v = criarVigia([{ nome: 'a', cada: 5e3, volta: async () => true }, { nome: 'b', cada: 5e3, volta: async () => pronta }, { nome: 'c', cada: 5e3, depoisDe: ['a', 'b'], volta: async () => { n++; } }], { pode: () => true, relogio: () => t }), passa = async () => { t += 6e3; v.olhar(); await respira(); };
+  await passa(); await passa(); assert.equal(n, 0, 'b ainda está lendo'); pronta = true; await passa(); await passa(); assert.equal(n, 1);
+});
+
 test('vigia: falha não para o resto e fica anotada', async () => {
   let t = 1e6, n = 0; const v = criarVigia([{ nome: 'x', cada: 5e3, volta: async () => { n++; throw new Error('JMS fora do ar'); } }], { pode: () => true, relogio: () => t }); v.olhar(); await respira(); assert.equal(v.ver().x.falhas, 1); assert.match(v.ver().x.erro, /fora do ar/);
   t += 10e3; v.olhar(); await respira(); assert.equal(n, 1); t += 6e3; v.olhar(); await respira(); assert.equal(n, 2, 'tenta de novo depois de 15 s');
@@ -22,6 +27,13 @@ test('vigia: falha não para o resto e fica anotada', async () => {
 test('baú: só o que mudou depois da última vez, e o que saiu', () => {
   const b = criarBau(() => 1000), tudo = b.desde(0); assert.equal(tudo.m, '[]'); assert.equal(b.por('v:1', { q: 1 }), true); assert.equal(b.por('v:2', { q: 2 }), true); const um = b.desde(0); assert.deepEqual(JSON.parse(um.m), [['v:1', { q: 1 }], ['v:2', { q: 2 }]]);
   assert.equal(b.por('v:1', { q: 1 }), false, 'igual não conta como mudança'); assert.equal(b.desde(um.agora).m, '[]'); b.por('v:2', { q: 3 }); b.tirar('v:1'); const d = b.desde(um.agora); assert.deepEqual([JSON.parse(d.m), d.fora], [[['v:2', { q: 3 }]], ['v:1']]);
+});
+
+test('pedaços: juntar partes já comprimidas dá o mesmo gzip do texto inteiro, com a soma de verificação certa', () => {
+  const { parte, juntar, somar, crcSemZlib } = require('../servidor/pedacos.js'), zlib = require('node:zlib'), textos = ['{"a":[', '', ',', 'ação “é”', 'x'.repeat(70000), JSON.stringify(Array.from({ length: 9000 }, (_, i) => ['88800' + i, i % 7])), ']}'], tudo = textos.join('');
+  const g = juntar(textos.map(parte)); assert.equal(zlib.gunzipSync(g).toString(), tudo); assert.ok(g.length < tudo.length / 4); assert.equal(juntar([]).length > 0 && zlib.gunzipSync(juntar([])).toString(), '');
+  const a = Buffer.from('um texto'), b = Buffer.from('e outro, mais comprido, com ç'); assert.equal(somar(crcSemZlib(a), crcSemZlib(b), b.length), crcSemZlib(Buffer.concat([a, b]))); assert.equal(crcSemZlib(Buffer.from('123456789')), 0xcbf43926);
+  const x = Buffer.from(g); x[x.length - 6] ^= 1; assert.throws(() => zlib.gunzipSync(x), 'soma errada é recusada: se a conta falhasse, o teste veria');
 });
 
 let falso, srv, base; const pega = async (r, o) => { const x = await fetch(base + r, o); return { status: x.status, j: await x.json() }; }, COM = { headers: { authToken: TOKEN } };

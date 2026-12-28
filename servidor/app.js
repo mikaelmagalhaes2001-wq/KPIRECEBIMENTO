@@ -100,14 +100,15 @@ function criarServidor(op = {}) {
   const doSistema = lerCom(SISTEMA), daPlanilha = async () => (lerREC ? horarios((await planilha()).linhas) : new Map()), kpi = criarKpi({ api: doSistema, techis: lerTechis, relogio: op.relogio }), exp = criarExp({ api: doSistema, planilha: () => daPlanilha().catch(() => new Map()), chegou: (base, l) => bipes.chegou(doSistema, base, l), relogio: op.relogio });
   const firme = insistir(doSistema), emMassa = criarConsulta(firme, Falha);
   const modulos = criarModulos({ api: firme, agora: agoraDe, relogio: op.relogio, lista: op.modulos || LISTA_MOD, ctx: { tv, plano: planoDeDocas(secret), docas: lerDocas, unidades: unidades.abrir(op.secret), techis: lerTechis && ((ids) => lerTechis.veiculos(ids)) } }, Falha);
+  const TELAS = ['produtividade', 'semana'];   // depois de reiniciar, primeiro o que o Início e o KPI precisam para abrir
   const vigia = criarVigia([
     { nome: 'tv', cada: 5e3, volta: async () => tv.vigiar() },
     { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: somaDia(h, -29), ate: h, fins: await lerFins() })).pronta; } },   // os 30 dias que a página abre
     { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: () => exp.volta() },
     { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: 'expedido', volta: () => bipes.manter(doSistema) },
-    { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'produtividade', volta: () => kpi.mes() },
-    { nome: 'piso', cada: 60e3, depoisDe: 'produtividade', volta: () => bipes.anteriores(doSistema) },
-    { nome: 'modulos', cada: RITMO, depoisDe: 'produtividade', volta: async () => modulos.volta() }
+    { nome: 'semana', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.semana() }, { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'semana', volta: () => kpi.mes() },
+    { nome: 'piso', cada: 60e3, depoisDe: TELAS, volta: () => bipes.anteriores(doSistema) },
+    { nome: 'modulos', cada: RITMO, depoisDe: TELAS, volta: async () => modulos.volta() }
   ], { pode: () => !!cofre.atual(), relogio: op.relogio });
   let rec = { em: 0, pedido: null };
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
@@ -190,7 +191,7 @@ function criarServidor(op = {}) {
       if (u.pathname === '/api/pronto/kpi' || u.pathname === '/api/pronto/exp') {   // o que mudou desde a última vez que este aparelho perguntou
         await entrar(); const ate = Number(u.searchParams.get('desde') || 0), serie = u.searchParams.get('serie') || '', nome = u.pathname.slice(12), o = nome === 'kpi' ? kpi : exp; if (!Number.isFinite(ate) || ate < 0) throw new Falha(400, 'pedido inválido'); vigia.olhar();
         const chave = [nome, ate, serie, o.estado()].join('|'), feito = prontas.get(chave); if (feito && o.pronta()) return responder(req, res, 200, feito);   // muita gente abrindo junto: o mesmo texto, comprimido uma vez só
-        const j = { texto: o.ver({ ate, serie }) }; if (o.pronta() && j.texto.length > 50e3) { prontas.set(chave, j); if (prontas.size > 4) prontas.delete(prontas.keys().next().value); } return responder(req, res, 200, j);
+        const j = o.gz ? { gz: Promise.resolve(o.gz({ ate, serie })) } : { texto: o.ver({ ate, serie }) }; if (o.pronta() && (o.gz || j.texto.length > 50e3)) { prontas.set(chave, j); if (prontas.size > 4) prontas.delete(prontas.keys().next().value); } return responder(req, res, 200, j);
       }
       if (u.pathname.startsWith('/api/m/')) {   // a tela pronta de um módulo de indicadores (sempre com a leitura do sistema, a mesma para todos)
         await entrar(); vigia.olhar(); const q = u.searchParams, f = {}; for (const [k, v] of q) if (/^f\.[a-z]{1,12}$/.test(k) && v.length <= 80) f[k.slice(2)] = v;
