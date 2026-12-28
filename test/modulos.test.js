@@ -22,9 +22,19 @@ test('motor: a tela é montada uma vez só e guardada comprimida; muda de hora s
 });
 
 test('motor: conferir se mudou não espera a leitura longa dos outros', async () => {
-  let t = 1e6, solta, vezes = 0; const curto = { nome: 'curto', periodo: { vivo: true }, marca: async () => { vezes++; return 'a'; }, ler: async () => 1, montar: () => ({ frase: 'f' }) }, longo = { nome: 'longo', periodo: { max: 5, padrao: () => ['2026-03-07', '2026-03-09'] }, marca: async () => 'a', ler: () => new Promise((ok) => { solta = ok; }), montar: () => ({ frase: 'g' }) };
+  let t = 1e6, solta, vezes = 0, marca = 'a', lidas = 0; const curto = { nome: 'curto', periodo: { vivo: true }, marca: async () => { vezes++; return marca; }, ler: async () => ++lidas, montar: () => ({ frase: 'f' }) }, longo = { nome: 'longo', periodo: { max: 5, padrao: () => ['2026-03-07', '2026-03-09'] }, marca: async () => 'a', ler: () => new Promise((ok) => { solta = ok; }), montar: () => ({ frase: 'g' }) };
   const M = criarModulos({ api: null, agora: () => HOJE, relogio: () => t, lista: [curto, longo] }, Falha); M.ver('curto'); await passa(); await passa(); assert.equal(vezes, 1); M.ver('longo'); await passa(); assert.equal(M.estado().lendo, 2);
-  t += 31e3; M.ver('curto'); await passa(); assert.equal(vezes, 2, 'conferiu com as duas vagas de leitura ocupadas'); solta(1);
+  t += 31e3; M.ver('curto'); await passa(); assert.equal(vezes, 2, 'conferiu com as duas vagas de leitura ocupadas'); assert.equal(lidas, 1); marca = 'b'; t += 31e3; M.ver('curto'); await passa(); await passa(); assert.equal(lidas, 2, 'mudou: releu sem esperar vaga'); solta(1);
+});
+
+test('motor: a aba curta de um não espera todos os dias da aba longa de outro', async () => {
+  const solta = [], lidos = [], faz = (nome) => ({ nome, periodo: { max: 5, padrao: () => ['2026-03-06', '2026-03-09'] }, marca: async () => 'a', ler: (_, dia) => { lidos.push(nome + dia.slice(8)); return new Promise((ok) => solta.push(ok)); }, montar: () => ({ frase: 'f' }) }), M = criarModulos({ api: null, agora: () => HOJE, relogio: () => 1e6, lista: [faz('longa'), faz('curta')] }, Falha);
+  M.ver('longa'); M.ver('curta', { de: '2026-03-09', ate: '2026-03-09' }); await passa(); assert.deepEqual(lidos, ['longa06', 'longa07']); solta[0](1); await passa(); await passa(); assert.equal(lidos[2], 'curta09');
+});
+
+test('motor: leitura incompleta é refeita sozinha, com espera cada vez maior, mesmo sem mudar no JMS', async () => {
+  let t = 1e6, lidos = 0, faltam = 3; const m = { nome: 'x', periodo: { vivo: true }, marca: async () => 'a', ler: async () => { lidos++; return { faltam }; }, montar: ({ dias }) => ({ frase: dias[0].abrir().faltam + ' a menos' }) }, M = criarModulos({ api: null, agora: () => HOJE, relogio: () => t, lista: [m] }, Falha), anda = async (min) => { t += min * 60e3; M.volta(); for (let i = 0; i < 4; i++) await passa(); return lidos; };
+  assert.equal(await anda(0), 1); assert.equal(await anda(4), 1); assert.equal(await anda(2), 2, 'refez aos 5 minutos'); assert.equal(await anda(6), 2); faltam = 9; assert.equal(await anda(5), 3); assert.equal(M.ver('x').texto.includes('3 a menos'), true, 'a nova veio pior: fica a anterior'); faltam = 0; assert.equal(await anda(21), 4); assert.equal(await anda(300), 4, 'completa: não relê mais');
 });
 
 test('leitura longa: a consulta que o JMS não respondeu é refeita, sem perder as outras; token recusado não insiste', async () => {

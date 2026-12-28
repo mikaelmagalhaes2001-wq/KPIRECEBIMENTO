@@ -44,7 +44,7 @@ async function descargas(api, dia, avisar, ctx, d) {
 }
 
 // ---------- telas ----------
-const TOM = { [R.PZ.ok]: ['Respeitou', 'ok'], [R.PZ.no]: ['Não respeitou', 'mau'], [R.PZ.na]: ['Sem prova', ''] }, SIT = { atrasado: ['Atrasado', 'mau'], 'no prazo': ['No prazo', 'ok'], 'sem medição': ['Sem prova', ''], 'sem registro': ['Sem registro', 'des'] }, mh = (h) => (h === null || h === undefined ? null : Math.round(h * 60)), tipoTempo = (t) => (t === 'exato' ? '' : t || ''), V = (r) => r.valor;
+const TOM = { [R.PZ.ok]: ['Respeitou', 'ok'], [R.PZ.no]: ['Não respeitou', 'mau'], [R.PZ.na]: ['Sem prova', ''] }, SIT = { atrasado: ['Atrasado', 'mau'], 'no prazo': ['No prazo', 'ok'], 'sem medição': ['Sem prova', ''], 'sem registro': ['Sem registro', 'des'] }, mh = (h) => (h === null || h === undefined ? null : Math.round(h * 60)), tipoTempo = (t) => (t === 'exato' ? 'exata' : t || ''), V = (r) => r.valor;
 const prazoTxt = (x) => x.deslacre || '', como = (x) => [x.deslacre ? '' : R.janela(x), x.como].filter(Boolean).join(' · ');
 function contra(L) {
   const S = R.separar(L), C = S.contra, o = C.outrasTotal, g = (t, n, l) => ({ k: 'tab', t, lim: 15, cols: [[n, 't'], ['Avarias', 'n', { barra: true }], ['%', 'p'], ['Valor', 'r']], l: l.map((x) => [x.nome, x.n, razao(x.n, S.n), x.valor]) });

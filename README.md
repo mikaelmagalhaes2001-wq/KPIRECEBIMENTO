@@ -188,7 +188,7 @@ Sem as três do Feishu a página funciona só com os horários do JMS.
 
 **Memória:** o plano grátis do Render derruba o processo que passa de 512 MB, e com ele tudo o que já foi lido. Por isso o `server.js`, quando está no Render, se troca por si mesmo uma vez com os ajustes de memória (até 300 MB de dados abertos). De cada linha do JMS fica só o campo que a conta usa (`soCampos`, em `servidor/relatorios.js`), e as telas prontas ficam comprimidas. Medido em 28/12/2026 com esses limites, a leitura completa correndo e todas as abas abertas de minuto em minuto: até 180 MB de dados abertos e 360 MB no total. Antes disso, o mesmo teste derrubava o servidor aos 19 minutos.
 
-**Consulta que falha:** nos módulos de indicadores, a consulta que o JMS não responde é refeita até três vezes, sem perder o que a leitura já trouxe.
+**Consulta que falha:** nos módulos de indicadores, a consulta que o JMS não responde é refeita até três vezes, sem perder o que a leitura já trouxe. Se mesmo assim o dia vier incompleto, a tela avisa e o servidor refaz a leitura sozinho em 5 minutos, depois em 10, 20 e assim até 2 horas; se a nova vier pior, fica a anterior.
 
 Sem as duas da Techis a chegada apurada fica com a hora do pátio, e a TV fica sem posição nem previsão dos caminhões. Sem `TV_CHAVE` a TV fica desligada; sem `MAPBOX_TOKEN` ela funciona sem o fundo do mapa e sem o caminho pela estrada.
 
