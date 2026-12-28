@@ -285,7 +285,7 @@
       if (v.encerrada) por(v, 2, '📡', 'a Techis encerrou a viagem sem registrar a chegada: conferir onde está', 4);
       else if (v.sit === 'viaj' && !v.chegou && v.sinal > SEM_SINAL_MIN && v.eta.vencida) por(v, 3, '📡', `sem sinal há {${v.sinal}}: era para chegar em ${dm(v.eta.h)} às ${v.eta.h.slice(11, 16)}`);
       if (v.checkinLonge) por(v, 1, '📍', `tem check-in, mas o rastreador mostra o caminhão a ${v.checkinLonge} km`, 8e8);
-      if (!v.fora && !naBase && v.sit !== 'feito' && v.plan && diaOp(v.plan) > hoje && conta(v) && pertence(v, hoje, 'DIA', hoje)) por(v, 1, '🚚', `adiantado: era para ${dm(v.plan)}, chega hoje · ${milhar(v.prev)} pacotes entraram na previsão`, 5e8);
+      if (!v.fora && !naBase && v.sit !== 'feito' && v.plan && diaOp(v.plan) > hoje && conta(v) && pertence(v, hoje, 'DIA', hoje)) por(v, 1, '🚚', `adiantado: era para ${dm(v.plan)} às ${v.plan.slice(11, 16)}${v.plan.slice(0, 10) <= hoje ? `, que já é o dia ${dm(diaOp(v.plan))} (vira às 22h)` : ''}, e chega antes · ${milhar(v.prev)} pacotes entraram na previsão de hoje`, 5e8);
       const desde = v.ini || v.chegou, demorado = v.sit === 'descg' && !!desde && min(desde) > RECEB_MAX_MIN;
       if (demorado) por(v, 1, '⏳', `descarregando há {${min(desde)}}: mais de 3 horas${v.ini ? '' : ' (desde a chegada)'}`, 1e6 + min(desde));
       if (!demorado && naBase && v.chegou && min(v.chegou) > SLA_MIN) por(v, v.naFila ? 1 : 2, '🏁', `${v.naFila ? 'esperando' : 'chegou'} há {${min(v.chegou)}}: passou do limite de 3h`, min(v.chegou));
