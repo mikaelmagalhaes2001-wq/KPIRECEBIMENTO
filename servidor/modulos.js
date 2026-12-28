@@ -10,12 +10,12 @@
    Os dados de cada dia ficam comprimidos, com um teto de memória: o que ninguém abre há mais tempo sai primeiro e é relido se alguém pedir. */
 const zlib = require('node:zlib'), { createHash } = require('node:crypto');
 const { somaDia } = require('../public/analiserecebcore.js');
-const TETO = 90 * 2 ** 20, TELAS = 40, ERRO_ESPERA = 20e3, VISTO = 30e3, VELHO = 10 * 60e3, FECHADO = 3 * 3600e3, DIA = /^\d{4}-\d{2}-\d{2}$/;
+const TETO = 90 * 2 ** 20, TELAS = 40, ERRO_ESPERA = 20e3, VISTO = 30e3, VELHO = 5 * 60e3, FECHADO = 15 * 60e3, CONFERE = 2, DIA = /^\d{4}-\d{2}-\d{2}$/;
 const diasEntre = (de, ate) => { const l = []; for (let d = de; d <= ate && l.length < 400; d = somaDia(d, 1)) l.push(d); return l; };
 
 /** op = { api, agora: () => 'AAAA-MM-DD HH:MM:SS', relogio, lista: [módulos], ctx } */
 function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha) {
-  const M = new Map(lista.map((m) => [m.nome, m])), dias = new Map(), telas = new Map(), fila = []; let rodando = 0, usado = 0, numero = 0;
+  const M = new Map(lista.map((m) => [m.nome, m])), dias = new Map(), telas = new Map(), fila = []; let rodando = 0, conferindo = 0, usado = 0, numero = 0;
   const chave = (m, dia, parte) => m.nome + '|' + dia + (parte ? '|' + parte : ''), aperta = (t) => zlib.gzipSync(t, { level: 3 }), abre = (g) => JSON.parse(zlib.gunzipSync(g.gz).toString()), padrao = (m) => (m.periodo.vivo ? ['agora', 'agora'] : m.periodo.padrao(agora().slice(0, 10))), dosDias = (m, de, ate) => (m.periodo.vivo ? ['agora'] : diasEntre(de, ate));
   /** de quanto em quanto tempo vale perguntar de novo ao JMS se o dia mudou: os recentes a cada volta, os antigos quase nunca */
   const ritmo = (m, dia) => { if (m.ritmo) return m.ritmo(dia, agora().slice(0, 10)); if (dia === 'agora') return VISTO; const h = agora().slice(0, 10); return dia >= somaDia(h, -1) ? VISTO : dia >= somaDia(h, -3) ? VELHO : FECHADO; };
@@ -24,13 +24,19 @@ function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha
     const texto = JSON.stringify(dados), novo = createHash('sha256').update(texto).digest('hex').slice(0, 12); if (novo !== g.selo) { usado -= g.gz ? g.gz.length : 0; g.gz = aperta(texto); usado += g.gz.length; g.selo = novo; g.v = ++numero; }
     if (usado > TETO) for (const [k, x] of [...dias].sort((a, b) => a[1].usado - b[1].usado)) { if (usado <= TETO) break; if (x === g || x.lendo || !x.gz) continue; usado -= x.gz.length; dias.delete(k); }
   }
-  async function trabalhar(m, dia, g, parte) {
+  const falhou = (m, dia, g, e) => { g.erro = e.message; g.status = e.status; g.visto = relogio() - Math.max(0, ritmo(m, dia) - ERRO_ESPERA); g.falhou = relogio(); };
+  /** dia já lido: só pergunta se mudou. Vai numa fila à parte, para não esperar as leituras longas (28/12/2026: com muita aba pesada aberta, uma tela ficou 14 minutos sem conferir) */
+  async function conferir(x) {
+    const { m, dia, g } = x; g.lendo = true;
+    try { const marca = await m.marca(api, dia, ctx); if (marca === g.marca) { g.em = agora(); g.visto = relogio(); g.erro = ''; } else { x.mudou = marca; fila.push(x); } } catch (e) { falhou(m, dia, g, e); } finally { g.lendo = false; }
+  }
+  async function trabalhar({ m, dia, g, parte, mudou }) {
     g.lendo = true;
     try {
-      const avisar = (feito, de) => { g.passo = [feito, de]; }, pai = parte && dias.get(chave(m, dia)), marca = parte ? pai.selo : await m.marca(api, dia, ctx);
+      const avisar = (feito, de) => { g.passo = [feito, de]; }, pai = parte && dias.get(chave(m, dia)), marca = parte ? pai.selo : mudou !== undefined ? mudou : await m.marca(api, dia, ctx);
       if (!g.gz || marca !== g.marca) { g.passo = [0, 0]; guardar(g, parte ? await m.partes[parte](api, dia, avisar, ctx, abre(pai)) : await m.ler(api, dia, avisar, ctx)); g.marca = marca; }
       g.em = agora(); g.visto = relogio(); g.erro = '';
-    } catch (e) { g.erro = e.message; g.status = e.status; g.visto = relogio() - Math.max(0, ritmo(m, dia) - ERRO_ESPERA); g.falhou = relogio(); }
+    } catch (e) { falhou(m, dia, g, e); }
     finally { g.lendo = false; g.passo = null; }
   }
   /** põe na fila; urgente = tem alguém esperando na tela: passa na frente e pode andar junto com a leitura de rotina */
@@ -39,12 +45,16 @@ function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha
     const i = fila.findIndex((x) => x.g === g); if (i >= 0) { if (urgente && !fila[i].urgente) { fila[i].urgente = true; fila.sort((a, b) => b.urgente - a.urgente); } return g; }
     if (g.falhou && relogio() - g.falhou < ERRO_ESPERA) return g; fila.push({ m, dia, g, parte, urgente: !!urgente }); fila.sort((a, b) => b.urgente - a.urgente); andar(); return g;
   }
-  function andar() { while (fila.length && rodando < (fila[0].urgente ? 2 : 1)) { const x = fila.shift(); rodando++; trabalhar(x.m, x.dia, x.g, x.parte).finally(() => { rodando--; andar(); }); } }
+  const leve = (x) => !!x.g.gz && !x.parte && x.mudou === undefined, tirar = (serve) => { const i = fila.findIndex(serve); return i < 0 ? null : fila.splice(i, 1)[0]; };
+  function andar() {
+    for (let x; conferindo < CONFERE && (x = tirar((y) => leve(y) && ritmo(y.m, y.dia) <= VISTO) || tirar(leve));) { conferindo++; conferir(x).finally(() => { conferindo--; andar(); }); }
+    for (let x; (x = fila.find((y) => !leve(y))) && rodando < (x.urgente ? 2 : 1);) { tirar((y) => y === x); rodando++; trabalhar(x).finally(() => { rodando--; andar(); }); }
+  }
   const velho = (m, dia, parte) => { const g = dias.get(chave(m, dia, parte)); return !g || (!g.lendo && (parte ? !g.gz || g.marca !== dias.get(chave(m, dia)).selo : relogio() - g.visto >= ritmo(m, dia))); };
 
   /** uma volta do vigia: confere o período que cada módulo mostra ao abrir. false = ainda tem coisa a ler */
   function volta() { let falta = false; for (const m of M.values()) if (!m.direto) for (const d of dosDias(m, ...padrao(m)).reverse()) { if (velho(m, d)) pedir(m, d); const g = dias.get(chave(m, d)); if (!g.gz && !g.erro) falta = true; }
-    if (!falta && !fila.length && !rodando) adiantar(); return !falta; }
+    if (!falta && !rodando && fila.every(leve)) adiantar(); return !falta; }
   /** com tudo em dia e ninguém esperando, lê uma das partes pesadas do período padrão, do dia mais novo para o mais antigo: quem abrir a aba já encontra pronta */
   function adiantar() { for (const m of M.values()) if (!m.direto) for (const p of m.adiantar || []) for (const d of dosDias(m, ...padrao(m)).reverse()) if ((dias.get(chave(m, d)) || {}).gz && velho(m, d, p) && usado < TETO * 0.8) { const g = pedir(m, d, false, p); if (g.lendo) return; } }
   const dataBr = (d) => (d === 'agora' ? 'Situação de agora' : d.split('-').reverse().slice(0, 2).join('/'));
@@ -73,6 +83,6 @@ function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha
     return t.saida;
   }
   const recomecar = () => { for (const g of dias.values()) { g.falhou = 0; g.erro = ''; g.status = 0; } };
-  return { ver, volta, recomecar, estado: () => ({ dias: dias.size, mb: Math.round(usado / 2 ** 20), fila: fila.length }), tem: (n) => M.has(n) };
+  return { ver, volta, recomecar, estado: () => ({ dias: dias.size, mb: Math.round(usado / 2 ** 20), fila: fila.length, lendo: rodando, conferindo }), tem: (n) => M.has(n) };
 }
 module.exports = { criarModulos, diasEntre };

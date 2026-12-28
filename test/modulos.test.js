@@ -21,6 +21,12 @@ test('motor: a tela é montada uma vez só e guardada comprimida; muda de hora s
   t += 60e3; hora = '2026-03-10 09:01:00'; M.volta(); await passa(); await passa(); const b = JSON.parse(M.ver('x').texto); assert.deepEqual([b.lidoEm, b.v, b.tela.blocos, vezes], [hora, v, [7], 1]);
 });
 
+test('motor: conferir se mudou não espera a leitura longa dos outros', async () => {
+  let t = 1e6, solta, vezes = 0; const curto = { nome: 'curto', periodo: { vivo: true }, marca: async () => { vezes++; return 'a'; }, ler: async () => 1, montar: () => ({ frase: 'f' }) }, longo = { nome: 'longo', periodo: { max: 5, padrao: () => ['2026-03-07', '2026-03-09'] }, marca: async () => 'a', ler: () => new Promise((ok) => { solta = ok; }), montar: () => ({ frase: 'g' }) };
+  const M = criarModulos({ api: null, agora: () => HOJE, relogio: () => t, lista: [curto, longo] }, Falha); M.ver('curto'); await passa(); await passa(); assert.equal(vezes, 1); M.ver('longo'); await passa(); assert.equal(M.estado().lendo, 2);
+  t += 31e3; M.ver('curto'); await passa(); assert.equal(vezes, 2, 'conferiu com as duas vagas de leitura ocupadas'); solta(1);
+});
+
 test('leitura longa: a consulta que o JMS não respondeu é refeita, sem perder as outras; token recusado não insiste', async () => {
   const { insistir } = require('../servidor/relatorios.js'), falha = (status) => Object.assign(new Error('x'), { status }), conta = (l) => { let n = 0; const f = insistir(async () => { const e = l[n++]; if (e) throw falha(e); return n; }, 0); return f; };
   assert.equal(await conta([502, 502, 0])(), 3); assert.equal(await conta([504, 0])(), 2); await assert.rejects(conta([502, 502, 502, 502, 0])(), { status: 502 }); await assert.rejects(conta([504, 504, 0])(), { status: 504 }); await assert.rejects(conta([401, 0])(), { status: 401 });
