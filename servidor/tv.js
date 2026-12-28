@@ -84,11 +84,13 @@ function criarTv(op, Falha) {
     await comToken(async (api) => {
       await recebidos.ler(api, descargas.quando, async () => { for (let i = 0; i < 3 && !fontes.bipes.em; i++) await (fontes.bipes.lendo || new Promise((ok) => setTimeout(ok, 2e3).unref())); }, montar, async (ids) => new Set([...(await viagens.quem(api, ids))].filter(([, v]) => v.cge).map(([id]) => id)));
       const soma = (s) => s.reduce((x, y) => x + y, 0), sem = new Map(); for (const g of Object.values(recebidos.ver().dias)) for (const [id, s] of Object.entries(g.v)) if (ID.test(id) && !viagens.nome(id)) sem.set(id, (sem.get(id) || 0) + soma(s));
+      for (const dia of Object.keys(recebidos.ver().dias)) for (const id of recebidos.veiculos(dia)) if (ID.test(id) && !viagens.nome(id) && !sem.has(id)) sem.set(id, 0);
       if (sem.size) await viagens.quem(api, [...sem].sort((x, y) => y[1] - x[1]).slice(0, NOMES_POR_VEZ).map(([id]) => id));
     });
   }
   /** a conta do dia com o nome de cada viagem: vai junto com os caminhões, da mesma leitura, para tudo na tela somar igual */
-  function contaDoDia() { const dias = recebidos ? recebidos.ver().dias : {}; for (const g of Object.values(dias)) g.nomes = Object.fromEntries(Object.keys(g.v).map((id) => [id, viagens.nome(id)]).filter(([, v]) => v).map(([id, v]) => [id, [v.n, v.o, v.d]])); return dias; }
+  const nomesDe = (ids) => Object.fromEntries(ids.map((id) => [id, viagens.nome(id)]).filter(([, v]) => v).map(([id, v]) => [id, [v.n, v.o, v.d]]));
+  function contaDoDia() { const dias = recebidos ? recebidos.ver().dias : {}; for (const g of Object.values(dias)) g.nomes = nomesDe(Object.keys(g.v)); return dias; }
 
   function montar() {
     const hoje = agoraBR().slice(0, 10), planilha = [...dados.planilha.values()].filter((x) => R.interessa(x, hoje)), techis = {}, jms = {}, sits = situacoes();
@@ -196,8 +198,8 @@ function criarTv(op, Falha) {
     const igualV = u.searchParams.get('v') === versao && versao; if (!versao) montar();
     s.json(200, `{"agora":${agoraMs()},"app":${JSON.stringify(op.versaoApp || '')},"versao":"${versao}","mapa":${mapbox.ligado},"prior":${JSON.stringify(prior)},"fontes":${JSON.stringify(f)},"leitura":${JSON.stringify(leitura(rota, rec))}${igualV ? '' : ',"dados":' + texto}${mais}}`);
   }
-  /** { pronto, l: [pacotes] }: ver recebidos.js. Se ninguém tem a TV nem o Início abertos, põe a leitura para andar */
-  function jaEstavam(dia) { if (!recebidos) return { pronto: false, l: [] }; if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); return { pronto: dia in recebidos.ver().dias, l: recebidos.jaEstavam(dia) }; }
+  /** { pronto, l: [pacotes], nomes: { ID da viagem recebida: [nome, origem, destino] } }: ver recebidos.js. Se ninguém tem a TV nem o Início abertos, põe a leitura para andar */
+  function jaEstavam(dia) { if (!recebidos) return { pronto: false, l: [], nomes: {} }; if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); const g = contaDoDia()[dia]; return { pronto: !!g, l: recebidos.jaEstavam(dia), nomes: g ? { ...nomesDe(recebidos.veiculos(dia)), ...g.nomes } : {} }; }
   /** a mesma leitura que a tela da TV recebe, para o módulo gerencial. Os dados só são abertos quando mudam */
   let aberto = { versao: '', dados: null }; function leituraDeAgora() { const rec = recebidos ? recebidos.ver() : null, x = leitura('estado', rec); if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); if (!x.completa) return x; if (!versao) montar(); if (aberto.versao !== versao) aberto = { versao, dados: JSON.parse(texto) }; return { completa: true, versao, dados: aberto.dados }; }
   /** o que a Ordem de descarga usa (linhas, saídas, horários ideais, embarques e grupos), para o Plano de docas: nenhuma leitura a mais no JMS */

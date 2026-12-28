@@ -152,7 +152,7 @@ test('recebido: remessa bipada no T3 sem veículo e de novo no T1 com veículo c
 function motor(passo, url) {
   const banco = new Map(), m = vm.createContext({ Date, importScripts() {}, console, URL, URLSearchParams, AbortSignal, BroadcastChannel: class {}, setTimeout: (f, t) => setTimeout(f, Math.min(t, 5)), setInterval() {}, postMessage() {}, self: {}, navigator: { locks: { request: async (n, o, f) => f({}) } }, fetch: (c, o) => fetch(url + c, { method: o.method, headers: o.headers, body: o.body }),
     Guarda: { ler: async (k) => structuredClone(banco.get(k)), chaves: async (p) => [...banco.keys()].filter((k) => k.startsWith(p)), varios: async (p) => [...banco].filter(([k]) => k.startsWith(p)).map((x) => x[1]), gravar: async (o) => { for (const k in o) banco.set(k, structuredClone(o[k])); }, apagar: async (l) => l.forEach((k) => banco.delete(k)), avisar() {}, ouvir() {} } });
-  vm.runInContext(['jms.js', 'calculo.js', 'planilha.js', 'motor.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + `;token = '${TOKEN}'; globalThis.api = { lerBloco, rodada, escolhido, pedidos, diaAtualOp, somaDia, janelaDia, turno, cache };`, m);
+  vm.runInContext(['jms.js', 'calculo.js', 'planilha.js', 'motor.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + `;token = '${TOKEN}'; globalThis.api = { lerBloco, rodada, escolhido, pedidos, diaAtualOp, somaDia, janelaDia, turno, cache, fonte: (f) => { Jms.blocos = async (t, l) => { const o = []; for (const x of l) o.push(Jms.abrir(await f(x[0], x[2]), x[1])); return o; }; Jms.bloco = async (t, tipo, ini, de) => Jms.abrir(await f(tipo, de), ini); }, olha: (f) => { Jms.backlog = async () => ({ b: [] }); Jms.remessas = async (t, ids) => { f(ids); return {}; }; } };`, m);
   return { api: m.api, banco };
 }
 /** anda o relógio de todo o teste (motor, servidor e JMS de mentira) */
@@ -205,6 +205,21 @@ test('leitura de um segundo com mais de 100 bipes: página de outro tamanho muda
   const ler = async () => JSON.parse(zlib.gunzipSync((await criarBipes(() => '2026-01-10 12:00:00', Date.now, 1).ler(api, 'c', '2026-01-10 10:00:00')).gz)); const a = await ler(); assert.equal(new Set(a.b).size, 158); assert.equal(a.exato, true); assert.equal(pedidos.length, 0, 'a lista do veículo só é pedida quando as páginas não bastam');
   esconde = true; const b = await ler(); assert.equal(new Set(b.b).size, 158); assert.equal(b.exato, true); assert.ok(!b.b.includes('OUTRA')); assert.deepEqual(pedidos.map((x) => x.join(' ')).sort(), ['tmsBranchTrackingDetail/loading/scan/page SETR1', 'trackingDeatil/loading/scan/page DKGX1']); const k = b.b.indexOf('S157'); assert.deepEqual([b.t[b.e[k]], b.t[b.c[k]], b.t[b.v[k]], b.t[b.p[k]]], ['X', 'BR1', 'SETR1', 'BHM']);
   fora = true; assert.equal((await ler()).exato, false, 'sem a lista, o bloco fica marcado para ser lido de novo');
+});
+
+test('segundo cheio de vários veículos: cada um é pedido pelo ID e nenhum pacote fica escondido', async () => {
+  const { criarBipes } = require('../servidor/bipes.js'), zlib = require('node:zlib'), quando = '2026-01-10 10:01:00', linhas = Array.from({ length: 150 }, (_, i) => ({ billNo: 'P' + i, scanDate: quando, scanEmp: 'x', transferCode: i % 5 < 2 ? 'V1' : i % 5 < 4 ? 'V2' : 'V3', belongNo: 'BR' + (i % 5) })), pedidos = []; let ignora = false;
+  const api = async (c, q) => { pedidos.push([c, q.transferCode || '', q.current, q.size]); if (c !== 'scanRecordQuery/listPage') return { records: linhas.map((x) => ({ billCode: x.billNo, scanTime: quando, packageCode: x.belongNo, destsite: 'BHM' })).filter((x, i) => linhas[i].transferCode === q.shipmentNo) }; if (!(q.startDates <= quando && quando <= q.endDates)) return { total: 0, records: [] }; const l = q.transferCode && !ignora ? linhas.filter((x) => x.transferCode === q.transferCode) : linhas; return { total: l.length, records: (l.length > q.size ? linhas : l).slice(0, q.size) }; };   // sem o filtro, toda página esconde os mesmos 50
+  const ler = async () => JSON.parse(zlib.gunzipSync((await criarBipes(() => '2026-01-10 12:00:00', Date.now, 1).ler(api, 'c', '2026-01-10 10:00:00')).gz)), a = await ler(); assert.equal(a.exato, true); assert.equal(a.total, 150); assert.equal(a.b.length, 150); assert.equal(new Set(a.b).size, 150);
+  assert.deepEqual(pedidos.filter((x) => x[1]).map((x) => x[1]).sort(), ['V1', 'V2', 'V3']); assert.ok(pedidos.every((x) => x[0] === 'scanRecordQuery/listPage'), 'nem precisou da lista do veículo'); assert.ok(pedidos.length < 30, pedidos.length + ' consultas');
+  ignora = true; const b = await ler(); assert.equal(new Set(b.b).size, 150, 'se o JMS deixar de aceitar o filtro, vale o caminho de antes'); assert.equal(b.exato, true);
+});
+
+test('segundo cheio de um veículo só: a linha que nem a lista dele traz aparece variando o tamanho da página', async () => {
+  const { criarBipes } = require('../servidor/bipes.js'), zlib = require('node:zlib'), quando = '2026-01-10 10:01:00', linhas = [...Array.from({ length: 129 }, (_, i) => ({ billNo: 'P' + i, scanDate: quando, scanEmp: 'x', transferCode: 'V1', belongNo: 'BR1' })), { billNo: 'BR1', scanDate: quando, scanEmp: 'x', transferCode: 'V1' }]; let mostraEm = 61, n = 0;
+  const api = async (c, q) => { n++; if (c !== 'scanRecordQuery/listPage') return { records: linhas.slice(0, 129).map((x) => ({ billCode: x.billNo, scanTime: quando, packageCode: 'BR1', destsite: 'BHM' })) }; if (!(q.startDates <= quando && quando <= q.endDates)) return { total: 0, records: [] }; return { total: 130, records: q.size === mostraEm ? linhas.slice(-q.size) : linhas.slice(0, Math.min(q.size, 100)) }; };   // o código da saca só aparece num tamanho de página
+  const ler = async () => JSON.parse(zlib.gunzipSync((await criarBipes(() => '2026-01-10 12:00:00', Date.now, 1).ler(api, 'c', '2026-01-10 10:00:00')).gz)), a = await ler(); assert.equal(a.exato, true); assert.equal(a.b.length, 130); assert.equal(new Set(a.b).size, 130, 'sem repetir nenhuma'); assert.ok(a.b.includes('BR1'));
+  mostraEm = 0; n = 0; const b = await ler(); assert.equal(b.b.length, 129, 'a que o JMS nunca entrega não trava a leitura'); assert.ok(n < 260, n + ' consultas');
 });
 
 test('segundo cheio pelo servidor inteiro: a lista do veículo é pedida com os parâmetros certos e completa o bloco', async () => {
@@ -293,4 +308,43 @@ test('bipes: os dois dias anteriores ficam prontos para o piso, e o que fechou n
   n = 0; agora += 3600e3; assert.equal(await B.anteriores(api), true); assert.equal(n, 0, 'fechado não muda mais'); await B.ler(api, 'd', '2026-01-08 10:00:00'); assert.equal(n, 0, 'quem abre recebe da memória');
   agora = Date.parse('2026-01-10T22:20:00Z'); dias.clear(); while (!(await B.anteriores(api))); assert.equal([...dias].sort()[0], '2026-01-09 22:00:00', 'virou o dia: só falta o que acabou agora'); assert.equal(dias.size, 144);
   n = 0; agora += 301e3; while (!(await B.anteriores(api))); assert.ok(n > 0 && n <= 27, 'só o que ainda pode receber bipe atrasado: ' + n);
+});
+
+test('blocos em lote: o segundo aparelho recebe do servidor, em poucos pedidos, exatamente o que leria um a um', { timeout: 60e3 }, async () => {
+  await comServidor(60, async ({ api, banco }, j) => {
+    const hoje = api.diaAtualOp(), ontem = api.somaDia(hoje, -1), ini = api.janelaDia(ontem)[0], txt = (t) => new Date(t - new Date(t).getTimezoneOffset() * 60e3).toISOString().slice(0, 19).replace('T', ' ');
+    const lote = async (l, token = TOKEN) => { const r = await fetch(j.srv + '/api/bipes-lote', { method: 'POST', headers: { authToken: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ l }) }); return { status: r.status, j: await r.json() }; };
+    const a = ['d', txt(ini + 3600e3), -1], b = ['c', txt(ini + 7200e3), -1]; assert.deepEqual((await lote([a, b])).j, [null, null], 'o que o servidor não tem fica para ser pedido sozinho'); const n = j.pedidos.length; await lote([a, b]); assert.equal(j.pedidos.length, n, 'o lote nunca pergunta ao JMS');
+    const um = async ([tipo, de]) => (await fetch(j.srv + '/api/bipes?' + new URLSearchParams({ tipo, de }), { headers: { authToken: TOKEN } })).json(), ua = await um(a), ub = await um(b); assert.ok(ua.total > 0); assert.deepEqual((await lote([a, ['e', b[1], -1], b])).j, [ua, null, ub]);
+    assert.deepEqual((await lote([[a[0], a[1], ua.total], b])).j, [{ igual: true, total: ua.total }, ub]); assert.equal((await lote([a], '')).status, 401);
+    for (const l of [[], [['x', a[1], -1]], [['d', '2026-01-10 10:05:00', -1]], [['d', '2090-01-10 10:00:00', -1]], [['d', a[1], -2]], [['d', a[1]]], Array(121).fill(a), 'd']) assert.equal((await lote(l)).status, 400, JSON.stringify(l).slice(0, 60));
+    // dois aparelhos: o primeiro lê tudo do JMS; o segundo, do servidor
+    for (let i = 0; i < 60 && (await api.rodada()); i++); const outro = motor(60, j.srv), antes = j.pedidos.length; let um1 = 0, juntos = 0, total = 0; const certo = globalThis.fetch;
+    globalThis.fetch = (u, o) => { if (String(u).startsWith(j.srv)) { if (/bipes-lote/.test(u)) { juntos++; total += JSON.parse(o.body).l.length; } else if (/api\/bipes\?/.test(u)) um1++; } return certo(u, o); };
+    try { for (let i = 0; i < 60 && (await outro.api.rodada()); i++); } finally { globalThis.fetch = certo; }
+    const sem = (d) => { const { at, falta, ...x } = structuredClone(d); return JSON.stringify(x); }; assert.equal(sem(outro.banco.get('dia:' + ontem)), sem(banco.get('dia:' + ontem)), 'o dia fechado sai igual nos dois'); assert.equal(outro.banco.get('pisoAgora').total, banco.get('pisoAgora').total);
+    assert.ok(total > 300, total + ' blocos'); assert.ok(juntos >= 3 && juntos < 30, juntos + ' lotes'); assert.ok(um1 < total / 4, um1 + ' pedidos sozinhos para ' + total + ' blocos');
+    // dia fechado lido antes da regra 2 (faltavam as linhas escondidas): é lido de novo sozinho, uma vez, e fica igual
+    const certo2 = sem(banco.get('dia:' + ontem)), x = banco.get('dia:' + ontem); assert.equal(x.completo, true); assert.equal(x.jms.regra, 2); delete x.jms.regra; x.car.total -= 2; for (let i = 0; i < 20 && (await api.rodada()); i++); assert.equal(sem(banco.get('dia:' + ontem)), certo2); const quando = banco.get('dia:' + ontem).at; for (let i = 0; i < 5; i++) await api.rodada(); assert.equal(banco.get('dia:' + ontem).at, quando, 'e só uma vez');
+  });
+});
+
+test('fichas do piso prontas no servidor: o aparelho que abre não faz o JMS ser perguntado de novo por remessa nenhuma', { timeout: 60e3 }, async () => {
+  const { criarBipes } = require('../servidor/bipes.js'), { agoraBR } = require('../public/analiserecebcore.js'), j = await subir(1, 60, true), relogio = Date.now;
+  try {
+    const perguntadas = new Set(), api = async (c, corpo) => { for (const b of corpo.bilNos || []) perguntadas.add(b); const r = await fetch(j.url + '/operatingplatform/' + c, { method: 'POST', headers: { authToken: TOKEN, origin: 'https://jmsbr.jtjms-br.com', routeName: 'scanQueryConstantlyNew', lang: 'PT', 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }); return (await r.json()).data; };
+    const b = criarBipes(() => agoraBR(relogio()), relogio, 1), ate = async (f) => { for (let i = 0; i < 400; i++) if (await f()) return; assert.fail('não terminou'); };
+    await ate(() => b.manter(api)); await ate(() => b.anteriores(api)); assert.equal(perguntadas.size, 0); const l = await b.paradas(['999']); assert.ok(l.length > 20, l.length + ' paradas'); assert.equal(new Set(l).size, l.length); assert.equal(l.at(-1), '999', 'a do backlog oficial que não passou por aqui nestes dias também entra');
+    await ate(() => b.fichas(api, async () => [['999', 9]])); for (const x of l) assert.ok(perguntadas.has(x)); perguntadas.clear(); await ate(() => b.fichas(api, async () => [])); await b.remessas(api, l.slice(0, 100)); assert.equal(perguntadas.size, 0, 'já estavam prontas');
+    /* a mesma pergunta que o aparelho faz: as do piso dele com mais de 12 h têm de estar entre as adiantadas */
+    const { api: m, banco } = motor(60, 'http://127.0.0.1:1'); m.fonte(async (tipo, de) => { const g = await b.ler(api, tipo, de); return JSON.parse(require('node:zlib').gunzipSync(g.gz).toString()); }); const pediu = new Set(); m.olha((ids) => { for (const x of ids) pediu.add(x); });
+    for (let i = 0; i < 60 && (await m.rodada()); i++); assert.ok(banco.get('pisoAgora').total > 0); assert.ok(pediu.size > 20, pediu.size + ' pedidas'); const tem = new Set(l), faltou = [...pediu].filter((x) => !tem.has(x)); assert.deepEqual(faltou.slice(0, 5), [], faltou.length + ' de ' + pediu.size + ' não estavam prontas');
+  } finally { j.fechar(); }
+});
+
+test('veículos recebidos: o nome da viagem vai para a tela e para o Excel, sem mudar as somas', async () => {
+  const x = vm.createContext({ ExcelJS }); vm.runInContext(fs.readFileSync(path.join(PUB, PASTA, 'excel-dia.js'), 'utf8'), x); const z = { rem: 0, n: 0 }, h = ini, d = { horas: [h], rec: { horas: { [h]: z }, contas: [], viagens: [['V1', 60, 2, h, h, ''], ['V2', 40, 0, h, h, 'SP GRU'], ['', 5, 0, h, h, '']] }, car: { horas: { [h]: z }, contas: [], viagens: [['V3', 10, 1, h, h, 'MG CHV']] }, piso: { horas: { [h]: z }, porBase: {} }, manualDet: { dws: { contas: [] }, rej: { contas: [] } }, prod: { horas: { [h]: { sorter: 0, rejSorter: 0, blk: 0, manual: 0, rejManual: 0, total: 0 } } } };
+  const wb = x.ExcelDia({ d, piso: null, nomes: { V1: ['GRU-CGE', 'SP GRU', 'MG CGE'] }, nome: 'teste', grupo: () => ['', '', ''], hora: () => '', turnoDe: () => 'T1', faixa: () => '' }), rec = wb.getWorksheet('Veículos recebidos'), car = wb.getWorksheet('Veículos carregados'), l = (w, n) => w.getRow(n).values.slice(1, 6);
+  assert.deepEqual(l(rec, 2), ['ID do veículo', 'Viagem', 'Parada anterior', 'Remessas', 'Sacas']); assert.deepEqual(l(rec, 3), ['V1', 'GRU-CGE', 'SP GRU', 60, 2]); assert.deepEqual([rec.getCell('A4').value, rec.getCell('B4').value, rec.getCell('C4').value], ['V2', null, 'SP GRU']); assert.equal(rec.getCell('D6').value.result, 105);
+  assert.deepEqual(l(car, 2).slice(0, 3), ['ID do veículo', 'Próxima parada', 'Remessas']); assert.deepEqual(l(car, 3).slice(0, 3), ['V3', 'MG CHV', 10]);
 });

@@ -12,7 +12,7 @@ function somar(a, b, tam) {
   if (!tam) return a; let m = dobro(dobro([0xedb88320 | 0, ...Array.from({ length: 31 }, (_, i) => 1 << i)])); for (let n = tam; n; n = Math.floor(n / 2)) { m = dobro(m); if (n % 2) a = vezes(m, a); }   // m = o efeito de 8, 16, 32… zeros no fim
   return (a ^ b) >>> 0;
 }
-const parte = (texto) => { const b = Buffer.from(texto); return { z: zlib.deflateRawSync(b, { level: 5, finishFlush: zlib.constants.Z_FULL_FLUSH }), n: b.length, c: crc(b) }; };
+const parte = (texto, level = 5) => { const b = Buffer.from(texto); return { z: zlib.deflateRawSync(b, { level, finishFlush: zlib.constants.Z_FULL_FLUSH }), n: b.length, c: crc(b) }; };
 const CAB = Buffer.from([31, 139, 8, 0, 0, 0, 0, 0, 0, 255]), FIM = Buffer.from([3, 0]);
 /** partes em ordem -> gzip de todas elas juntas */
 function juntar(partes) {

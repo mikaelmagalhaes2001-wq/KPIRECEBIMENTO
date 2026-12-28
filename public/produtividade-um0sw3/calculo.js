@@ -1,8 +1,8 @@
 // Produtividade · CGE: regras e contas. Vieram da extensão; o que mudou está marcado com VERSAO. Sem rede e sem gravação: quem lê e guarda é o motor.js.
 const BLOCO = 10 * 60000, ATRASO = 4 * 60000, HORA = 3600000, DIAS_HIST = 30;
-// piso agora: lê hoje, ontem e anteontem; as listas dos dias anteriores ficam guardadas até DIAS_GUARDA. O histórico de cada remessa é pedido 12 h depois do processamento e de novo a cada 6 h.
+// piso agora: lê hoje, ontem e anteontem; as listas dos dias anteriores ficam guardadas até DIAS_GUARDA. O histórico de cada remessa é pedido 12 h depois do processamento e de novo a cada hora (era a cada 6 h: em 28/12/2026 dois aparelhos mostravam 118 de diferença, tudo saída sem bipe; agora o servidor deixa os históricos prontos e renova antes de 1 h).
 // (medido em 25/12/2026: das 2.568 que sobraram de 23/12, 741 tinham saído sem bipe de carregamento; só o histórico em todas as bases mostra, e 90% delas demoram mais de 10 h para aparecer em outra base)
-const DIAS_PISO = 3, DIAS_GUARDA = 10, LOTE_PISO = 60, RECONFERIR = 6 * HORA, ESPERA_FORA = 12 * HORA, PEND = 5, LARGA = 30 * 24 * HORA;
+const DIAS_PISO = 3, DIAS_GUARDA = 10, LOTE_PISO = 100, RECONFERIR = 65 * 60e3, ESPERA_FORA = 12 * HORA, PEND = 5, LARGA = 30 * 24 * HORA;
 const TARDE = HORA;                // coletor sem rede envia o bipe depois: uma hora após o bloco, confere se o total do JMS mudou
 // os blocos chegam prontos do servidor (servidor/bipes.js), que divide o tempo até cada consulta caber em uma página
 // 2: recebido no 1º bipe e bipes atrasados. 3: recebido inclui o sorter e as balanças, sem repetir o que já veio no dia anterior; leitura sem páginas. 4: piso com a peça do sorter que ainda não entrou em saca e sem a remessa cuja saca foi carregada

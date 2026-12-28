@@ -47,7 +47,7 @@ const SO_TV = new Map(Object.entries({
   [PRIMARIA]: { url: '/transportation/' + PRIMARIA, rota: 'monitoringSearchUnLoading', prazo: 90 }, [SECUNDARIA]: { url: '/transportation/' + SECUNDARIA, rota: 'brancTaskTrackSearchView', prazo: 90 }
 }));
 const LISTA = CONSULTAS.get('tmsShipment/page'), MAX_CORPO = 64 * 1024;
-const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 5 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 60e3, RITMO = 30e3, ACORDADO = 10 * 60e3;
+const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_LOTE = 120, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 5 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 60e3, RITMO = 30e3, ACORDADO = 10 * 60e3;
 const TOKEN_RUIM = /token|login|expir|登录/i;
 
 const resumoDe = (token) => createHash('sha256').update(token).digest('hex');
@@ -107,7 +107,7 @@ function criarServidor(op = {}) {
     { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: () => exp.volta() },
     { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: 'expedido', volta: () => bipes.manter(doSistema) },
     { nome: 'semana', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.semana() }, { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'semana', volta: () => kpi.mes() },
-    { nome: 'piso', cada: 60e3, depoisDe: TELAS, volta: () => bipes.anteriores(doSistema) },
+    { nome: 'piso', cada: 60e3, depoisDe: TELAS, volta: () => bipes.anteriores(doSistema) }, { nome: 'fichas', cada: 60e3, depoisDe: 'piso', volta: () => bipes.fichas(doSistema, async () => (await backlog(doSistema)).b) },
     { nome: 'modulos', cada: RITMO, depoisDe: TELAS, volta: async () => modulos.volta() }
   ], { pode: () => !!cofre.atual(), relogio: op.relogio });
   let rec = { em: 0, pedido: null };
@@ -184,7 +184,7 @@ function criarServidor(op = {}) {
       if (u.pathname === '/api/token' || u.pathname === '/api/tv/token') { if (req.method === 'POST') { await cofre.guardar((await lerCorpo(req)).token); cofre.levar(req, res); } else if (req.method !== 'GET') throw new Falha(405, 'só consulta'); return responder(req, res, 200, JSON.stringify(cofre.estado())); }
       const consulta = u.pathname.startsWith('/api/jms/') ? CONSULTAS.get(u.pathname.slice('/api/jms/'.length)) : null;
       if (u.pathname.startsWith('/api/tv/')) return await tv.tratar(req, u, { json: (st, t, h) => responder(req, res, st, t, h), corpo: () => lerCorpo(req), bruto: (st, h, c) => res.writeHead(st, Object.assign({}, SEGURANCA, h, { 'Content-Length': c.length })).end(c) });
-      const post = !!(consulta && consulta.corpo) || ['/api/remessas', '/api/chegou', '/api/curva', '/api/curva/cargas', '/api/consulta'].includes(u.pathname);
+      const post = !!(consulta && consulta.corpo) || ['/api/bipes-lote', '/api/remessas', '/api/chegou', '/api/curva', '/api/curva/cargas', '/api/consulta'].includes(u.pathname);
       if (post ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') throw new Falha(405, 'só consulta');
       const token = String(req.headers.authtoken || '').trim() || (/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '') || [])[1] || '', agente = req.headers['user-agent'], entrar = () => (token === SISTEMA ? cofre.usar((t) => exigirToken(t, agente)) : exigirToken(token, agente));
       if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado, techis: lerTechis ? 'ligado' : 'desligado', token: cofre.estado().estado, ...medida(), modulos: modulos.estado() }));
@@ -220,6 +220,10 @@ function criarServidor(op = {}) {
         await entrar(); const tipo = u.searchParams.get('tipo'), de = u.searchParams.get('de') || '', sabe = u.searchParams.get('total'); if (!/^[dce]$/.test(tipo || '') || !/^\d{4}-\d{2}-\d{2} \d{2}:\d0:00$/.test(de) || de > agoraDe() || (sabe && !/^\d{1,7}$/.test(sabe))) throw new Falha(400, 'pedido inválido');
         const g = await bipes.ler(lerCom(token), tipo, de, sabe ? Number(sabe) : -1); if (g.igual) return responder(req, res, 200, JSON.stringify(g));
         const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] || ''); return res.writeHead(200, Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' }, SEGURANCA, gzip ? { 'Content-Encoding': 'gzip' } : {})).end(gzip ? g.gz : zlib.gunzipSync(g.gz));
+      }
+      if (u.pathname === '/api/bipes-lote') {   // os mesmos blocos, muitos de uma vez, só do que já está na memória (POST só porque a lista é grande)
+        await entrar(); const { l } = await lerCorpo(req), ate = agoraDe(); if (!Array.isArray(l) || !l.length || l.length > MAX_LOTE || !l.every((x) => Array.isArray(x) && /^[dce]$/.test(x[0]) && /^\d{4}-\d{2}-\d{2} \d{2}:\d0:00$/.test(x[1]) && x[1] <= ate && Number.isInteger(x[2]) && x[2] >= -1)) throw new Falha(400, 'pedido inválido');
+        return responder(req, res, 200, { gz: Promise.resolve(bipes.lote(l)) });
       }
       if (u.pathname === '/api/remessas') {   // histórico de cada remessa parada (POST só porque a lista é grande: continua sendo consulta)
         await entrar(); const { ids } = await lerCorpo(req); if (!Array.isArray(ids) || !ids.length || ids.length > MAX_REMESSAS || !ids.every((x) => /^[A-Za-z0-9-]{6,30}$/.test(x))) throw new Falha(400, 'pedido inválido');

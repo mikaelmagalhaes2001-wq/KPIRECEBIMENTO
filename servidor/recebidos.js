@@ -88,6 +88,8 @@ function criarRecebidos(bipes, relogio = Date.now, listas = new Map()) {
       return { em, lidos: [de - falta(d) - falta(o) - (d.pronto ? 0 : 1), de], dias: Object.fromEntries([d, o].filter((x) => x.pronto).map((x) => [x.dia, resumo(x, x === d ? porContar(d, o) : undefined)])) };
     },
     /** pacotes bipados neste dia que já estavam no CGE: a Produtividade os tira da conta dela sem precisar ler o dia anterior */
+    /** todos os veículos com bipe de descarga no dia, também os que só trouxeram pacote já recebido antes (a TV não os conta; a lista da Produtividade mostra) */
+    veiculos: (dia) => { const d = dias.get(dia); return d ? d.vs.filter(Boolean) : []; },
     jaEstavam(dia) { const d = dias.get(dia); return d ? [...d.velhas].filter((n) => n > 0 || d.nomes.has(n)).map((n) => (n < 0 ? d.nomes.get(n) : String(n))) : []; }
   };
 }

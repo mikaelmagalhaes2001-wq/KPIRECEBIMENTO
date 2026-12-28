@@ -2,9 +2,10 @@
 // Veio do background.js da extensão. Mudou o que uma página não pode fazer: a leitura passa pelo servidor da página, com o token do sistema.
 // Os números do sorter também são do JMS (Sistema Polar Dia, em /api/sorter); a planilha que ele exporta ficou opcional.
 importScripts('jms.js', 'guarda.js', 'calculo.js', 'planilha.js');
-const JUNTOS = 6, DE_NOVO = 15000, RELER = 12000, VOLTAR = 30 * 60e3;   // blocos pedidos ao mesmo tempo; de quanto em quanto roda; idade em que o bloco que ainda recebe bipes é perguntado de novo; e a do bloco fechado que o JMS não entregou inteiro
+const JUNTOS = 6, LOTE = 120, DE_NOVO = 15000, RELER = 12000, VOLTAR = 30 * 60e3;   // blocos pedidos ao mesmo tempo; quantos vêm num pedido só, quando o servidor já os tem; de quanto em quanto roda; idade em que o bloco que ainda recebe bipes é perguntado de novo; e a do bloco fechado que o JMS não entregou inteiro
+const REGRA = 2;                      // 2 (28/12/2026): o servidor passou a achar as linhas que o JMS esconde nos segundos com mais de 100 bipes (48 em 1 milhão). Dia dos três últimos lido antes disso é lido de novo, uma vez
 /** dia fechado com algum bloco que o JMS não entregou inteiro: é lido de novo de meia em meia hora, só esses blocos */
-const furado = (d) => !!(d && d.completo && d.jms && d.jms.inexatos > 0 && Date.now() - d.at >= VOLTAR && d.dia > somaDia(diaAtualOp(), -DIAS_PISO));
+const furado = (d) => !!(d && d.completo && d.jms && (d.jms.regra !== REGRA || (d.jms.inexatos > 0 && Date.now() - d.at >= VOLTAR)) && d.dia > somaDia(diaAtualOp(), -DIAS_PISO));
 const VALE_SJ = 2 * 60000;            // o oficial do sorter é perguntado de novo a cada 2 minutos, até o JMS fechar o dia
 let token = '', recusado = false, lock = false, deNovo = false;
 const SEM_TOKEN = 'Falta o token do JMS.', RECUSADO = 'O JMS recusou o token: cole um novo.';
@@ -18,41 +19,52 @@ const msDe = (s) => { const m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{
 /** um bloco pelo servidor; total = o que já se tem dele */
 const lerBloco = async (ty, t, total = -1) => { try { return await Jms.bloco(token, ty, t, diaTxt(t), total); } catch (e) { return falha(e); } };
 
-async function carregarBloco(k) { if (cache.has(k)) return cache.get(k); const g = await Guarda.ler('b4:' + k); if (g) cache.set(k, g); return g; }
+async function carregarBloco(k) { if (cache.has(k)) return cache.get(k); const g = await Guarda.ler('b5:' + k); if (g) cache.set(k, g); return g; }
 
 // Lê os blocos que faltam da janela. Para no meio se o usuário escolher outro dia (abortar) ou se acabar o tempo (até).
 async function lerBlocos(ini, fim, estado, { abortar, ate = Infinity, mostrar = '', parcial, primeiro = '', tipos = ['d', 'c', 'e'] } = {}) {
   const agora = Date.now(), lista = [];
   for (let t = Math.floor(ini / BLOCO) * BLOCO; t < Math.min(fim, agora); t += BLOCO) for (const ty of tipos) lista.push([ty, t]);
-  const busca = [];
+  let busca = [];
   for (const [ty, t] of lista) { const b = await carregarBloco(`${ty}:${t}`); if (!b || (!b.final && agora - b.em >= RELER) || (b.final && b.em < t + BLOCO + TARDE && agora > t + BLOCO + TARDE) || (b.final && !b.exato && agora - b.em >= VOLTAR)) busca.push([ty, t, !!b]); }
   estado.blocos = lista.length; estado.faltam = busca.filter((x) => !x[2]).length;
   if (!busca.length) return;
   if (!token || recusado) { estado.erro = token ? RECUSADO : SEM_TOKEN; return; }
   const vez = (t) => (primeiro && turno(t) === primeiro ? 1 : 0);
-  busca.sort((a, b) => vez(b[1]) - vez(a[1]) || b[1] - a[1]);   // primeiro o turno escolhido na tela; depois, do mais novo para o mais antigo
+  const ordenar = () => busca.sort((a, b) => vez(b[1]) - vez(a[1]) || b[1] - a[1]); ordenar();   // primeiro o turno escolhido na tela; depois, do mais novo para o mais antigo
   let feito = 0, idx = 0, parar = false, ultimaParcial = 0;
   const comeco = Date.now(), jaTinha = lista.length - busca.length;
   const barra = () => mostrar && progresso({ fase: mostrar, feito: jaTinha + feito, total: lista.length, lidos: feito, comeco });
   barra();                                           // a barra aparece já no 0%
+  /** guarda na memória o bloco que chegou; grava = o que vai para o aparelho */
+  const aceitar = ([ty, t, tinha], r, pedido, grava) => {
+    const k = `${ty}:${t}`, antes = cache.get(k); feito++;
+    if (r.igual) { antes.em = Date.now(); antes.final = antes.final || pedido > t + BLOCO + ATRASO; if (antes.final) grava['b5:' + k] = antes; return; }   // nada novo
+    // bloco que veio incompleto é relido (até 3 vezes) antes de fechar; se continuar, o dia mostra o aviso
+    const tent = ((antes || {}).tent || 0) + (r.exato ? 0 : 1), b = { r: r.r, exato: r.exato, total: r.total, tent, final: pedido > t + BLOCO + ATRASO && (r.exato || tent >= 3), em: Date.now() };
+    cache.set(k, b); if (b.final) grava['b5:' + k] = b; if (!tinha) estado.faltam = Math.max(0, estado.faltam - 1);
+  };
+  const sabido = (ty, t) => { const a = cache.get(`${ty}:${t}`); return a && a.exato ? a.total : -1; };
+  const mostrarParcial = async (ja) => { if (parcial && (ja || Date.now() - ultimaParcial > 15000)) { ultimaParcial = Date.now(); await parcial(); } };   // números sobem na tela durante a leitura
+  // primeiro, em pedidos grandes, o que o servidor já tem pronto; o que ainda recebe bipes fica para ser pedido um a um
+  if (busca.length > 2 * JUNTOS) {
+    const lotes = [], sobra = []; for (let i = 0; i < busca.length; i += LOTE) lotes.push(busca.slice(i, i + LOTE));
+    await Promise.all(Array.from({ length: 3 }, async () => {
+      while (!parar && lotes.length && Date.now() < ate) {
+        if (abortar && await abortar()) { parar = true; estado.interrompido = true; return; }
+        const l = lotes.shift(), pedido = Date.now(), grava = {}; if (!l) return; let r; try { r = await Jms.blocos(token, l.map(([ty, t]) => [ty, t, diaTxt(t), sabido(ty, t)])); } catch (e) { estado.erro = falha(e).erro; parar = true; return; }
+        l.forEach((x, i) => { if (r[i]) aceitar(x, r[i], pedido, grava); else sobra.push(x); }); if (Object.keys(grava).length) await Guarda.gravar(grava); barra(); await mostrarParcial(false);
+      }
+    }));
+    busca = sobra.concat(...lotes); ordenar();
+  }
   const trabalhador = async () => {
     while (!parar && idx < busca.length && Date.now() < ate) {
       if (abortar && await abortar()) { parar = true; estado.interrompido = true; return; }
       const item = busca[idx++]; if (!item) return;          // a outra leitura pode ter pegado o último enquanto esta esperava
-      const [ty, t, tinha] = item;
-      const antes = cache.get(`${ty}:${t}`);
-      const pedido = Date.now(), r = await lerBloco(ty, t, antes && antes.exato ? antes.total : -1);
+      const [ty, t] = item, pedido = Date.now(), grava = {}, r = await lerBloco(ty, t, sabido(ty, t));
       if (r.erro) { estado.erro = r.erro; parar = true; return; }
-      if (r.igual) { antes.em = Date.now(); antes.final = antes.final || pedido > t + BLOCO + ATRASO; if (antes.final) await Guarda.gravar({ [`b4:${ty}:${t}`]: antes }); feito++; barra(); continue; }   // nada novo
-      // bloco que veio incompleto é relido (até 3 vezes) antes de fechar; se continuar, o dia mostra o aviso
-      const tent = ((cache.get(`${ty}:${t}`) || {}).tent || 0) + (r.exato ? 0 : 1);
-      const b = { r: r.r, exato: r.exato, total: r.total, tent, final: pedido > t + BLOCO + ATRASO && (r.exato || tent >= 3), em: Date.now() };
-      cache.set(`${ty}:${t}`, b);
-      if (b.final) await Guarda.gravar({ [`b4:${ty}:${t}`]: b });
-      if (!tinha) estado.faltam = Math.max(0, estado.faltam - 1);
-      feito++;
-      barra();
-      if (parcial && (feito === 3 || Date.now() - ultimaParcial > 15000)) { ultimaParcial = Date.now(); await parcial(); }   // números sobem na tela durante a leitura
+      aceitar(item, r, pedido, grava); for (const k in grava) await Guarda.gravar({ [k]: grava[k] }); barra(); if (!r.igual) await mostrarParcial(feito === 3);
     }
   };
   await Promise.all(Array.from({ length: JUNTOS }, trabalhador));
@@ -131,7 +143,7 @@ async function antesDe(dia) {
 }
 async function buscarAqui(dia) {
   if (dia < somaDia(diaAtualOp(), -1) || dia > diaAtualOp()) return;
-  try { const r = await Jms.jaEstavam(token, dia); if (r.pronto) await Guarda.gravar({ ['aqui:' + dia]: { k: chaveTurnos(), l: r.l } }); } catch (_) { /* fica a última lista */ }
+  try { const r = await Jms.jaEstavam(token, dia); if (r.pronto) await Guarda.gravar({ ['aqui:' + dia]: { k: chaveTurnos(), l: r.l } }); if (r.nomes && Object.keys(r.nomes).length && JSON.stringify(r.nomes) !== JSON.stringify(await Guarda.ler('nomes:' + dia))) await Guarda.gravar({ ['nomes:' + dia]: r.nomes }); } catch (_) { /* fica a última lista */ }
 }
 async function daVespera(dia) {
   const d = somaDia(dia, -1); if (ANTES.dia === d + chaveTurnos()) return ANTES.set;
@@ -151,7 +163,7 @@ async function lerAnterior(dia, opcoes, inteiro) {
   if (estado.erro || estado.faltam || estado.interrompido) return { erro: estado.erro };
   await Guarda.gravar({ ['veio:' + dia]: { k: chaveTurnos(), completo: !inteiro, lido: true, b: resumir(ini, fim, [], null, '').veio } }); ANTES.dia = '';
   if (inteiro) { await ajustarRecebido(somaDia(dia, 1)); return { erro: '' }; }
-  const chaves = []; for (let t = ini; t < fim; t += BLOCO) { cache.delete('d:' + t); chaves.push('b4:d:' + t); }
+  const chaves = []; for (let t = ini; t < fim; t += BLOCO) { cache.delete('d:' + t); chaves.push('b5:d:' + t); }
   await Guarda.apagar(chaves); await ajustarRecebido(somaDia(dia, 1));
   return { erro: '' };
 }
@@ -195,7 +207,7 @@ async function processarDia(dia, opcoes) {
     if (valido && velho.completo && !antigo) return;       // não troca um dia fechado por números pela metade, a não ser que ele tenha a conta antiga
     const p = resumir(ini, fim, horas, null, '', antes);
     if (guarda) await guardarPend(dia, p.pend); delete p.pend; delete p.veio; delete p.saiu;
-    Object.assign(p, { v: VERSAO, falta: faltaPorHora(horas, fim), dia, at: Date.now(), completo: false, turnosKey: chaveTurnos(), aoVivo: fimDia > Date.now(), jms: { erro: estado.erro, faltam: estado.faltam, blocos: estado.blocos, inexatos: p.inexatos } });
+    Object.assign(p, { v: VERSAO, falta: faltaPorHora(horas, fim), dia, at: Date.now(), completo: false, turnosKey: chaveTurnos(), aoVivo: fimDia > Date.now(), jms: { erro: estado.erro, faltam: estado.faltam, blocos: estado.blocos, inexatos: p.inexatos, regra: REGRA } });
     await gravarDia(p);
   };
   if (opcoes.mostrar) progresso({ fase: opcoes.mostrar + ': conectando ao JMS', feito: 0, total: 0 });
@@ -204,7 +216,7 @@ async function processarDia(dia, opcoes) {
   const r = resumir(ini, fim, horas, null, '', antes), { pend, veio, saiu } = r; delete r.pend; delete r.veio; delete r.saiu;
   let fechado = !estado.erro && !estado.faltam && !estado.interrompido && Date.now() > fimDia + TARDE + ATRASO;
   for (let t = ini; fechado && t < fimDia; t += BLOCO) for (const ty of ['d', 'c', 'e']) { const b = cache.get(`${ty}:${t}`); if (!b || !b.final || b.em < t + BLOCO + TARDE) fechado = false; }
-  Object.assign(r, { v: VERSAO, falta: faltaPorHora(horas, fim), dia, at: Date.now(), completo: fechado, turnosKey: chaveTurnos(), aoVivo: fimDia > Date.now(), jms: { erro: estado.erro, faltam: estado.faltam, blocos: estado.blocos, inexatos: r.inexatos } });
+  Object.assign(r, { v: VERSAO, falta: faltaPorHora(horas, fim), dia, at: Date.now(), completo: fechado, turnosKey: chaveTurnos(), aoVivo: fimDia > Date.now(), jms: { erro: estado.erro, faltam: estado.faltam, blocos: estado.blocos, inexatos: r.inexatos, regra: REGRA } });
   // um dia fechado só é trocado por outra leitura completa
   if (!(valido && velho.completo && !fechado) || (antigo && estado.faltam < estado.blocos)) {
     await gravarDia(r);
@@ -217,7 +229,7 @@ async function processarDia(dia, opcoes) {
     await ajustarRecebido(somaDia(dia, 1));
     // dia fechado: fica o resumo, os bipes brutos saem (senão 30 dias não cabem). Só ficam enquanto houver bloco incompleto para ler de novo
     const chaves = []; if (!(r.inexatos && recente))
-    for (let t = ini; t < fimDia; t += BLOCO) for (const ty of ['d', 'c', 'e']) { cache.delete(`${ty}:${t}`); chaves.push(`b4:${ty}:${t}`); }
+    for (let t = ini; t < fimDia; t += BLOCO) for (const ty of ['d', 'c', 'e']) { cache.delete(`${ty}:${t}`); chaves.push(`b5:${ty}:${t}`); }
     await Guarda.apagar(chaves);
   }
   return { erro: estado.erro };
@@ -339,6 +351,6 @@ self.onmessage = async ({ data: m }) => {
 // limpeza: blocos lidos por páginas (b3, versão antiga: podem ter perdido bipes), bipes de dias que ficaram pela metade e detalhe do sorter que já saíram dos 30 dias (o resumo do dia fica)
 (async () => {
   const limite = Date.now() - (DIAS_HIST + 2) * 24 * HORA;
-  await Guarda.apagar((await Guarda.chaves('b3:')).concat((await Guarda.chaves('b4:')).filter((k) => Number(k.slice(5)) < limite)).concat((await Guarda.chaves('sor:')).filter((k) => k.slice(4) < isoDia(limite))).concat((await Guarda.chaves('sj:')).filter((k) => k.slice(3) < isoDia(limite))).concat((await Guarda.chaves('aqui:')).filter((k) => k.slice(5) < isoDia(limite))));
+  await Guarda.apagar((await Guarda.chaves('b3:')).concat(await Guarda.chaves('b4:')).concat((await Guarda.chaves('b5:')).filter((k) => Number(k.slice(5)) < limite)).concat((await Guarda.chaves('sor:')).filter((k) => k.slice(4) < isoDia(limite))).concat((await Guarda.chaves('sj:')).filter((k) => k.slice(3) < isoDia(limite))).concat((await Guarda.chaves('aqui:')).filter((k) => k.slice(5) < isoDia(limite))).concat((await Guarda.chaves('nomes:')).filter((k) => k.slice(6) < somaDia(diaAtualOp(), -DIAS_HIST))));
 })().catch(() => {});
 setInterval(ciclo, DE_NOVO);
