@@ -135,7 +135,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     async anteriores(api) {
       const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), fim = d0 <= agora ? d0 : d0 - 864e5, l = [];
       for (let t = fim - BLOCO; t >= fim - DIAS_ANTES * 864e5; t -= BLOCO) for (const tipo of ['d', 'c', 'e']) { const g = blocos.get(tipo + hora(t)); if (!g || (!g.final && relogio() - g.visto > (agora >= t + BLOCO + FECHA && !g.exato ? 6 * CALMO : CALMO))) l.push([tipo, hora(t), g ? g.total : -1]); }
-      const vai = l.splice(0, POR_VOLTA >> 1); await Promise.all(Array.from({ length: 4 }, async () => { while (vai.length) await this.ler(api, ...vai.shift()); })); return !l.length;
+      const vai = l.splice(0, POR_VOLTA); await Promise.all(Array.from({ length: 3 }, async () => { while (vai.length) await this.ler(api, ...vai.shift()); })); return !l.length;
     },
     /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js) */
     chegou: (api, base, lista) => conferir((tipo, l, p) => pedirPagina(api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),

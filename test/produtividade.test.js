@@ -152,7 +152,7 @@ test('recebido: remessa bipada no T3 sem veículo e de novo no T1 com veículo c
 function motor(passo, url) {
   const banco = new Map(), m = vm.createContext({ Date, importScripts() {}, console, URL, URLSearchParams, AbortSignal, BroadcastChannel: class {}, setTimeout: (f, t) => setTimeout(f, Math.min(t, 5)), setInterval() {}, postMessage() {}, self: {}, navigator: { locks: { request: async (n, o, f) => f({}) } }, fetch: (c, o) => fetch(url + c, { method: o.method, headers: o.headers, body: o.body }),
     Guarda: { ler: async (k) => structuredClone(banco.get(k)), chaves: async (p) => [...banco.keys()].filter((k) => k.startsWith(p)), varios: async (p) => [...banco].filter(([k]) => k.startsWith(p)).map((x) => x[1]), gravar: async (o) => { for (const k in o) banco.set(k, structuredClone(o[k])); }, apagar: async (l) => l.forEach((k) => banco.delete(k)), avisar() {}, ouvir() {} } });
-  vm.runInContext(['jms.js', 'calculo.js', 'planilha.js', 'motor.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + `;token = '${TOKEN}'; globalThis.api = { lerBloco, rodada, diaAtualOp, somaDia, janelaDia, turno, cache };`, m);
+  vm.runInContext(['jms.js', 'calculo.js', 'planilha.js', 'motor.js'].map((n) => fs.readFileSync(path.join(PUB, PASTA, n), 'utf8')).join('\n') + `;token = '${TOKEN}'; globalThis.api = { lerBloco, rodada, escolhido, pedidos, diaAtualOp, somaDia, janelaDia, turno, cache };`, m);
   return { api: m.api, banco };
 }
 /** anda o relógio de todo o teste (motor, servidor e JMS de mentira) */
@@ -262,6 +262,15 @@ test('logo depois das 22h: o dia novo já desconta o que chegou na véspera, mes
   }));
 });
 
+test('no Início o dia escolhido outra vez na Produtividade não passa na frente de hoje', async () => {
+  await comServidor(120, async ({ api, banco }) => {
+    const hoje = api.diaAtualOp(), velho = api.somaDia(hoje, -5); banco.set('cfgJanela', { dia: velho, sel: 't2' }); assert.deepEqual({ ...(await api.escolhido()) }, { dia: velho, turno: 'T2' }, 'na Produtividade vale a escolha');
+    await api.pedidos.token({ valor: TOKEN, hoje: true }); assert.deepEqual({ ...(await api.escolhido()) }, { dia: hoje, turno: '' }); for (let i = 0; i < 60 && (await api.rodada()); i++);
+    assert.equal(banco.has('dia:' + velho), false, 'o dia velho não é lido'); const d = banco.get('dia:' + hoje); assert.equal(d.jms.faltam, 0); assert.equal(d.rec.semAnterior, false); assert.deepEqual([...banco.get('pisoAgora').faltamDias], []); assert.deepEqual(banco.get('cfgJanela'), { dia: velho, sel: 't2' }, 'a escolha continua guardada');
+    await api.pedidos.token({ valor: TOKEN }); assert.equal((await api.escolhido()).dia, velho);
+  });
+});
+
 test('piso: ensacado é o que está num lote BR, o resto é solto, e as duas partes somam o piso', () => {
   const x = vm.createContext({}); vm.runInContext(fs.readFileSync(path.join(PUB, PASTA, 'calculo.js'), 'utf8') + ';globalThis.api = { somarPiso, somaDia };', x); const { somarPiso } = x.api, t = Date.now(), n = (b, tipo, saca, dest) => [b, t, tipo, saca, t, dest, t, {}], dia = new Date(t - 108e5).toISOString().slice(0, 10);
   const r = JSON.parse(JSON.stringify(somarPiso({ [dia]: { b: [n('1', 'saca', 'BR00000000001', 'A'), n('2', 'saca', 'BR00000000001', 'B'), n('3', 'saca', 'BR00000000002', 'A'), n('4', 'dws', '', 'A'), n('5', 'rej', '', 'C'), n('6', 'sor', '', 'B'), n('7', 'des', '', 'A')], fora: [] } }, [dia], dia, [])));
@@ -279,7 +288,7 @@ test('bipes: o servidor deixa lido o dia operacional inteiro, em pedaços, e dep
 test('bipes: os dois dias anteriores ficam prontos para o piso, e o que fechou não é perguntado de novo', async () => {
   const { criarBipes } = require('../servidor/bipes.js'); let agora = Date.parse('2026-01-10T12:00:00Z'), n = 0; const texto = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' '), dias = new Set();
   const B = criarBipes(() => texto(agora), () => agora, 1), api = async (_, c) => { n++; dias.add(c.startDates); return { total: 0, records: [] }; };
-  let voltas = 1; while (!(await B.anteriores(api))) voltas++; assert.equal(n, 864, '2 dias, 144 blocos, 3 tipos'); assert.equal(voltas, 72, 'aos poucos, para as TVs passarem no meio');
+  let voltas = 1; while (!(await B.anteriores(api))) voltas++; assert.equal(n, 864, '2 dias, 144 blocos, 3 tipos'); assert.equal(voltas, 36, 'aos poucos, para as TVs passarem no meio');
   const l = [...dias].sort(); assert.deepEqual([l[0], l[l.length - 1]], ['2026-01-07 22:00:00', '2026-01-09 21:50:00'], 'o dia de agora é do manter');
   n = 0; agora += 3600e3; assert.equal(await B.anteriores(api), true); assert.equal(n, 0, 'fechado não muda mais'); await B.ler(api, 'd', '2026-01-08 10:00:00'); assert.equal(n, 0, 'quem abre recebe da memória');
   agora = Date.parse('2026-01-10T22:20:00Z'); dias.clear(); while (!(await B.anteriores(api))); assert.equal([...dias].sort()[0], '2026-01-09 22:00:00', 'virou o dia: só falta o que acabou agora'); assert.equal(dias.size, 144);

@@ -106,7 +106,7 @@ function criarServidor(op = {}) {
     { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: () => exp.volta() },
     { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: 'expedido', volta: () => bipes.manter(doSistema) },
     { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'produtividade', volta: () => kpi.mes() },
-    { nome: 'piso', cada: 60e3, pesada: true, depoisDe: 'produtividade', volta: () => bipes.anteriores(doSistema) },
+    { nome: 'piso', cada: 60e3, depoisDe: 'produtividade', volta: () => bipes.anteriores(doSistema) },
     { nome: 'modulos', cada: RITMO, depoisDe: 'produtividade', volta: async () => modulos.volta() }
   ], { pode: () => !!cofre.atual(), relogio: op.relogio });
   let rec = { em: 0, pedido: null };

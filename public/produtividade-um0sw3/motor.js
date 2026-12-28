@@ -158,7 +158,8 @@ async function lerAnterior(dia, opcoes, inteiro) {
 
 // ---------- um dia operacional ----------
 const lerDia = (dia) => Guarda.ler('dia:' + dia);
-const escolhido = async () => { const c = (await Guarda.ler('cfgJanela')) || {}; return { dia: c.dia || '', turno: /^t[123]$/.test(c.sel) ? c.sel.toUpperCase() : '' }; };
+let soHoje = false;   // no Início: a data escolhida outro dia na Produtividade fica guardada, e ele lia aquele dia inteiro antes de hoje (28/12/2026)
+const escolhido = async () => { if (soHoje) return { dia: diaAtualOp(), turno: '' }; const c = (await Guarda.ler('cfgJanela')) || {}; return { dia: c.dia || '', turno: /^t[123]$/.test(c.sel) ? c.sel.toUpperCase() : '' }; };
 /** números do sorter do dia (os de antes de mudar o início do T3 não servem: a janela do dia é outra) */
 const lerSor = async (dia) => { const sc = await Guarda.ler('sor:' + dia); return sc && sc.t3 === TURNOS.t3 ? { de: janelaDia(dia)[0], ate: sc.em, ...sc } : undefined; };
 let fila = Promise.resolve();                              // o motor e a planilha do sorter mexem no mesmo dia: um de cada vez
@@ -292,7 +293,7 @@ async function rodada() {
 
 // ---------- recados da tela ----------
 const pedidos = {
-  token({ valor }) { token = valor; recusado = false; ciclo(); },
+  token({ valor, hoje }) { token = valor; soHoje = !!hoje; recusado = false; ciclo(); },
   tick() { ciclo(); },
   /** planilhas do sorter: cada peça vai para o dia operacional dela e entra na hora, sem esperar a leitura do JMS */
   async sorter({ arquivos }) {
