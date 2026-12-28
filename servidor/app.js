@@ -182,7 +182,7 @@ function criarServidor(op = {}) {
       const post = !!(consulta && consulta.corpo) || ['/api/remessas', '/api/chegou', '/api/curva', '/api/curva/cargas'].includes(u.pathname);
       if (post ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') throw new Falha(405, 'só consulta');
       const token = String(req.headers.authtoken || '').trim() || (/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '') || [])[1] || '', agente = req.headers['user-agent'], entrar = () => (token === SISTEMA ? cofre.usar((t) => exigirToken(t, agente)) : exigirToken(token, agente));
-      if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado, techis: lerTechis ? 'ligado' : 'desligado', token: cofre.estado().estado, ...medida() }));
+      if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado, techis: lerTechis ? 'ligado' : 'desligado', token: cofre.estado().estado, ...medida(), modulos: modulos.estado() }));
       if (u.pathname === '/api/pronto/kpi' || u.pathname === '/api/pronto/exp') {   // o que mudou desde a última vez que este aparelho perguntou
         await entrar(); const ate = Number(u.searchParams.get('desde') || 0), serie = u.searchParams.get('serie') || '', nome = u.pathname.slice(12), o = nome === 'kpi' ? kpi : exp; if (!Number.isFinite(ate) || ate < 0) throw new Falha(400, 'pedido inválido'); vigia.olhar();
         const chave = [nome, ate, serie, o.estado()].join('|'), feito = prontas.get(chave); if (feito && o.pronta()) return responder(req, res, 200, feito);   // muita gente abrindo junto: o mesmo texto, comprimido uma vez só
@@ -190,7 +190,7 @@ function criarServidor(op = {}) {
       }
       if (u.pathname.startsWith('/api/m/')) {   // a tela pronta de um módulo de indicadores (sempre com a leitura do sistema, a mesma para todos)
         await entrar(); vigia.olhar(); const q = u.searchParams, f = {}; for (const [k, v] of q) if (/^f\.[a-z]{1,12}$/.test(k) && v.length <= 80) f[k.slice(2)] = v;
-        const r = modulos.ver(u.pathname.slice(7), { de: q.get('de') || '', ate: q.get('ate') || '', aba: (q.get('aba') || '').slice(0, 20), f, v: q.get('v') || '' }); return responder(req, res, 200, r.texto ? r : JSON.stringify(r));
+        const r = modulos.ver(u.pathname.slice(7), { de: q.get('de') || '', ate: q.get('ate') || '', aba: (q.get('aba') || '').slice(0, 20), f, v: q.get('v') || '', resumo: q.has('resumo') }); return responder(req, res, 200, r.texto ? r : JSON.stringify(r));
       }
       if (u.pathname === '/api/planilha') {
         await entrar();

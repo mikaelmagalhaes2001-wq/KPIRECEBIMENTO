@@ -4,7 +4,7 @@ Páginas web do recebimento do MG CGE. Eram extensões do Chrome; agora abrem em
 
 ## Página principal e menu
 
-O endereço do site abre a página principal: um quadro por módulo com os números do momento e a lista do que precisa de atenção. O mesmo menu lateral aparece em todos os módulos (no celular, pelo botão ☰): KPI Recebimento (`/kpi/`), Produtividade (`/produtividade-um0sw3/`), Expedido e Não Chegou, TV de Recebimento, Mapa de veículos, Fila do pátio e Ordem de descarga (`/ordem-descarga/`). Na TV em tela cheia e no Painel de TV do Expedido o menu some. O tamanho de tudo se ajusta em um lugar só, `--escala` em `public/menu.css`; os ícones são um conjunto próprio, em `public/icones.js`.
+O endereço do site abre a página principal: um quadro por módulo com os números do momento e a lista do que precisa de atenção. O mesmo menu lateral aparece em todos os módulos (no celular, pelo botão ☰): KPI Recebimento (`/kpi/`), Produtividade (`/produtividade-um0sw3/`), Expedido e Não Chegou, Curva de chegada (`/curva-chegada/`), TV de Recebimento, Gestão do Recebimento (`/gestao-recebimento/`), Mapa de veículos, Fila do pátio, Ordem de descarga (`/ordem-descarga/`), Extravios (`/extravios/`), Avarias (`/avarias/`) e Sem movimento (`/sem-movimento/`). Na TV em tela cheia e no Painel de TV do Expedido o menu some. O tamanho de tudo se ajusta em um lugar só, `--escala` em `public/menu.css`; os ícones são um conjunto próprio, em `public/icones.js`.
 
 - **Token do JMS:** um só para o sistema inteiro. Uma pessoa cola, em qualquer página ou no menu, e **todos passam a ver tudo, em qualquer aparelho, sem colar nada**. Cada pessoa tem o seu token e o de uma não tira o da outra: o servidor guarda todos os colados (até 20), usa o mais novo que o JMS aceita e, quando ele vence, passa para o seguinte. Tela do JMS que o usuário de uma pessoa não abre é consultada com o token de outra. Só quando não sobra nenhum as páginas pedem outro; assim que alguém cola, as telas abertas voltam sozinhas. Por isso quem tem o endereço vê as informações, inclusive nome e telefone dos motoristas: não divulgue o link.
 - **Reinício do servidor:** ele perde a memória quando reinicia ou dorme (plano grátis do Render). Cada aparelho leva uma cópia do token num cookie cifrado, que nenhum script lê e que só o servidor abre com a `TV_CHAVE`: o primeiro que voltar devolve o token para todos.
@@ -149,6 +149,19 @@ Planejado × realizado do CGE, por dia e hora a hora, por origem, embarque, base
 - **Contas:** só em `public/curva-chegada/regras.js`, o mesmo arquivo da página, do quadro no Início e dos testes. Turnos: 06h, 13h e 22h, como na Produtividade.
 - **Leitura:** `servidor/curva.js`. Um lê e todos aproveitam. Viagem concluída há mais de 5 dias não muda: fica guardada no aparelho e não é lida de novo. A carga pacote a pacote é pesada: até 45 viagens a página lê sozinha; acima disso mostra o tempo e um botão. Do servidor só saem totais por base.
 - **Faltou:** viagem ou carga que o JMS não entrega é dita na tela, com o ID, e fica fora da conta. Nada é estimado.
+
+## Gestão do Recebimento
+
+Os números da TV de Recebimento arrumados para decidir: o dia de hoje ou o de ontem, inteiro ou por turno, com previsto × recebido, desempenho por origem, tempos (chegada → deslacre → fim da descarga), atrasos e pendências e a lista veículo a veículo, tudo com Excel. Não lê nada por conta própria: usa a leitura e as contas da TV (`servidor/mod/gestao.js` chama `public/tv-q7m4xk/regras.js`), então os dois sempre dizem o mesmo.
+
+## Módulos de indicadores
+
+Extravios, Avarias e Sem movimento têm o mesmo motor. O servidor lê o JMS dia por dia, confere se todas as linhas vieram, faz a conta e entrega a tela pronta em blocos; a página só desenha (`public/modulo.js`). A cada volta de 30 segundos uma consulta leve pergunta se o dia mudou, e só relê se mudou.
+
+- `servidor/modulos.js`: o motor (fila, memória com teto, leitura adiantada das partes pesadas). `servidor/relatorios.js`: o endereço de cada relatório do JMS e a leitura completa: o JMS pagina sem ordem fixa, então a lista é relida com outro tamanho de página até fechar com o total que ele informa.
+- `servidor/mod/`: um arquivo por módulo, com a regra explicada no topo. Cada tela tem "De onde vem cada número".
+- **Extravios:** ordens por milhão de pedidos processados, onde o pacote sumiu (antes, dentro ou depois do CGE) pelo histórico de bipes. **Avarias:** tickets contra o CGE, prazo de 6 h entre o deslacre e o registro, causas do atraso. **Sem movimento:** onde cada pacote está parado, quem marcou "expedido, mas não chegou" e a prova pacote a pacote.
+- O que o JMS não informa aparece como não informado; nada é estimado.
 
 ## Configuração
 

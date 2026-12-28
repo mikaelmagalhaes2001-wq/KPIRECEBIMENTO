@@ -198,7 +198,9 @@ function criarTv(op, Falha) {
   }
   /** { pronto, l: [pacotes] }: ver recebidos.js. Se ninguém tem a TV nem o Início abertos, põe a leitura para andar */
   function jaEstavam(dia) { if (!recebidos) return { pronto: false, l: [] }; if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); return { pronto: dia in recebidos.ver().dias, l: recebidos.jaEstavam(dia) }; }
-  return { tratar, recomecar, jaEstavam, vigiar };
+  /** a mesma leitura que a tela da TV recebe, para o módulo gerencial. Os dados só são abertos quando mudam */
+  let aberto = { versao: '', dados: null }; function leituraDeAgora() { const rec = recebidos ? recebidos.ver() : null, x = leitura('estado', rec); if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); if (!x.completa) return x; if (!versao) montar(); if (aberto.versao !== versao) aberto = { versao, dados: JSON.parse(texto) }; return { completa: true, versao, dados: aberto.dados }; }
+  return { tratar, recomecar, jaEstavam, vigiar, leituraDeAgora };
 }
 
 module.exports = { criarTv };

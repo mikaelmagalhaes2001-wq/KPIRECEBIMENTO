@@ -228,11 +228,22 @@
   function desenhar() {
     carga(); if (temToken() && !Tela.aberta()) return;   // nenhum número antes de tudo lido
     const V = S.tv, agora = C.agora(), hoje = R.diaOp(agora), l = V.est && C.dados() ? R.juntar(C.dados(), agora) : null, r = temToken() && S.exp.v.size ? resumoExp() : null, F = V.est && V.est.fontes;
-    const x = l && R.agoraNoCge(l, hoje, C.prioridades()); quadrosTv(l, x, agora, hoje); quadroKpi(l, x, agora); quadroCurva(l, agora); quadroExp(r, l, x); quadroProd(l, x, hoje); quadroAtencao(l, agora, hoje, r); const e = T.estado(), li = (n, t, c) => `<li class="${c || ''}"><span><b>${n}</b> ${t}</span></li>`;
+    const x = l && R.agoraNoCge(l, hoje, C.prioridades()); quadrosTv(l, x, agora, hoje); quadroKpi(l, x, agora); quadroCurva(l, agora); quadroExp(r, l, x); quadroProd(l, x, hoje); quadroAtencao(l, agora, hoje, r); quadrosQual(); const e = T.estado(), li = (n, t, c) => `<li class="${c || ''}"><span><b>${n}</b> ${t}</span></li>`;
     const pl = F ? F.planilha : { em: S.plan.em > 1 ? S.plan.em : 0, erro: S.plan.erro }, fonte = (n, f, max) => (f.em && Date.now() - f.em < max ? li(n, hm(f.em)) : f.erro ? li(n, f.em ? 'parada desde ' + hm(f.em) : 'não lida', 'ruim') : f.em ? li(n, 'parada desde ' + hm(f.em), 'ruim') : li(n, e !== 'ok' && !F ? 'espera o token' : 'lendo…', 'ler'));
     const lidoJms = Math.max(S.kpi.em, S.exp.em, F ? F.jms.em : 0); por($('fontes'), (e === 'ok' ? li('JMS', lidoJms ? hm(lidoJms) : 'lendo…', lidoJms ? '' : 'ler') : e === 'lendo' ? li('JMS', 'lendo…', 'ler') : li('JMS', e === 'falta' ? 'sem token' : 'token venceu', 'ruim')) + (S.plan.sem && !F ? li('Planilha', 'desligada', 'ruim') : fonte('Planilha', pl, 5 * MIN)) + (F ? fonte('Techis', F.techis, 5 * MIN) : ''));
     $('quando').textContent = new Date(Date.now() - 3 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) + ', ' + agora.slice(11, 16);
     const av = $('aviso'); av.hidden = e === 'ok' || e === 'lendo'; if (!av.hidden) por(av, `<span>${e === 'falta' ? 'O sistema está sem token do JMS. Basta uma pessoa colar: ele abre tudo para todos.' : 'O token do JMS venceu. Basta uma pessoa colar o novo: ele abre tudo para todos.'}</span><button type="button" class="bt" data-tk>Colar o token do JMS</button>`);
+  }
+
+  // ---------- Qualidade: os números de cima de cada módulo, os mesmos da página dele ----------
+  const QUAL = ['extravios', 'avarias', 'semmov'], qual = {}, valor = (c) => { const d = (v, k) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: k, maximumFractionDigits: k }); return typeof c.v !== 'number' ? esc(c.v ?? '—') : c.u === 'r' ? 'R$ ' + d(c.v, 2) : c.u === 'p' ? d(100 * c.v, 1) + '%' : d(c.v, 0); };
+  async function lerQual() {
+    for (const n of QUAL) { const g = qual[n] || (qual[n] = { em: 0 }); if (Date.now() - g.em < (g.d && g.d.pronta ? 30e3 : 10e3)) continue; g.em = Date.now();
+      try { const r = await fetch(`/api/m/${n}?resumo`, { headers: { authToken: 'sistema' }, cache: 'no-store' }), j = await r.json(); if (!r.ok) throw new Error(j.erro || 'erro ' + r.status); if (j.pronta || !(g.d && g.d.pronta)) g.d = j; g.erro = j.erro || ''; } catch (e) { g.erro = e.message; } }
+    quadrosQual();
+  }
+  function quadrosQual() {
+    for (const n of QUAL) { const g = qual[n] || {}, d = g.d; por(corpo(n), !temToken() ? semToken() : d && d.pronta ? `<div class="ns">${d.cards.slice(0, 4).map((c) => num(valor(c), esc(c.t), esc(c.s || ''), c.tom === 'mau' ? 'ruim' : '')).join('')}</div>${pe({ em: Date.parse(d.lidoEm.replace(' ', 'T') + '-03:00'), erro: '' }, esc(d.frase))}` : nada(g.erro ? 'Não leu: ' + esc(g.erro) : `Cruzando dados${d && d.de > 1 ? `: ${d.feito} de ${d.de} dias` : ''}…`)); }
   }
 
   // ---------- ciclo ----------
@@ -252,7 +263,7 @@
     if (document.hidden && !forcar) return;
     if (forcar || Date.now() - S.tv.em > (S.tv.status === 200 ? (primeira() ? 3e3 : DEPOIS.tv) : S.tv.status === -1 ? 0 : MIN)) lerTv().then(desenhar);
     if (temToken() && (forcar || S.curva.dia !== hojeKpi() || Date.now() - (S.curva.tentou || 0) > DEPOIS.curva) && !(S.curva.erro && !forcar && Date.now() - (S.curva.tentou || 0) < 15e3)) lerCurva();
-    if (rodando) return; rodando = true; $('atualizar').disabled = true; try { await ler(); } catch (_) { /* o quadro e o menu já dizem que falta o token */ } finally { rodando = forcar = false; $('atualizar').disabled = false; desenhar(); }
+    if (temToken()) lerQual(); if (rodando) return; rodando = true; $('atualizar').disabled = true; try { await ler(); } catch (_) { /* o quadro e o menu já dizem que falta o token */ } finally { rodando = forcar = false; $('atualizar').disabled = false; desenhar(); }
   }
   $('atualizar').onclick = () => { forcar = true; ciclo(); };
   document.addEventListener('click', (e) => { if (e.target.closest('[data-tk]')) window.Menu.abrirToken(); if (e.target.closest('[data-al]')) { todosAl = true; desenhar(); } });

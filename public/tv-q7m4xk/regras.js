@@ -114,10 +114,12 @@
     const min = entre(agora, e.h); return Object.assign(e, { min, vencida: min < 0 });
   }
 
-  /** quanto já foi recebido da viagem: { q, f: 'JMS' | 'planilha' | '', t: { 'dia turno': pacotes }, velho }. Havendo bipes no JMS valem eles, sempre; a QTD RECEBIDA da planilha só entra sem nenhum */
+  /** quanto já foi recebido da viagem: { q, f: 'JMS' | 'planilha' | '', t: { 'dia turno': pacotes }, velho }. Havendo bipes no JMS valem eles, sempre; a QTD RECEBIDA da planilha só entra sem nenhum.
+      Se o JMS tem a carga e nenhum bipe de descarga depois do fim, não entrou nada: a carga do CGE pode ter seguido no caminhão e descido na base seguinte, e o número da planilha ser o da outra base */
   function recebidoDe(v, b) {
     const pl = v.rec > 0 ? v.rec : 0, quando = fimDe(v) ? diaOp(fimDe(v)) + ' ' + turno(fimDe(v)) : '';
     if (b && b.q > 0) return { q: b.q, f: 'JMS', t: b.t, rep: b.rep || null, ini: b.ini, ult: b.ult, velho: b.velho ? b.visto : '' };
+    if (pl && b && b.fechado && !b.velho && v.prevF === 'JMS' && v.sit === 'feito') return { q: 0, f: 'JMS', t: {}, velho: '', nada: pl };
     if (pl) return { q: pl, f: 'planilha', t: quando ? { [quando]: pl } : null, velho: '' };
     return { q: 0, f: b && !b.velho && v.sit !== 'feito' ? 'JMS' : '', t: {}, velho: '' };
   }
@@ -152,7 +154,7 @@
       v.eta = previsao(v, j, t, agora); v.esperada = v.eta.vencida ? agora : v.eta.h; v.atrasado = !v.chegou && (v.eta.vencida || (!!v.plan && !!v.eta.h && entre(v.plan, v.eta.h) > 15));
       v.motorista = (j && j.motorista) || (t && t.motorista) || ''; v.transp = (j && j.transp) || (t && t.transp) || ''; v.placas = j && j.placas && j.placas.length ? j.placas : (t && t.placas) || []; v.fone = (j && j.fone) || ''; v.lugar = (v.pos && v.pos.lugar) || ''; v.veiculo = (j && j.veiculo) || ''; v.naJms = !!j; v.planJ = (j && j.plan) || ''; v.desl = (j && j.deslacre) || v.desl;   // o mesmo deslacre do KPI e do Expedido: JMS e, sem ele, planilha
       v.cru = { lido: temJms, techis: c.f === 'Techis' ? c.h : '', jms: j && (!j.saiu || j.chegou >= j.saiu) ? j.chegou || '' : '', deslP: (x && x.desl) || '', deslJ: (j && j.deslacre) || '', fimJ: (j && j.fim) || '', etaT: t && t.eta && t.situacao === 'viagem' && t.pos && entre(t.pos.em, agora) <= 180 ? t.eta : '', etaJ: (j && j.partiu && j.prev) || '', placasT: (t && t.placas) || [], placasJ: (j && j.placas) || [] };
-      v.encerrada = v.sit === 'viaj' && !v.chegou && !!t && t.situacao === 'fim'; v.fechou = !!(t && t.situacao === 'fim' && c.ate && c.f === 'Techis') ? t.fimEm : ''; v.cancelada = !!(j && j.cancelada);
+      v.encerrada = v.sit === 'viaj' && !v.chegou && !!t && t.situacao === 'fim'; v.fechou = !!(t && t.situacao === 'fim' && c.ate && c.f === 'Techis') ? t.fimEm : ''; v.cancelada = !!(j && j.cancelada); v.seguiu = !!(j && j.seguiu);
       if (fora && !v.chegou && !v.encerrada && !vemHoje(v, hoje) && !(v.plan && diaOp(v.plan) <= hoje && diaOp(v.plan) >= somaDia(hoje, -ATRASO_DIAS))) return;   // vem outro dia: ainda não falta na planilha
       v.bipes = b; v.receb = recebidoDe(v, v.bipes); if (v.receb.t === null) v.receb.t = { [hoje + ' ' + turno(agora)]: v.receb.q };   // planilha com quantidade e descarga em curso: conta agora
       out.push(v);
@@ -195,10 +197,10 @@
   }
   function cartoes(l, dia, esc, hoje, geral) {
     const doDia = l.filter((v) => conta(v) && pertence(v, dia, esc, hoje)), feitos = doDia.filter(acabou), abertas = doDia.filter((v) => !acabou(v)), entrou = l.filter((v) => recebidoEm(v, dia, esc) > 0), previsto = total(doDia, 'prev'), k = { antes: 0, noPrevisto: 0, pendente: 0, faltou: 0, semConta: 0 }, veioDe = new Map();
-    for (const v of doDia) { const veio = Math.min(v.prev, v.receb.q), aqui = Math.max(0, Math.min(veio, recebidoEm(v, dia, esc))); k.antes += veio - aqui; k.noPrevisto += aqui; veioDe.set(v.id, aqui); k[!acabou(v) ? 'pendente' : v.receb.q ? 'faltou' : 'semConta'] += v.prev - veio; }
+    for (const v of doDia) { const veio = Math.min(v.prev, v.receb.q), aqui = Math.max(0, Math.min(veio, recebidoEm(v, dia, esc))); k.antes += veio - aqui; k.noPrevisto += aqui; veioDe.set(v.id, aqui); k[!acabou(v) ? 'pendente' : v.receb.q || v.receb.nada ? 'faltou' : 'semConta'] += v.prev - veio; }
     const soma = entrou.reduce((n, v) => n + recebidoEm(v, dia, esc), 0), g = geral && geral[dia], recebido = g ? Math.max(k.noPrevisto, esc === 'DIA' ? g.total : g.turnos[esc]) : soma, descg = abertas.filter((v) => v.sit === 'descg'), fila = abertas.filter((v) => v.naFila);
     return Object.assign(k, { doDia, feitos, previsto, recebido, unico: !!g, fora: recebido - k.noPrevisto, deFora: g && g.v ? deForaDe(g, esc, l, veioDe) : [], pendentes: abertas.length, repetidos: l.reduce((n, v) => n + repetidoEm(v, dia, esc), 0), pct: previsto ? 100 * (k.antes + k.noPrevisto) / previsto : 0, descg, fila, vindo: abertas.filter((v) => v.sit !== 'descg' && !v.naFila),
-      semRec: feitos.filter((v) => !v.receb.q), peloJms: entrou.filter((v) => v.receb.f === 'JMS').length, pelaPlanilha: entrou.filter((v) => v.receb.f === 'planilha').length,
+      semRec: feitos.filter((v) => !v.receb.q && !v.receb.nada), peloJms: entrou.filter((v) => v.receb.f === 'JMS').length, pelaPlanilha: entrou.filter((v) => v.receb.f === 'planilha').length,
       semQtd: l.filter((v) => !v.prev && !v.prevF && v.sit !== 'outro' && v.partiu && pertence(v, dia, esc, hoje)) });
   }
   /** a carga do caminhão em palavras. O que vem para outra parada da viagem não é nosso, mas explica o caminhão sem pacote para o CGE */
@@ -294,7 +296,8 @@
         por(v, venc ? 1 : 2, '📦', `expedido, não chegou: não lançado na planilha${falta ? ` · faltam ${milhar(falta)} a receber` : ''} · ${venc ? `prazo de 5h venceu há {${m - ENC_PRAZO_MIN}}` : `vence em {${ENC_PRAZO_MIN - m}}`} (deslacre há {${m}})`, 5e5 + m);
       }
       if (v.sit === 'feito' && !v.fim) por(v, 2, '✎', 'FINALIZADO sem TÉRMINO DESCARGA: o volume não entra no recebido', 2);
-      if (v.sit === 'feito' && noDia(v.fim, hoje, 'DIA') && !v.receb.q) por(v, 2, '✎', 'FINALIZADO sem QTD RECEBIDA: o volume só entra no recebido quando for lançado', 2);
+      if (v.sit === 'feito' && noDia(v.fim, hoje, 'DIA') && v.receb.nada) por(v, 1, '⚖', `nenhum dos ${milhar(v.prev)} pacotes do CGE foi bipado na descarga: a planilha diz ${milhar(v.receb.nada)} recebidos e o JMS, nenhum${v.seguiu ? '. O caminhão seguiu viagem: confira se desceram em outra base' : ''}`, v.prev);
+      else if (v.sit === 'feito' && noDia(v.fim, hoje, 'DIA') && !v.receb.q) por(v, 2, '✎', 'FINALIZADO sem QTD RECEBIDA: o volume só entra no recebido quando for lançado', 2);
       if (v.sit === 'feito' && noDia(v.fim, hoje, 'DIA') && v.receb.f === 'JMS' && v.bipes.fechado && v.rec > 0 && Math.abs(v.rec - v.receb.q) > Math.max(DIF_MIN, v.rec * DIF_PCT)) por(v, 3, '⚖', `recebido não bate: ${milhar(v.receb.q)} bipes no JMS e ${milhar(v.rec)} na planilha. A tela usa o JMS`, Math.abs(v.rec - v.receb.q));
       if (!v.prev && !v.prevF && (naBase || (v.sit === 'feito' && noDia(v.fim, hoje, 'DIA')) || (v.partiu && v.sit === 'viaj' && pertence(v, hoje, 'DIA', hoje)))) por(v, 2, '✎', 'sem quantidade no JMS e na planilha: não entra nos volumes', 3);
     }

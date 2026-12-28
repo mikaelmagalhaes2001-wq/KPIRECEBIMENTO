@@ -27,6 +27,8 @@ const RELATORIOS = {
   consolidado: R('MergeBill', 'detail/consolidated_statements', 90)
 };
 const linhasDe = (d) => (Array.isArray(d) ? d : (d && d.records) || []), semNumero = (r) => { const o = { ...r }; delete o.PAGEHELPER_ROW_ID; delete o.ROW_ID; delete o['1']; return o; };
+/** um número de 53 bits no lugar da linha inteira: guardar 200 mil linhas só para achar as repetidas gastaria mais memória que a hospedagem tem */
+function digital(s) { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return 4294967296 * (2097151 & b) + (a >>> 0); }
 async function emFila(l, juntos, f) { let i = 0; await Promise.all(Array.from({ length: Math.min(juntos, l.length) }, async () => { while (i < l.length) await f(l[i++]); })); }
 
 /** uma consulta só (resumos): a lista de linhas */
@@ -34,7 +36,7 @@ const lerUma = async (api, nome, corpo) => linhasDe(await api(nome, { current: 1
 /** quantas linhas o detalhe tem agora: consulta leve, serve de marca para saber se mudou */
 const contar = async (api, nome, corpo) => Number((await api(nome, { current: 1, size: 1, countryId: '1', ...corpo }) || {}).total) || 0;
 /** todas as linhas de um detalhe. pega(r) = só o que interessa de cada linha (um vetor, para gastar pouca memória). avisar(lidas, total). Devolve { l, total, faltam } */
-async function lerTudo(api, nome, corpo, { pega = (r) => r, chave = (r) => JSON.stringify(semNumero(r)), avisar, leituras = 8, juntas = JUNTAS } = {}) {
+async function lerTudo(api, nome, corpo, { pega = (r) => r, chave = (r) => digital(JSON.stringify(semNumero(r))), avisar, leituras = 8, juntas = JUNTAS } = {}) {
   const tem = new Map(); let total = 0;
   for (let n = 0; n < leituras; n++) {
     const size = TAMANHOS[n % TAMANHOS.length], pagina = async (current) => {
@@ -46,4 +48,4 @@ async function lerTudo(api, nome, corpo, { pega = (r) => r, chave = (r) => JSON.
   }
   return { l: [...tem.values()], total, faltam: Math.max(0, total - tem.size) };
 }
-module.exports = { RELATORIOS, PAGINA, lerUma, lerTudo, contar, emFila, linhasDe };
+module.exports = { RELATORIOS, PAGINA, lerUma, lerTudo, contar, emFila, linhasDe, digital };
