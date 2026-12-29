@@ -4,7 +4,7 @@
    Bloco que ainda recebe bipes: pergunta só o total; se mudou, lê só o que é novo e confere a soma. Uma hora depois do fim (coletor sem rede envia mais tarde) ele não muda mais. */
 const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
 const { criarChegou } = require('./chegou.js'), { empate } = require('./empate.js'), { parte, juntar } = require('./pedacos.js'), { solto, emPedacos } = require('./passagem.js'), VIRGULA = parte(','), NULO = parte('null');
-const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, RENOVA = 50 * 60e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 600, PASSAGEM = 6e3, MAX_FICHAS = 60e3;
+const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, RENOVA = 50 * 60e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 600, PASSAGEM = 10e3, MAX_FICHAS = 90e3;
 const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim(), up = (x) => txt(x).toUpperCase();
 
 /* FICHA de uma remessa, tirada do histórico inteiro (o JMS responde em português: o servidor pede lang PT). Bipe de pacote problemático não prova onde ela está: outra base registra
@@ -48,7 +48,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     if (relogioLento) return; let antes = Date.now();
     relogioLento = setInterval(() => { const atraso = Date.now() - antes - 500; antes = Date.now(); limite = atraso > LENTO ? Math.max(POUCOS, limite >> 1) : atraso < LENTO / 4 ? Math.min(JUNTOS, limite + 2) : limite; soltar(); if (!ativos && !fila.length && !fundo.length) { clearInterval(relogioLento); relogioLento = null; } }, 500); relogioLento.unref();
   }
-  /* alguém abriu uma página: por 6 s nada novo sai da fila de trás, e o processador fica para quem está esperando. No máximo metade do tempo, para a leitura não parar se muita gente abrir junto.
+  /* alguém abriu uma página: por 10 s nada novo sai da fila de trás (num celular lento os dados só são pedidos aos 5 s), e o processador fica para quem está esperando. No máximo metade do tempo, para a leitura não parar se muita gente abrir junto.
      (29/12/2026: na hospedagem grátis, os dias antigos tomavam o processador e o Início passava de 14 s num celular) */
   let parada = 0; const darPassagem = () => { if (relogio() >= parada + PASSAGEM) parada = relogio() + PASSAGEM; }, anda = () => relogio() >= parada;
   const soltar = () => { while ((fila.length || (fundo.length && anda())) && ativos < limite) { ativos++; (fila.length ? fila : fundo).shift()(); } }, semPressa = (api) => Object.assign((...x) => api(...x), { fundo: true });
@@ -112,7 +112,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     return guardar(k, await inteiro(api, tipo, ini), lido, fim);
   }
   // ---------- histórico de cada remessa: todos os bipes dela, em qualquer base. É a prova de que ela ainda está aqui ----------
-  const fichas = new Map(), pedindo = new Map(), lida = (b) => { const f = fichas.get(b); return f ? JSON.parse(f) : null; };   // remessa -> { em, ...ficha } em texto: aberta ocupa bem mais, e são até 60 mil
+  const fichas = new Map(), pedindo = new Map(), lida = (b) => { const f = fichas.get(b); return f ? JSON.parse(f) : null; };   // remessa -> { em, ...ficha } em texto: aberta ocupa bem mais, e são até 90 mil
   async function trazer(api, l, r, tipo = '') {
     const d = { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000), bilNos: l, billType: 1 }, a = await pedirPagina(api, d), n = Number(a.total) || 0;
     if (n > PAGINA && l.length > 1) { const m = l.length >> 1; return void await Promise.all([trazer(api, l.slice(0, m), r, tipo), trazer(api, l.slice(m), r, tipo)]); }
@@ -167,8 +167,8 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     },
     guardado: (tipo, de) => blocos.get(tipo + de), fichaCrua: (b) => fichas.get(b),
     andamento(antes = 0) { const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), ini = (d0 <= agora ? d0 : d0 - 864e5) - antes * 864e5; let n = 0, tem = 0; for (let t = ini; t < agora; t += BLOCO) for (const tipo of ['d', 'c', 'e']) { n++; if (blocos.has(tipo + hora(t))) tem++; } return [tem, n]; },
-    /** a fila de pedidos agora, só em quantidades: em andamento, de quantos, esperando do dia ao vivo, esperando por trás e quantos já saíram */
-    ritmo: () => [ativos, limite, fila.length, fundo.length, feitos],
+    /** a fila de pedidos agora, só em quantidades: em andamento, de quantos, esperando do dia ao vivo, esperando por trás, quantos já saíram, parados do piso já olhados nesta volta, de quantos, e fichas guardadas */
+    ritmo: () => [ativos, limite, fila.length, fundo.length, feitos, piso.i, piso.l.length, fichas.size],
     /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js). porTras = a procura do próprio servidor: são centenas de pedidos, e o bloco de bipes de agora ficou 5 min atrás deles (29/12/2026) */
     chegou: (api, base, lista, porTras) => conferir((tipo, l, p) => pedirPagina(porTras ? semPressa(api) : api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
     /** muitos blocos numa resposta só, do que já está na memória (28/12/2026: um aparelho novo fazia 1.095 pedidos). pede = [[tipo, início, total que a página já tem ou -1]]. Cada um sai como sairia sozinho em ler();

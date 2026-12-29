@@ -311,11 +311,11 @@ test('bipes: o dia ao vivo passa na frente dos dias anteriores e dos históricos
   presos.shift()(); await respira(); assert.equal(ordem[cheia], 'vivo', 'o bloco de agora não espera a procura do servidor acabar'); for (let i = 0; i < 400 && presos.length; i++) { while (presos.length) presos.shift()(); await respira(); } await Promise.all([procura, outra]);
 });
 
-test('bipes: quando alguém abre uma página, a leitura de trás para por 6 s, a do dia ao vivo segue, e ela nunca fica mais de metade do tempo parada', async () => {
+test('bipes: quando alguém abre uma página, a leitura de trás para por 10 s, a do dia ao vivo segue, e ela nunca fica mais de metade do tempo parada', async () => {
   const { criarBipes } = require('../servidor/bipes.js'); let agora = Date.parse('2026-01-10T01:05:00Z'); const texto = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' '), B = criarBipes(() => texto(agora), () => agora, 1), ordem = [], espera = (ms) => new Promise((ok) => setTimeout(ok, ms)), api = async (_, c) => { ordem.push(c.bilNos.length ? 'histórico' : 'vivo'); return { total: 0, records: [] }; }, quem = (n) => async () => Array.from({ length: 5 }, (_, i) => [String(888000000000 + n * 10 + i), '']);
   B.darPassagem(); let acabou = false; const h = B.fichas(api, quem(0)).then(() => { acabou = true; }); await B.ler(api, 'd', '2026-01-10 01:00:00'); await espera(600); assert.deepEqual([ordem, acabou], [['vivo'], false]);
-  agora += 5e3; B.darPassagem(); await espera(550); assert.equal(acabou, false); agora += 1e3; await h; assert.deepEqual(ordem, ['vivo', 'histórico'], 'volta sozinha');
-  agora += 21 * 60e3; const n = ordem.length; B.darPassagem(); agora += 6e3; B.darPassagem(); await B.fichas(api, quem(1)); assert.equal(ordem.length, n + 1, 'gente abrindo sem parar: metade do tempo é da leitura'); assert.deepEqual(B.ritmo().slice(2, 4), [0, 0]);
+  agora += 9e3; B.darPassagem(); await espera(550); assert.equal(acabou, false); agora += 1e3; await h; assert.deepEqual(ordem, ['vivo', 'histórico'], 'volta sozinha');
+  agora += 21 * 60e3; const n = ordem.length; B.darPassagem(); agora += 10e3; B.darPassagem(); await B.fichas(api, quem(1)); assert.equal(ordem.length, n + 1, 'gente abrindo sem parar: metade do tempo é da leitura'); assert.deepEqual(B.ritmo().slice(2, 4), [0, 0]);
 });
 
 test('bipes em lote: o bloco que acabou há mais de 3 min sai da memória, o que ainda enche é perguntado', async () => {
