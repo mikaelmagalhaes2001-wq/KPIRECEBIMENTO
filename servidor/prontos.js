@@ -27,7 +27,7 @@ function criarBau(relogio, pesado = false) {
 
 /** op = { api(consulta, dados) -> data do JMS, techis: { chegadas(ids) } | null, relogio? } */
 function criarKpi(op) {
-  const agora = op.relogio || Date.now, bau = criarBau(agora), lido = new Map(), meses = {}, tch = new Map(); let hojeEm = 0, faltas = 0, lidas = [0, 1], listou = false, tcErro = '', tcEm = 0, inteiro = '', semana = [0, 1], tentou = 0, serie = agora().toString(36);   // inteiro: deste dia até hoje está tudo lido; lido: id -> { s: assinatura da linha, em }; tch: id -> quando a Techis respondeu
+  const agora = op.relogio || Date.now, bau = criarBau(agora), lido = new Map(), meses = {}, tch = new Map(); let curto = { k: '', l: '[]' }, hojeEm = 0, faltas = 0, lidas = [0, 1], listou = false, tcErro = '', tcEm = 0, inteiro = '', semana = [0, 1], tentou = 0, serie = agora().toString(36);   // inteiro: deste dia até hoje está tudo lido; lido: id -> { s: assinatura da linha, em }; tch: id -> quando a Techis respondeu
   const hoje = () => A.diaOp(A.agoraBR(agora())), V = (id) => bau.ler('v:' + id);
   /** a viagem precisa do detalhe de novo? Mudou na lista, ou ainda corre e a última leitura já tem uns minutos */
   function vencida(r, h) {
@@ -63,6 +63,14 @@ function criarKpi(op) {
     },
     /** texto JSON para a página: o que mudou depois da marca dela. Marca de antes de o servidor reiniciar não vale: vai tudo */
     ver(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, d = bau.desde(cheio ? 0 : marca.ate), pronta = hojeEm > 0; return `{"serie":"${serie}","cheio":${cheio},"versao":${A.VERSAO},"pronta":${pronta},"em":${hojeEm},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"inteiro":${JSON.stringify(inteiro)},"semana":${JSON.stringify(semana)},"techis":${JSON.stringify({ em: tcEm, erro: op.techis ? tcErro : 'Techis desligada no servidor' })},"meses":${JSON.stringify(meses)},"ate":${d.agora},"m":${pronta ? d.m : '[]'},"fora":${JSON.stringify(d.fora)}}`; },
+    /** só o que o Início usa: as viagens de hoje e dos dois dias antes (a chegada da Techis pode mudar o dia) e as que ainda correm. Uns 10 KB em vez dos três meses inteiros */
+    leve() {
+      const h = hoje(), pronta = hojeEm > 0, k = `${h}|${hojeEm}|${bau.ultima()}`; if (pronta && curto.k !== k) {
+        const l = [], de = A.somaDia(h, -2), velha = A.somaDia(h, -A.ANTES - 2); for (const c of bau.chaves()) if (c.startsWith('v:')) { const v = bau.ler(c); if (!v || (v.dia && (v.dia < velha || (v.dia < de && A.completa(v))))) continue; l.push([c, v]); const t = bau.ler('t:' + v.id); if (t) l.push(['t:' + v.id, t]); }
+        curto = { k, l: JSON.stringify(l) };
+      }
+      return `{"versao":${A.VERSAO},"pronta":${pronta},"em":${hojeEm},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"techis":${JSON.stringify({ em: tcEm, erro: op.techis ? tcErro : 'Techis desligada no servidor' })},"leve":${pronta ? curto.l : '[]'}}`;
+    },
     *sair() { if (!hojeEm) return; for (const bauX of bau.sair()) yield { bau: bauX }; yield { lido, meses, tch, hojeEm, faltas, listou, tcErro, tcEm, inteiro, semana, tentou, serie }; },   // passagem.js
     entrar(x) { if (x.bau) return bau.entrar(x.bau); for (const [k, v] of x.lido) lido.set(k, v); for (const [k, v] of x.tch) tch.set(k, v); Object.assign(meses, x.meses); ({ hojeEm, faltas, listou, tcErro, tcEm, inteiro, semana, tentou, serie } = x); },
     pronta: () => hojeEm > 0, estado: () => `${hojeEm}|${bau.ultima()}|${JSON.stringify(meses).length}|${inteiro}|${semana}`

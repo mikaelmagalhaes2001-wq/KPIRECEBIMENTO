@@ -47,10 +47,10 @@
     S.kpi.v = new Map([...m].filter(([k, v]) => k.startsWith('v:') && (!v || !v.dia || v.dia >= de)).map(([k, v]) => [k.slice(2), v])); S.kpi.t = new Map([...m].filter(([k, x]) => k.startsWith('t:') && x && x.chegadas && S.kpi.v.has(k.slice(2))).map(([k, x]) => [k.slice(2), x])); S.kpi.em = Number(localStorage.getItem(HOJE_EM)) || 0; S.kpi.marca = m.get('srv');
   }
   async function lerKpi() {
-    const K = S.kpi, h = hojeKpi(); const s = await window.Prontos.kpi(K);   // o servidor já leu para todos; sem ele, este aparelho lê
+    const K = S.kpi, h = hojeKpi(); const s = await window.Prontos.kpiLeve(K);   // o servidor já leu para todos; sem ele, este aparelho lê
     if (s && s.espera) { K.listou = s.j.listou; K.lidas = s.j.lidas; K.so = true; desenhar(); return; } K.so = false;
-    if (s) { K.listou = true; K.lidas = [1, 1]; K.erro = s.j.faltas ? plural(s.j.faltas, 'viagem não lida', 'viagens não lidas') + '; tento de novo' : ''; K.em = s.j.em; K.techis = s.j.techis; localStorage.setItem(HOJE_EM, String(K.em)); desenhar(); return; }
-    K.lendo = 'lendo a lista de viagens…'; desenhar();
+    if (s) { K.listou = true; K.lidas = [1, 1]; K.erro = s.j.faltas ? plural(s.j.faltas, 'viagem não lida', 'viagens não lidas') + '; tento de novo' : ''; K.em = s.j.em; K.techis = s.j.techis; desenhar(); return; }
+    if (!K.guardou) { K.guardou = true; await guardadasKpi().catch(() => {}); } K.lendo = 'lendo a lista de viagens…'; desenhar();
     try {
       const lista = await A.listar(jmsKpi, h, h), tem = new Set(lista.map((r) => r.shipmentNo)), a = A.somaDia(h, 1 - A.ANTES), b = A.somaDia(h, A.DEPOIS - 1);
       const sumiram = [...K.v].filter(([id, v]) => v && v.partida && v.partida.slice(0, 10) >= a && v.partida.slice(0, 10) <= b && !tem.has(id)).map(([id]) => id); if (sumiram.length) { sumiram.forEach((id) => K.v.delete(id)); await Mem.apagar(sumiram.map((id) => 'v:' + id)); }   // cancelada no JMS
@@ -251,7 +251,7 @@
   let rodando = false, forcar = false;
   const descansou = (o) => !o.tentou || Date.now() - o.tentou > MIN;
   async function ler() {
-    if (!temToken()) return; if (!S.guardado) { S.guardado = true; await Promise.all([guardadasKpi().catch(() => {}), G.uma('enc').then((e) => { S.exp.enc = e || {}; }).catch(() => {})]); }
+    if (!temToken()) return; if (!S.guardado) { S.guardado = true; await G.uma('enc').then((e) => { S.exp.enc = e || {}; }).catch(() => {}); }
     desenhar(); S.plan.pedido = forcar || Date.now() - S.plan.em > DEPOIS.plan ? lerPlanilha().then(desenhar) : null;   // junto com o resto: só a leitura feita por este aparelho espera por ela
     // página recém-aberta (sem a Techis ou sem a conferência nesta memória): lê já, mesmo que outra tenha lido há menos de 2 minutos
     await Promise.all([S.plan.pedido,
@@ -268,10 +268,10 @@
   }
   $('atualizar').onclick = () => { forcar = true; ciclo(); };
   document.addEventListener('click', (e) => { if (e.target.closest('[data-tk]')) window.Menu.abrirToken(); if (e.target.closest('[data-al]')) { todosAl = true; desenhar(); } });
-  T.aoMudar(async () => { S.curva.tentou = 0; S.curva.erro = ''; S.plan.em = S.kpi.tentou = S.exp.tentou = S.tv.em = 0; if (S.tv.status !== 200) S.tv.status = -1; S.kpi.erro = S.exp.erro = ''; if (!T.ler()) { S.kpi.v.clear(); S.kpi.em = 0; S.guardado = false; } desenhar(); ciclo(); }); T.aoEstado(desenhar);
+  T.aoMudar(async () => { S.curva.tentou = 0; S.curva.erro = ''; S.plan.em = S.kpi.tentou = S.exp.tentou = S.tv.em = 0; if (S.tv.status !== 200) S.tv.status = -1; S.kpi.erro = S.exp.erro = ''; if (!T.ler()) { S.kpi.v.clear(); S.kpi.em = 0; S.kpi.guardou = S.guardado = false; } desenhar(); ciclo(); }); T.aoEstado(desenhar);
   X.aoMudar(desenhar);
   // outra aba terminou de ler: aproveita na hora
-  addEventListener('storage', (e) => { if (e.key === HOJE_EM && !S.kpi.lendo) guardadasKpi().then(desenhar, () => {}); if (/^tv\.prior$/.test(e.key || '')) desenhar(); });
+  addEventListener('storage', (e) => { if (e.key === HOJE_EM && S.kpi.guardou && !S.kpi.lendo) guardadasKpi().then(desenhar, () => {}); if (/^tv\.prior$/.test(e.key || '')) desenhar(); });
   G.ouvir((c) => { if ('lendoEm' in c) S.exp.lendoEm = c.lendoEm; if (c.enc) { S.exp.enc = c.enc; desenhar(); } if (c.lidoEm && !S.exp.lendo && !S.exp.leve) guardadosExp().then(desenhar, () => {}); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ciclo(); });
   Tela.espera(['tv', 'kpi', 'curva', 'exp', 'prod']); addEventListener('carga:aberta', () => setTimeout(desenhar));

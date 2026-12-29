@@ -20,6 +20,8 @@
       for (const [k, v] of j.m) { (k[0] === 'v' ? o.v : o.t).set(k.slice(2), v); pares.push([k, v]); } o.marca = x.marca;
       try { if (fora.length) await root.Memoria.apagar(fora); if (pares.length) await root.Memoria.gravar(pares.concat([['srv', x.marca]])); } catch (_) { /* aparelho que não guarda: vale o que está na memória */ } return x;
     },
+    /** KPI só com o que o Início mostra: as viagens de hoje e as que ainda correm. Nada é guardado no aparelho */
+    async kpiLeve(o) { const x = await pegar('kpi', A().VERSAO, null, '&leve=1'); if (!x || x.espera) return x; const m = (c) => new Map(x.j.leve.filter((p) => p[0][0] === c).map(([k, v]) => [k.slice(2), v])); o.v = m('v'); o.t = m('t'); return x; },
     /** Expedido com as remessas só contadas: { j, v: Map id -> viagem }, uns 10 KB. Nada é guardado no aparelho */
     async leve() { const E = root.ENC, x = await pegar('exp', E.VERSAO, null, '&leve=1'); return !x || x.espera ? x : { j: x.j, v: new Map(x.j.leve.map((t) => [t.id, E.daLeve(t)])) }; },
     /** Expedido: o mesmo, com o.v (veículos), o.sabe (remessas procuradas), o.prazo e o.ids */
