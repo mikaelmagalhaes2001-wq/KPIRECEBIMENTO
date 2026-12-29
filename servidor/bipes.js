@@ -4,7 +4,7 @@
    Bloco que ainda recebe bipes: pergunta só o total; se mudou, lê só o que é novo e confere a soma. Uma hora depois do fim (coletor sem rede envia mais tarde) ele não muda mais. */
 const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
 const { criarChegou } = require('./chegou.js'), { empate } = require('./empate.js'), { parte, juntar } = require('./pedacos.js'), { solto, emPedacos } = require('./passagem.js'), VIRGULA = parte(','), NULO = parte('null');
-const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, RENOVA = 50 * 60e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 600, PASSAGEM = 10e3, MAX_FICHAS = 90e3;
+const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 15e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, RECENTE = [180, 60, 30], FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, RENOVA = 50 * 60e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 600, PASSAGEM = 10e3, MAX_FICHAS = 90e3;
 const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim(), up = (x) => txt(x).toUpperCase();
 
 /* FICHA de uma remessa, tirada do histórico inteiro (o JMS responde em português: o servidor pede lang PT). Bipe de pacote problemático não prova onde ela está: outra base registra
@@ -59,13 +59,13 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     for (let t = 1; ; t++) try { return (await vez(() => api(LISTA, d), api.fundo)) || {}; } catch (e) { if (e.status === 401 || t >= VEZES) throw e; await new Promise((ok) => setTimeout(ok, espera * t)); }
   }
   /** todas as linhas de uma faixa: [remessa, segundo do bloco, conta, saca, destino, veículo, parada] */
-  async function faixa(api, tipo, ini, a, b, r) {
+  async function faixa(api, tipo, ini, a, b, r, lido = b) {
     const d = await pagina(api, tipo, a, b), n = Number(d.total) || 0, seg = Math.round((b - a) / 1000);
-    if (n > PAGINA && seg > 1) {
-      const passo = Math.ceil(seg / Math.min(seg, Math.max(2, Math.ceil(n / ALVO)))) * 1000, l = []; for (let t = a; t < b; t += passo) l.push(faixa(api, tipo, ini, t, Math.min(b, t + passo), r));
+    if (n > PAGINA && seg > 1) {   // lido = agora: o que ainda não aconteceu vira um pedaço só. Dividido junto, metade dos pedaços vinha vazia e a outra metade cheia demais
+      const c = Math.min(b, Math.max(a + 1000, lido + 1000)), ate = Math.round((c - a) / 1000), passo = Math.ceil(ate / Math.min(ate, Math.max(2, Math.ceil(n / ALVO)))) * 1000, l = c < b ? [faixa(api, tipo, ini, c, b, r)] : []; for (let t = a; t < c; t += passo) l.push(faixa(api, tipo, ini, t, Math.min(c, t + passo), r));
       return void await Promise.all(l);
     }
-    const vistas = new Set(), colher = (l) => { for (const x of l || []) { const k = [x.billNo, x.scanDate, x.inputDate, x.dataSource, x.baGunId, x.transferCode, x.belongNo].join('|'); if (vistas.has(k)) continue; vistas.add(k); r.l.push([txt(x.billNo), Math.round((msBR(txt(x.scanDate)) - ini) / 1000), txt(x.scanEmp).toUpperCase(), txt(x.belongNo), txt(x.dispatchNetworkName).toUpperCase(), txt(x.transferCode), txt(x.upOrNextStation)]); } };
+    const repete = []; const vistas = new Set(), colher = (l) => { for (const x of l || []) { const k = [x.billNo, x.scanDate, x.inputDate, x.dataSource, x.baGunId, x.transferCode, x.belongNo].join('|'); const s = Math.round((msBR(txt(x.scanDate)) - ini) / 1000); if (vistas.has(k)) { repete.push(s); continue; } vistas.add(k); r.l.push([txt(x.billNo), Math.round((msBR(txt(x.scanDate)) - ini) / 1000), txt(x.scanEmp).toUpperCase(), txt(x.belongNo), txt(x.dispatchNetworkName).toUpperCase(), txt(x.transferCode), txt(x.upOrNextStation)]); } };
     colher(d.records); r.total += n;
     /* mais de 100 bipes no mesmo segundo: a consulta aceita o ID do veículo (transferCode), e o de cada um cabe inteiro numa página. Todas as páginas uma vez mostram quais veículos são.
        (medido em 28/12/2026, 00:02:48: 111 linhas de 2 veículos; só pelas páginas, 109 ou 111 conforme a sorte; por veículo, 60 + 51) */
@@ -81,6 +81,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
       else for (let v = 0; v < INSISTE && noSegundo().length < n; v++) for (let p = 1; p <= Math.ceil(n / (PAGINA - v)) && noSegundo().length < n; p++) { const l = (await pagina(api, tipo, a, b, p, PAGINA - v)).records || [], tem = new Set(noSegundo().map((x) => x[0])); colher(l.filter((x) => !tem.has(txt(x.billNo)))); }
     }
     if (n <= PAGINA && (d.records || []).length < n) r.exato = false;
+    if (n <= PAGINA) for (const s of repete) r.d.push([s, 1]); else { const s = Math.round((a - ini) / 1000), tenho = r.l.reduce((q, x) => q + (x[1] === s), 0); if (tenho !== n) r.d.push([s, n - tenho]); }
   }
   const listas = new Map(); let fileira = Promise.resolve();   // carregamento ou descarga de um veículo inteiro, por 3 min (um segundo cheio puxa o outro). São até 30 mil linhas: uma lista de cada vez
   function doVeiculo(api, tipo, v) {
@@ -93,11 +94,28 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     if (tipo === 'e') return true; const s = Math.round((a - ini) / 1000), q = hora(a), aqui = r.l.filter((x) => x[1] === s), tem = new Set(aqui.map((x) => x[0])), modelo = new Map(), conta = new Map(); for (const x of aqui) if (x[5]) { modelo.set(x[5], x); conta.set(x[5], (conta.get(x[5]) || 0) + 1); }
     try { let falta = n - aqui.length; for (const [v, m] of [...modelo].sort((x, y) => conta.get(y[0]) - conta.get(x[0]))) { if (falta <= 0) break; for (const [b, t, saca, destino, parada] of await doVeiculo(api, tipo, v)) if (t === q && b && !tem.has(b)) { tem.add(b); falta--; r.l.push([b, s, m[2], saca || m[3], destino, v, tipo === 'c' ? parada || m[6] : m[6]]); } } return true; } catch (e) { if (e.status === 401) throw e; return false; }
   }
-  const inteiro = async (api, tipo, ini) => { const r = { l: [], total: 0, exato: true }; await faixa(api, tipo, ini, ini, ini + BLOCO, r); r.dif = r.total - r.l.length; return r; };
+  /** r.d = [segundo, soma do JMS menos linhas guardadas] onde as duas não são iguais (linha repetida do JMS). O segundo tem de ser o exato: anotada no começo do pedaço, a repetida compensava um bipe atrasado do trecho vizinho e o escondia */
+  const vazio = () => ({ l: [], d: [], total: 0, exato: true });
+  const inteiro = async (api, tipo, ini, lido) => { const r = vazio(); await faixa(api, tipo, ini, ini, ini + BLOCO, r, lido); return r; };
+  /* A SOMA MUDOU: relê só onde mudou. Pergunta quantos bipes há em cada pedaço (uma linha só, resposta pequena); o que bate com o já lido fica como está, o que não bate é partido ao meio, até caber numa página.
+     (medido em 29/12/2026: o bloco que enche relia os 3 últimos minutos inteiros a cada volta, e um bipe atrasado num bloco fechado relia de 60 a 130 páginas: 7 pedidos por segundo, dos 10 que a hospedagem aguenta) */
+  async function remendar(api, tipo, ini, a, b, velhas, r) {
+    if (a >= b) return; const x = (a - ini) / 1000, y = (b - ini) / 1000, dentro = (s) => s >= x && s < y, l = velhas.l.filter((v) => dentro(v[1])), d = velhas.d.filter((v) => dentro(v[0])), espero = d.reduce((q, v) => q + v[1], l.length);
+    if (espero <= ALVO || y - x <= 1) return faixa(api, tipo, ini, a, b, r); const n = Number((await pagina(api, tipo, a, b, 1, 1)).total) || 0;
+    if (n === espero) { for (const v of l) r.l.push(v); r.d.push(...d); r.total += n; return; } if (n > 2 * espero + ALVO) return faixa(api, tipo, ini, a, b, r);
+    const m = a + ((y - x) >> 1) * 1000; await Promise.all([remendar(api, tipo, ini, a, m, l.length ? { l, d } : velhas, r), remendar(api, tipo, ini, m, b, { l, d }, r)]);
+  }
+  /** as linhas de um bloco guardado, como vieram */
+  const linhasDe = (g) => { if (g.r) return g.r.l; const j = JSON.parse(zlib.gunzipSync(g.gz).toString()), t = j.t; return j.b.map((b, i) => [b, j.s[i], t[j.e[i]], t[j.c[i]], t[j.d[i]], t[j.v[i]], t[j.p[i]]]); };
+  async function atualizar(api, tipo, ini, fim, g, lido) {
+    const velhas = { l: linhasDe(g), d: g.d || [] }, r = vazio(), ate = ini + velhas.l.reduce((q, x) => Math.max(q, x[1] + 1), 0) * 1000, l = [];
+    if (g.r) for (const s of RECENTE) l.push(Math.max(ini, ate - s * 1000)); else for (let t = ini + BLOCO / 4; t < ate; t += BLOCO / 4) l.push(t);   // o bipe chega ao JMS em até 35 s, e 1% deles em até 2 min
+    const fica = g.r ? l[l.length - 1] : ate; if (!g.r) l.push(ate); let a = ini; await Promise.all([...l.map((b) => { const x = a; a = b; return remendar(api, tipo, ini, x, b, velhas, r); }), fica < fim && faixa(api, tipo, ini, fica, fim, r, lido)]); return r;
+  }
   /** por colunas, com os nomes repetidos numa lista só: um bloco cheio cabe em poucos KB */
   function pacote(r) { const t = [], m = new Map(), i = (s) => { let k = m.get(s); if (k === undefined) { m.set(s, (k = t.length)); t.push(s); } return k; }; return parte(JSON.stringify({ total: r.total, exato: r.exato, b: r.l.map((x) => x[0]), s: r.l.map((x) => x[1]), e: r.l.map((x) => i(x[2])), c: r.l.map((x) => i(x[3])), d: r.l.map((x) => i(x[4])), v: r.l.map((x) => i(x[5])), p: r.l.map((x) => i(x[6])), t }), 6); }
   function guardar(k, r, lido, fim) {
-    const p = pacote(r), gz = juntar([p]), g = { gz, p: { z: gz.subarray(10, gz.length - 10), n: p.n, c: p.c }, total: r.total, exato: r.exato, visto: relogio(), final: r.exato && lido >= fim + FECHA, r: lido < fim + FOLGA ? Object.assign(r, { ate: lido }) : null }, v = blocos.get(k); if (v) peso -= v.gz.length;
+    const p = pacote(r), gz = juntar([p]), g = { gz, p: { z: gz.subarray(10, gz.length - 10), n: p.n, c: p.c }, total: r.total, exato: r.exato, visto: relogio(), final: r.exato && lido >= fim + FECHA, d: r.d, r: lido < fim + FOLGA ? r : null }, v = blocos.get(k); if (v) peso -= v.gz.length;
     blocos.delete(k); blocos.set(k, g); peso += g.gz.length; for (const [x, y] of blocos) { if (peso <= MAX_PESO) break; peso -= y.gz.length; blocos.delete(x); } return g;
   }
   async function buscar(api, tipo, de, k, sabe) {
@@ -105,11 +123,9 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     if (g || sabe >= 0) {
       const total = Number((await pagina(api, tipo, ini, fim, 1, 1)).total) || 0; if (!g && total === sabe) return { igual: true, total };
       if (g && g.exato && total === g.total) { g.visto = relogio(); g.final = lido >= fim + FECHA; if (lido >= fim + FOLGA) g.r = null; return g; }
-      if (g && g.exato && g.r && total > g.total) {   // chegou coisa nova: relê só os últimos minutos e confere a soma
-        const a = Math.max(ini, Math.floor((g.r.ate - FOLGA) / 1000) * 1000), novo = { l: [], total: 0, exato: true }; if (a > ini && a < fim) { await faixa(api, tipo, ini, a, fim, novo); const l = g.r.l.filter((x) => x[1] < (a - ini) / 1000).concat(novo.l); if (novo.exato && l.length + g.r.dif >= total) return guardar(k, { l, total: l.length + g.r.dif, exato: true, dif: g.r.dif }, lido, fim); }
-      }
+      if (g && g.exato) { const r = await atualizar(api, tipo, ini, fim, g, lido); if (r.exato && r.total >= total) return guardar(k, r, lido, fim); }
     }
-    return guardar(k, await inteiro(api, tipo, ini), lido, fim);
+    return guardar(k, await inteiro(api, tipo, ini, lido), lido, fim);
   }
   // ---------- histórico de cada remessa: todos os bipes dela, em qualquer base. É a prova de que ela ainda está aqui ----------
   const fichas = new Map(), pedindo = new Map(), lida = (b) => { const f = fichas.get(b); return f ? JSON.parse(f) : null; };   // remessa -> { em, ...ficha } em texto: aberta ocupa bem mais, e são até 90 mil
@@ -160,9 +176,9 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     },
     /** para a conta pronta do servidor (producao.js): o bloco como está na memória, a ficha como está guardada, em texto, e quantas leituras do dia operacional de agora já existem */
     /* passagem.js: o que este servidor já leu, para o próximo. O bloco vai comprimido, como está; as linhas soltas do que ainda enche ficam (o próximo relê esse bloco) */
-    *sair() { for (const l of emPedacos(blocos, 40, ([k, g]) => [k, { gz: g.gz, n: g.p.n, c: g.p.c, total: g.total, exato: g.exato, visto: g.visto, final: g.final }])) yield { blocos: l }; for (const l of emPedacos(fichas, 5000)) yield { fichas: l }; for (const l of conferir.sair()) yield { chegou: l }; },
+    *sair() { for (const l of emPedacos(blocos, 40, ([k, g]) => [k, { gz: g.gz, n: g.p.n, c: g.p.c, total: g.total, exato: g.exato, visto: g.visto, final: g.final, d: g.d }])) yield { blocos: l }; for (const l of emPedacos(fichas, 5000)) yield { fichas: l }; for (const l of conferir.sair()) yield { chegou: l }; },
     entrar(x) {
-      for (const [k, g] of x.blocos || []) { const gz = solto(g.gz), a = blocos.get(k); if (a) peso -= a.gz.length; blocos.set(k, { gz, p: { z: gz.subarray(10, gz.length - 10), n: g.n, c: g.c }, total: g.total, exato: g.exato, visto: g.visto, final: g.final, r: null }); peso += gz.length; }
+      for (const [k, g] of x.blocos || []) { const gz = solto(g.gz), a = blocos.get(k); if (a) peso -= a.gz.length; blocos.set(k, { gz, p: { z: gz.subarray(10, gz.length - 10), n: g.n, c: g.c }, total: g.total, exato: g.exato, visto: g.visto, final: g.final, d: g.d || [], r: null }); peso += gz.length; }
       for (const [k, f] of x.fichas || []) fichas.set(k, f); if (x.chegou) conferir.entrar(x.chegou);
     },
     guardado: (tipo, de) => blocos.get(tipo + de), fichaCrua: (b) => fichas.get(b),
