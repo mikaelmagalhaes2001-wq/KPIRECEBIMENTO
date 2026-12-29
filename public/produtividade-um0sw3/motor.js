@@ -3,12 +3,26 @@
 // Os números do sorter também são do JMS (Sistema Polar Dia, em /api/sorter); a planilha que ele exporta ficou opcional.
 importScripts('jms.js', 'guarda.js', 'calculo.js', 'planilha.js');
 const JUNTOS = 6, LOTE = 120, DE_NOVO = 15000, RELER = 12000, VOLTAR = 30 * 60e3;   // blocos pedidos ao mesmo tempo; quantos vêm num pedido só, quando o servidor já os tem; de quanto em quanto roda; idade em que o bloco que ainda recebe bipes é perguntado de novo; e a do bloco fechado que o JMS não entregou inteiro
-const REGRA = 2;                      // 2 (28/12/2026): o servidor passou a achar as linhas que o JMS esconde nos segundos com mais de 100 bipes (48 em 1 milhão). Dia dos três últimos lido antes disso é lido de novo, uma vez
 /** dia fechado com algum bloco que o JMS não entregou inteiro: é lido de novo de meia em meia hora, só esses blocos */
 const furado = (d) => !!(d && d.completo && d.jms && (d.jms.regra !== REGRA || (d.jms.inexatos > 0 && Date.now() - d.at >= VOLTAR)) && d.dia > somaDia(diaAtualOp(), -DIAS_PISO));
 const VALE_SJ = 2 * 60000;            // o oficial do sorter é perguntado de novo a cada 2 minutos, até o JMS fechar o dia
 let token = '', recusado = false, lock = false, deNovo = false;
 const SEM_TOKEN = 'Falta o token do JMS.', RECUSADO = 'O JMS recusou o token: cole um novo.';
+/* O SERVIDOR JÁ CONTOU hoje, ontem, anteontem e o piso (29/12/2026: "quero abrir e já ter os dados prontos"): a página só recebe o resultado, uns 30 KB, em vez de 9 MB de bipes.
+   Aqui só se lê bipe de dia mais antigo, de aparelho com horário de turno próprio, ou se o servidor não responder. SRV.dias = os dias que ele entregou inteiros */
+const SRV = { marca: {}, dias: new Set(), piso: false, desde: 0 }, ESPERA_SRV = 10 * 60e3;
+async function doServidor() {
+  const nada = () => { SRV.dias.clear(); SRV.piso = false; SRV.marca = {}; return ''; }; if (chaveTurnos() !== '6-13-22') return nada();
+  let j; try { j = await Jms.pronto(token, SRV.marca); } catch (e) { if (e instanceof SemSessao) { falha(e); return 'espera'; } return SRV.dias.size ? '' : nada(); }   // sem resposta agora: fica o que ele já entregou
+  if (j.versao !== VERSAO || !j.lendo) return nada(); if (!j.pronta) { SRV.desde = SRV.desde || Date.now(); if (Date.now() - SRV.desde > ESPERA_SRV) return nada(); progresso({ fase: 'O servidor está lendo o dia no JMS', feito: j.lidas[0], total: j.lidas[1], comeco: Date.now(), lidos: 0 }); return 'espera'; }
+  SRV.desde = 0; const o = {};
+  for (const [k, v] of Object.entries(j.m)) {
+    if (k === 'piso') { o.pisoAgora = v; SRV.piso = !v.faltamDias.length; continue; } if (!k.startsWith('dia:')) { o[k] = v; continue; }
+    const dia = k.slice(4), t = await lerDia(dia); SRV.dias.delete(dia); if (v.jms.faltam) continue; if (v.rec.semAnterior && t && t.completo && !t.rec.semAnterior) continue;   // este aparelho já o tinha lido com a véspera
+    if (!v.rec.semAnterior || !v.completo) SRV.dias.add(dia); const sc = await lerSor(dia); o[k] = sc ? aplicarSorter(v, sc, await lerSj(dia)) : v;
+  }
+  SRV.marca = { serie: j.serie, ate: j.ate }; o.srv = { em: Date.now() }; await Guarda.gravar(o); return 'ok';
+}
 const progresso = (prog) => Guarda.avisar({ prog });
 const semProgresso = () => progresso({ fase: '', feito: 0, total: 0 });
 function recusar() { if (!recusado) { recusado = true; postMessage({ t: 'recusado' }); } }
@@ -260,22 +274,23 @@ async function rodada() {
   TURNOS = (await Guarda.ler('cfgTurnos')) || TURNOS;
   if (!token || recusado) { semProgresso(); return false; }
   const { dia: sel, turno: primeiro } = await escolhido(), hoje = diaAtualOp(), mudou = async () => { const e = await escolhido(); return e.dia !== sel || e.turno !== primeiro; };
-  const comHist = !!(await Guarda.ler('cfgHist'));
+  const comHist = !!(await Guarda.ler('cfgHist')), srv = await doServidor(); if (srv === 'espera' && (!sel || idadeDe(sel, hoje) < DIAS_PISO)) return false;   // o ciclo volta em instantes: o servidor está lendo
   let erro = '', continuar = false;
   for (const [dia, rotulo] of [[sel, 'Lendo o dia escolhido'], [hoje === sel ? '' : hoje, sel ? '' : 'Lendo o dia de hoje']]) {
-    if (!dia || await mudou()) continue;
+    if (!dia || SRV.dias.has(dia) || await mudou()) continue;
     await Promise.all([buscarSorter(dia), buscarAqui(dia)]); const r = await processarDia(dia, { abortar: mudou, mostrar: rotulo, primeiro });
     erro = erro || r.erro;
   }
   await limpar(hoje, sel);
   semProgresso();
   // os dias já lidos recebem o oficial do sorter assim que o JMS fecha
-  let pedir = 6; for (const k of (await Guarda.chaves('dia:')).sort().reverse()) { const d = k.slice(4), s = await lerSj(d); if (d === sel || d === hoje || (s && s.fechado)) continue; if (!pedir-- || recusado) break; await buscarSorter(d); }
+  let pedir = 6; for (const k of (await Guarda.chaves('dia:')).sort().reverse()) { const d = k.slice(4), s = await lerSj(d); if (SRV.dias.has(d) || d === sel || d === hoje || (s && s.fechado)) continue; if (!pedir-- || recusado) break; await buscarSorter(d); }
   // histórico
   let prontos = 0, pendente = '';
   for (let n = 1; n <= DIAS_HIST; n++) {
     const d = somaDia(hoje, -n), v = await lerDia(d);
-    const lista = n < DIAS_PISO && await semLista(d);
+    const lista = n < DIAS_PISO && !SRV.piso && await semLista(d);
+    if (SRV.piso && n < DIAS_PISO) { prontos++; continue; }
     if (v && v.completo && v.v === VERSAO && v.turnosKey === chaveTurnos() && !lista && !furado(v)) prontos++;
     else if (!pendente && (comHist || n < DIAS_PISO) && (lista || Date.now() > janelaDia(d)[1] + TARDE + ATRASO)) pendente = d;   // o dia que acabou agora espera os bipes atrasados
   }
@@ -283,17 +298,17 @@ async function rodada() {
   // recebido sem repetição precisa da descarga do dia anterior; os dias recentes já são lidos inteiros
   if (!pendente && !erro) {
     const dia = sel && await lerDia(sel), antes = sel && somaDia(sel, -1);
-    if (dia && dia.v === VERSAO && dia.rec.semAnterior && antes <= somaDia(hoje, -DIAS_PISO) && !(await lerVeio(antes) || {}).completo && !(await mudou())) {
+    if (dia && !SRV.dias.has(sel) && dia.v === VERSAO && dia.rec.semAnterior && antes <= somaDia(hoje, -DIAS_PISO) && !(await lerVeio(antes) || {}).completo && !(await mudou())) {
     const r = await lerAnterior(antes, { abortar: mudou, mostrar: `Vendo o que já tinha chegado em ${antes.split('-').reverse().join('/')}` }); erro = erro || r.erro; }
   }
   // o número do dia na tela só está certo com a descarga da véspera: ela vem antes da conferência do piso e do resto da véspera
-  if (!erro && sel && !(await mudou())) {
+  if (!erro && sel && !SRV.dias.has(sel) && !(await mudou())) {
     const d = await lerDia(sel), v = somaDia(sel, -1);
     if (d && d.v === VERSAO && d.rec.semAnterior && v > somaDia(hoje, -DIAS_PISO) && !d.jms.faltam) {
       const r = await lerAnterior(v, { abortar: mudou, ate: Date.now() + 40000, mostrar: `Vendo o que já tinha chegado em ${v.split('-').reverse().join('/')}` }, true); erro = r.erro; if (erro || (await lerDia(sel)).rec.semAnterior) { semProgresso(); return !erro; }
     }
   }
-  if (!erro) { const r = await conferirPiso(hoje, mudou); erro = r.erro; if (r.resta) continuar = true; }
+  if (!erro && !SRV.piso) { const r = await conferirPiso(hoje, mudou); erro = r.erro; if (r.resta) continuar = true; }
   if (pendente && !erro && !(await mudou())) {
     const r = await processarDia(pendente, { abortar: mudou, ate: Date.now() + 40000, mostrar: (comHist ? `Histórico (${prontos}/${DIAS_HIST} dias prontos), lendo ` : 'Para o PISO AGORA, lendo ') + pendente.split('-').reverse().join('/') });
     erro = r.erro;

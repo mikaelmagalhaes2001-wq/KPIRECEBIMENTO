@@ -5,12 +5,12 @@
    Quanto cada volta levou fica em ver(), só com tempos: é assim que se sabe quanto a hospedagem aguenta. */
 const PASSO = 1000, DESCANSO = 3e3, FALHOU = 15e3;
 
-/** tarefas = [{ nome, cada: ms, volta(): Promise, pesada?, depoisDe?: nome ou nomes }]; op = { pode(): tem token?, relogio? } */
+/** tarefas = [{ nome, cada: ms, volta(): Promise, pesada?, depoisDe?: nome ou nomes }]; op = { pode(): tem token?, relogio?, passo?, descanso? (os dois últimos só nos testes) } */
 function criarVigia(tarefas, op) {
-  const agora = op.relogio || Date.now, T = tarefas.map((t) => Object.assign({ indo: null, inicio: 0, proxima: 0, voltas: 0, em: 0, durou: 0, ritmo: 0, falhas: 0, erro: '' }, t)), achar = (n) => T.find((t) => t.nome === n); let relogio = null;
+  const agora = op.relogio || Date.now, { passo = PASSO, descanso = DESCANSO } = op, T = tarefas.map((t) => Object.assign({ indo: null, inicio: 0, proxima: 0, voltas: 0, em: 0, durou: 0, ritmo: 0, falhas: 0, erro: '' }, t)), achar = (n) => T.find((t) => t.nome === n); let relogio = null;
   function andar(t) {
     const ini = agora(); if (t.inicio) t.ritmo = ini - t.inicio; t.inicio = ini;
-    t.indo = Promise.resolve().then(t.volta).then((pronta) => { t.durou = agora() - ini; t.erro = ''; if (pronta === false) { t.proxima = agora() + DESCANSO; return; } t.voltas++; t.em = agora(); t.proxima = Math.max(ini + t.cada, agora() + DESCANSO); },
+    t.indo = Promise.resolve().then(t.volta).then((pronta) => { t.durou = agora() - ini; t.erro = ''; if (pronta === false) { t.proxima = agora() + descanso; return; } t.voltas++; t.em = agora(); t.proxima = Math.max(ini + t.cada, agora() + descanso); },
       (e) => { t.durou = agora() - ini; t.falhas++; t.erro = String((e && e.message) || e).slice(0, 120); t.proxima = agora() + FALHOU; }).finally(() => { t.indo = null; });
     return t.indo;
   }
@@ -21,8 +21,10 @@ function criarVigia(tarefas, op) {
   }
   /** outro token: tudo de novo já */
   const recomecar = () => { for (const t of T) t.proxima = 0; };
+  /** o servidor anterior já tinha terminado a primeira volta destas (passagem.js): quem depende delas não espera outra */
+  const jaLidas = (nomes) => { for (const t of T) if (nomes.includes(t.nome) && !t.voltas) t.voltas = 1; };
   return {
-    olhar, recomecar, ligar() { if (!relogio) { relogio = setInterval(olhar, PASSO); relogio.unref(); } }, desligar() { clearInterval(relogio); relogio = null; },
+    olhar, recomecar, jaLidas, lidas: () => T.filter((t) => t.voltas).map((t) => t.nome), ligar() { if (!relogio) { relogio = setInterval(olhar, passo); relogio.unref(); } }, desligar() { clearInterval(relogio); relogio = null; },
     ver: () => Object.fromEntries(T.map((t) => [t.nome, { voltas: t.voltas, em: t.em, durou: t.durou, ritmo: t.ritmo, falhas: t.falhas, erro: t.erro, lendo: !!t.indo }]))
   };
 }

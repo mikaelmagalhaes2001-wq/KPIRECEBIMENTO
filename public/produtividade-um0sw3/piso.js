@@ -16,15 +16,17 @@ let el, op, dados = null, visao = 'piso', busca = '', tipo = '', lote = '', quan
 async function carregar() {
   if (lendo) { denovo = true; return; } lendo = true;
   try {
-    const listas = {}; for (const k of await op.Guarda.chaves('pend:')) { const l = await op.Guarda.ler(k); if (l && l.v === PEND) listas[k.slice(5)] = l; }
-    const agora = Date.now(), piso = [], des = [], fora = [], bases = new Map(), de = (b) => { let x = bases.get(b); if (!x) { const [g, d] = op.docaDe(b); bases.set(b, (x = { base: b || 'não informado', grupo: g, doca: op.nomeDoca(d), seg: op.segDe(b) })); } return x; };
-    for (const { idade, l } of linhasPiso(listas, op.hoje(), agora)) for (const [b, ms, t, saca, conf, dest, ult, o = {}] of l) {
+    // o servidor já traz a lista pronta e conferida; só o aparelho com horário de turno próprio usa a que ele mesmo montou
+    let pronta = op.prontas ? await op.prontas() : null; if (pronta === undefined) { if (dados) return; pronta = null; }
+    const listas = {}; if (!pronta) for (const k of await op.Guarda.chaves('pend:')) { const l = await op.Guarda.ler(k); if (l && l.v === PEND) listas[k.slice(5)] = l; }
+    const agora = pronta ? pronta.em : Date.now(), piso = [], des = [], fora = [], bases = new Map(), de = (b) => { let x = bases.get(b); if (!x) { const [g, d] = op.docaDe(b); bases.set(b, (x = { base: b || 'não informado', grupo: g, doca: op.nomeDoca(d), seg: op.segDe(b) })); } return x; };
+    for (const { idade, l } of pronta ? pronta.piso : linhasPiso(listas, op.hoje(), agora)) for (const [b, ms, t, saca, conf, dest, ult, o = {}] of l) {
       const c = o.c || [], f = o.f || [], p = o.p || [], x = { b, ms, tipo: t, saca, conf, ult, idade, conta: o.q || '', cheg: c[0] || 0, veic: c[1] || '', de: c[2] || '', fim: f[0] || ult, bipe: f[1] ? bipe(f[1]) : t === 'saca' ? 'Ensacada' : 'Descarga', prob: motivo(p[0]), pem: p[1] || 0, ...de(dest) };
       (t === 'des' ? des : piso).push(x);
     }
-    for (const d in listas) for (const x of listas[d].fora) if (semCarga(x)) fora.push({ b: x[0], fim: x[1], bipe: bipe(x[2]), onde: x[3], ms: x[4], ult: x[4], tipo: x[5], saca: x[6], conta: x[8] || '', idade: idadeDe(d, op.hoje()), ...de(x[7]) });
+    for (const [i, x] of pronta ? pronta.fora : Object.keys(listas).flatMap((d) => listas[d].fora.filter(semCarga).map((y) => [idadeDe(d, op.hoje()), y]))) fora.push({ b: x[0], fim: x[1], bipe: bipe(x[2]), onde: x[3], ms: x[4], ult: x[4], tipo: x[5], saca: x[6], conta: x[8] || '', idade: i, ...de(x[7]) });
     const m = new Map(); for (const x of piso) { if (x.tipo !== 'saca') continue; const s = m.get(x.saca); if (!s) m.set(x.saca, { ...x, b: x.saca, n: 1, ini: x.ms, fim: x.ms, bases: new Set([x.base]) }); else { s.n++; s.bases.add(x.base); if (x.ms < s.ini) s.ini = x.ms; if (x.ms > s.fim) s.fim = x.ms; if (x.ult > s.ult) s.ult = x.ult; } }
-    const sacas = [...m.values()].map((s) => (s.bases.size > 1 ? { ...s, base: `${s.base} e mais ${s.bases.size - 1}` } : s)); dados = { piso, sacas, des, fora }; em = agora;
+    const sacas = [...m.values()].map((s) => (s.bases.size > 1 ? { ...s, base: `${s.base} e mais ${s.bases.size - 1}` } : s)); dados = { piso, sacas, des, fora }; em = Date.now();
   } finally { lendo = false; if (denovo) { denovo = false; setTimeout(carregar, 5000); } }
   pintar();
 }
@@ -36,7 +38,7 @@ const COL = {
   fim: ['Último bipe em', (x) => x.fim, 14, 'h'], bipe: ['Último bipe', (x) => x.bipe, 20], prob: ['Problema registrado', (x) => x.prob, 34], conf: ['Conferida no JMS', (x) => x.conf, 16, 'c'], saiu: ['Saiu: 1º bipe fora em', (x) => x.fim, 16, 'h'], qual: ['Bipe que mostrou', (x) => x.bipe, 22], onde: ['Onde', (x) => x.onde, 20]
 };
 const VISAO = {
-  piso: { nome: 'No piso', cols: ['b', 'emb', 'saca', 'tipo', 'ms', 'parada', 'base', 'grupo', 'doca', 'conta', 'cheg', 'veic', 'de', 'bipe', 'fim', 'prob', 'conf'], ordem: 'parada', nota: 'Processada aqui e sem nenhum bipe de saída depois. As processadas há mais de 12 horas são conferidas uma a uma no histórico completo do JMS, em todas as bases, e de novo a cada 6 horas; as mais novas valem pelos bipes do CGE, lidos ao vivo.' },
+  piso: { nome: 'No piso', cols: ['b', 'emb', 'saca', 'tipo', 'ms', 'parada', 'base', 'grupo', 'doca', 'conta', 'cheg', 'veic', 'de', 'bipe', 'fim', 'prob', 'conf'], ordem: 'parada', nota: 'Processada aqui e sem nenhum bipe de saída depois. As processadas há mais de 12 horas são conferidas uma a uma no histórico completo do JMS, em todas as bases, e de novo a cada hora; as mais novas valem pelos bipes do CGE, lidos ao vivo.' },
   sacas: { nome: 'Sacas no piso', cols: ['br', 'n', 'base', 'grupo', 'doca', 'ini', 'fimS', 'parada'], ordem: 'parada', nota: 'Cada lote BR com pelo menos uma remessa ainda no piso. O número é o de remessas dele que estão no piso; a saca sai daqui quando é carregada.' },
   fora: { nome: 'Saiu sem bipe de carregamento', cols: ['b', 'tipo', 'ms', 'base', 'grupo', 'doca', 'saca', 'conta', 'saiu', 'qual', 'onde'], ordem: 'saiu', nota: 'Processada aqui, sem bipe de carregamento no CGE, mas com bipe posterior de expedição ou em outra base: já não está no piso.' },
   des: { nome: 'Chegou e não foi processada', cols: ['b', 'cheg', 'parada', 'base', 'grupo', 'doca', 'conta', 'veic', 'de', 'bipe', 'fim', 'prob', 'conf'], ordem: 'parada', nota: 'Teve descarga aqui e ainda não passou por sorter, saca, DWS ou rejeito, nem foi carregada. Não entra na conta do piso.' }
@@ -94,9 +96,9 @@ function livro(wb) {
   return wb;
 }
 return {
-  /** o = { Guarda, docaDe, nomeDoca, segDe, hoje, entregar, erro } */
+  /** o = { Guarda, prontas, docaDe, nomeDoca, segDe, hoje, entregar, erro }. prontas() = a lista do servidor (Jms.piso), null = usar a deste aparelho, undefined = não veio agora */
   montar(o) { op = o; if (!el) esqueleto(); if (!dados || Date.now() - em > 15000) carregar(); return el; },
-  mudou() { if (el && el.isConnected && Date.now() - em > 10000) carregar(); },
+  mudou() { if (el && el.isConnected && Date.now() - em > (op.prontas ? 45000 : 10000)) carregar(); },
   /** de um clique em outro lugar da página */
   abrir(v, g = '', emb = '') { visao = v; grupo = g; lote = emb; tipo = ''; pag = 0; ordem = null; pintar(); }
 };

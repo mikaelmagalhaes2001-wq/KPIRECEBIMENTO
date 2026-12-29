@@ -25,6 +25,13 @@ const Jms = {
   backlog: (token) => Jms.pedir('/api/backlog', { headers: { authToken: token } }),
   /** a regra dos grupos de embarque, a mesma da Composição do recebimento: { base: [grupo, doca] } */
   grupos: async (token) => (await Jms.pedir('/api/grupos', { headers: { authToken: token } })).bases,
+  /** hoje, ontem, anteontem e o piso, já contados no servidor (servidor/producao.js): só o que mudou desde a marca { serie, ate } */
+  pronto: (token, m = {}) => Jms.pedir(`/api/pronto/prod?desde=${m.ate || 0}&serie=${encodeURIComponent(m.serie || '')}`, { headers: { authToken: token } }),
+  /** o piso remessa por remessa -> { em, piso: [{ idade, l }], fora: [[idade, linha]] }, com as linhas de calculo.js (somarPiso) */
+  async piso(token) {
+    const j = await Jms.pedir('/api/pronto/piso', { headers: { authToken: token } }), { t } = j, ms = (s) => s * 1000, um = (o, i) => [o.b[i], ms(o.m[i]), t[o.k[i]], t[o.s[i]], ms(o.c[i]), t[o.d[i]], ms(o.u[i]), { q: t[o.q[i]], c: o.cm[i] ? [ms(o.cm[i]), t[o.cv[i]], t[o.cp[i]]] : null, f: o.fm[i] ? [ms(o.fm[i]), t[o.ft[i]], t[o.fb[i]]] : null, ...(o.pm[i] && { p: [t[o.pt[i]], ms(o.pm[i])] }) }], por = new Map();
+    j.b.b.forEach((_, i) => { const d = j.b.i[i]; (por.get(d) || por.set(d, []).get(d)).push(um(j.b, i)); }); return { em: j.em, piso: [...por].sort((a, b) => a[0] - b[0]).map(([idade, l]) => ({ idade, l })), fora: j.fora.b.map((_, i) => { const x = um(j.fora, i), f = x[7].f || []; return [j.fora.i[i], [x[0], f[0] || 0, f[1] || '', f[2] || '', x[6], x[2], x[3], x[5], x[7].q || '']]; }) };
+  },
   /** { pronto, l: [remessas] }: bipadas neste dia e que já estavam no CGE antes dele; a TV e o Início fazem a mesma conta (servidor/recebidos.js) */
   jaEstavam: (token, dia) => Jms.pedir('/api/recebidos?dia=' + dia, { headers: { authToken: token } }),
   /** números oficiais do sorter por hora, de até 3 dias do calendário (/api/sorter) */

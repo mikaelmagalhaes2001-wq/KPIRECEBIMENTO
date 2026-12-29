@@ -228,9 +228,11 @@ function desenhar() {
   else { const topo = el.__aba === aba && [...el.querySelectorAll('.q')].map((q) => [q.scrollTop, q.scrollLeft]); el.innerHTML = s ? { geral, rec: (x) => etapa(x, x.rec, 'Recebido', COR.rec, 'Veículos recebidos', 'Parada anterior', 'Remessas e sacas com bipe de descarga no CGE, contadas uma vez, na hora do 1º bipe, por qualquer conta: sorter, coletor ou balança. O que já estava no CGE antes deste dia (descarga no dia anterior, na lista do próprio caminhão ou no histórico do pacote) não conta de novo: é a mesma conta da TV de Recebimento.', conferencia()), pro: producao, exp: (x) => etapa(x, x.car, 'Expedido', COR.exp, 'Veículos carregados', 'Próxima parada', 'Remessas e sacas com bipe de carregamento no CGE, contadas uma vez, no 1º bipe.') }[aba](s) : `<div class="nada">${vazio()}</div>`; el.__aba = aba; if (topo) el.querySelectorAll('.q').forEach((q, i) => { if (topo[i]) [q.scrollTop, q.scrollLeft] = topo[i]; }); }
   pintarTodos(); if (ZH_LIGADO()) traduzir(document.body); situacao();
 }
+/** a lista do piso que o servidor deixa pronta; com horário de turno próprio, a deste aparelho */
+const prontas = async () => { const t = TokenJms.ler(); if (chave() !== '6-13-22' || !t) return null; try { return await Jms.piso(t.valor); } catch (_) { return undefined; } };
 /** a lista remessa por remessa fica no lugar entre um desenho e outro: quem está digitando na busca não perde o que escreveu */
 function abaPiso(el, s) {
-  if (el.__aba !== 'piso') { el.innerHTML = '<div class="solto"></div><div class="solto"></div>'; el.firstChild.after(PisoLista.montar({ Guarda, docaDe, nomeDoca, segDe, entregar, hoje: hojeOp, erro: (t) => { falhou = t; avisos(snap); falhou = ''; } })); el.__aba = 'piso'; }
+  if (el.__aba !== 'piso') { el.innerHTML = '<div class="solto"></div><div class="solto"></div>'; el.firstChild.after(PisoLista.montar({ Guarda, prontas, docaDe, nomeDoca, segDe, entregar, hoje: hojeOp, erro: (t) => { falhou = t; avisos(snap); falhou = ''; } })); el.__aba = 'piso'; }
   const [a, b] = el.querySelectorAll(':scope>.solto'); por(a, pisoResumo()); const q = [...b.querySelectorAll('.q')].map((x) => x.scrollTop); b.innerHTML = pisoDoDia(s); b.querySelectorAll('.q').forEach((x, i) => { x.scrollTop = q[i] || 0; });
 }
 /** o que a pessoa precisa saber para confiar no número */
@@ -246,13 +248,13 @@ function avisos(s) {
   $('aviso').hidden = !l.length; por($('aviso'), l.join(' ')); const e = falhou || (s && s.jms.erro && !/token/i.test(s.jms.erro) ? 'O JMS falhou na última leitura: ' + s.jms.erro + '. Tento de novo sozinho.' : ''); $('erro').hidden = !e; $('erro').textContent = e;
 }
 /** a tela só abre com o dia escolhido lido inteiro: os três tipos de bipe e o recebido do dia anterior, que evita contar a mesma remessa duas vezes */
-let abertoDia = '', esperaAnt = 0;
+let abertoDia = '', esperaAnt = 0, srvEm = 0;   // srvEm = quando chegou a última conta pronta do servidor
 const cedo = () => janela(selDia, 'dia')[0] >= Date.now();   // o dia ainda não começou: não há o que ler
 function carga() {
-  if (abertoDia === selDia) return; const d = dia && dia.dia === selDia ? dia : null, lido = !!d && d.v === VERSAO && !d.jms.faltam, ant = lido && d.rec.semAnterior; if (!ant) esperaAnt = 0; else if (!esperaAnt) esperaAnt = Date.now();
-  const n = d && d.v === VERSAO ? d.jms.blocos || 1 : 1, erro = d && d.jms.erro && !/token/i.test(d.jms.erro) ? d.jms.erro : '', pronto = cedo() || (lido && (!ant || Date.now() - esperaAnt > 6 * 60e3)), P = prog && prog.fase && prog.total ? `${fmt(prog.feito)} de ${fmt(prog.total)}` : 'lendo';
+  if (abertoDia === selDia) return; const d = dia && dia.dia === selDia ? dia : null, lido = !!d && d.v === VERSAO && !d.jms.faltam && (!d.aoVivo || Date.now() - d.at < 10 * 60e3 || Date.now() - srvEm < 3 * 60e3), ant = lido && d.rec.semAnterior; if (!ant) esperaAnt = 0; else if (!esperaAnt) esperaAnt = Date.now();
+  const n = d && d.v === VERSAO ? d.jms.blocos || 1 : 1, erro = d && d.jms.erro && !/token/i.test(d.jms.erro) ? d.jms.erro : '', pronto = cedo() || (lido && (!ant || Date.now() - esperaAnt > 6 * 60e3)), P = prog && prog.fase && prog.total ? `${fmt(prog.feito)} de ${fmt(prog.total)}` : 'lendo', S = !lido && prog && /^O servidor/.test(prog.fase) && prog.total ? prog : null;   // o servidor reiniciou e ainda lê o dia: o andamento é o dele
   if (!pronto && Carga.aberta()) { const de = abertoDia; Carga.cobrir('prod'); if (de) Carga.voltar('Voltar para ' + br(de), () => { selDia = de; selT = 'dia'; aplicar().then(() => Carga.por('prod', [], true)); }); }   // já estava lido: abre na hora
-  Carga.por('prod', [{ n: `Bipes de ${br(selDia)} no JMS: descarga, produção e carregamento`, feito: cedo() ? n : d && d.v === VERSAO ? n - d.jms.faltam : 0, de: n, erro }, { n: 'Pacotes que já estavam no CGE, para não contar duas vezes', feito: cedo() || (lido && !ant) ? 1 : 0, de: 1, nota: ant ? P : 'na fila' }], pronto); if (pronto) abertoDia = selDia;
+  Carga.por('prod', [{ n: `Bipes de ${br(selDia)} no JMS: descarga, produção e carregamento`, feito: S ? Math.min(S.feito, S.total - 1) : cedo() ? n : d && d.v === VERSAO ? n - d.jms.faltam - (lido ? 0 : 1) : 0, de: S ? S.total : n, erro }, { n: 'Pacotes que já estavam no CGE, para não contar duas vezes', feito: cedo() || (lido && !ant) ? 1 : 0, de: 1, nota: ant ? P : 'na fila' }], pronto); if (pronto) abertoDia = selDia;
 }
 /** o piso só aparece quando os três dias foram lidos e quase todas as remessas paradas foram conferidas no histórico do JMS */
 const pisoPronto = () => !!piso && !piso.faltamDias.length && (!piso.total || piso.conferidas / piso.total >= 0.95);
@@ -323,7 +325,7 @@ const valePiso = (p) => (p && p.v === PEND ? p : null);
 let troca = 0; const logo = () => { clearTimeout(troca); troca = setTimeout(carregarDia, 120); };   // várias gravações seguidas viram um desenho só
 Guarda.ouvir((m) => {
   if (m.prog) { prog = m.prog; situacao(); } const k = m.mudou || []; if (k.includes('dia:' + selDia) || k.includes('dia:' + somaDia(selDia, -1)) || k.includes('nomes:' + selDia) || (aba === 'hist' && k.some((x) => x.startsWith('dia:')))) logo();
-  if (k.includes('hist')) Guarda.ler('hist').then((h) => { hist = h; if (aba === 'hist') desenhar(); }); if (k.includes('pisoAgora')) Guarda.ler('pisoAgora').then((p) => { piso = valePiso(p); desenhar(); }); if (aba === 'piso' && k.some((x) => x.startsWith('pend:'))) PisoLista.mudou();
+  if (k.includes('srv')) srvEm = Date.now(); if (k.includes('hist')) Guarda.ler('hist').then((h) => { hist = h; if (aba === 'hist') desenhar(); }); if (k.includes('pisoAgora')) Guarda.ler('pisoAgora').then((p) => { piso = valePiso(p); desenhar(); }); if (aba === 'piso' && k.some((x) => x.startsWith('pend:') || x === 'pisoAgora')) PisoLista.mudou();
 });
 setInterval(() => { situacao(); const t = TokenJms.estado() === 'ok' && TokenJms.ler(); if (t) lerGrupos(t.valor); if (seguindo && selDia !== hojeOp()) { selDia = hojeOp(); selT = 'dia'; aplicar(); } }, 1000);   // às 22h a tela passa sozinha para o dia novo
 TokenJms.aoMudar(comToken); TokenJms.aoEstado(desenhar);

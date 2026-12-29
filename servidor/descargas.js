@@ -19,6 +19,7 @@ function contar(bipes, primeiro = new Map()) {
 
 /** código do pacote num número: os de 15 dígitos são eles mesmos; os outros, um resumo de 52 bits, negativo para não se misturar */
 function numero(b) { if (/^[1-9]\d{0,14}$/.test(b)) return Number(b); let x = 0xdeadbeef, y = 0x41c6ce57; for (let i = 0; i < b.length; i++) { const c = b.charCodeAt(i); x = Math.imul(x ^ c, 2654435761); y = Math.imul(y ^ c, 1597334677); } return -(4294967296 * (y >>> 0 & 0xfffff) + (x >>> 0)); }
+const { emPedacos } = require('./passagem.js');
 const segundo = (h) => Date.parse(h.slice(0, 19).replace(' ', 'T') + 'Z') / 1000, escrita = (s) => new Date(s * 1000).toISOString().slice(0, 19).replace('T', ' ');
 /** quem já foi bipado antes em outro caminhão. Guarda só número e segundo de cada pacote, em ordem (12 bytes cada) */
 function criarDobros() {
@@ -37,7 +38,7 @@ function criarDobros() {
   function quando(id, n) { const g = listas.get(id); if (!g) return null; let a = 0, b = g.c.length - 1; while (a <= b) { const m = (a + b) >> 1; if (g.c[m] === n) return g.s[m]; if (g.c[m] < n) a = m + 1; else b = m - 1; } return 0; }
   /** segundo do primeiro bipe de um pacote que está na lista de dois caminhões ou mais; null = está em um só */
   const primeira = (n) => { const m = dobro.get(n); return m ? Math.min(...m.values()) : null; };
-  return { por, tirar, repetidos, quando, primeira, listas };
+  return { por, tirar, repetidos, quando, primeira, listas, dobro };
 }
 
 function criarDescargas(relogio = Date.now) {
@@ -77,7 +78,10 @@ function criarDescargas(relogio = Date.now) {
     const de = desde ? segundo(desde) : 0, s = g.s.filter((x) => x >= de).sort(); let i = 0; while (i + minimo <= s.length && s[i + minimo - 1] - s[i] > 3600) i++;
     const r = i + minimo <= s.length ? { q: s.length - i, ini: escrita(s[i]) } : { q: 0, ini: '' }; docas.set(id, { g, desde, r }); for (const k of docas.keys()) if (!dobros.listas.has(k)) docas.delete(k); return r;
   }
-  return { ler, todas, doca, falhou: (id) => vezes.get(id) || 0, quando: dobros.quando, primeira: dobros.primeira, listas: dobros.listas };
+  return { ler, todas, doca, falhou: (id) => vezes.get(id) || 0, quando: dobros.quando, primeira: dobros.primeira, listas: dobros.listas,
+    /* passagem.js: um caminhão por vez, com a lista de bipes dele */
+    *sair() { for (const [id, g] of guardadas) yield { id, g, l: dobros.listas.get(id) }; for (const l of emPedacos(dobros.dobro, 5000)) yield { dobro: l }; },
+    entrar(x) { if (x.id) { guardadas.set(x.id, x.g); if (x.l) dobros.listas.set(x.id, { c: x.l.c.slice(), s: x.l.s.slice() }); } for (const [k, m] of x.dobro || []) dobros.dobro.set(k, m); } };
 }
 
 module.exports = { criarDescargas, criarDobros, contar, numero, SACA, PRIMARIA, SECUNDARIA };

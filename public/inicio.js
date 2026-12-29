@@ -4,7 +4,7 @@
      Curva de chegada: viagens planejadas para hoje, do servidor (/api/curva)
      KPI: viagens que chegaram hoje, guardadas em memoria.js junto com a página KPI
      TV e Produtividade mostram o mesmo "recebidos do dia": a contagem única do servidor (servidor/recebidos.js). Quem está na doca, no pátio e a caminho sai de uma conta só (agoraNoCge) para todos os quadros
-     Produtividade: o dia operacional que o motor dela leu e guardou neste aparelho; em tela de computador o motor anda aqui também
+     Produtividade e piso: contados no servidor (/api/pronto/prod), iguais em qualquer aparelho, também no celular
      Expedido e Não Chegou: veículos deslacrados no dia operacional, guardados em navegador.js junto com a página dele
    O que uma página lê do JMS a outra aproveita. Esta só lê quando nenhuma leu há pouco, e uma aba por vez. Somente leitura.
    NENHUM NÚMERO aparece antes de tudo ter sido lido e cruzado (pedido de 25/12/2026): até lá fica a tela de carregamento (carga.js), com o andamento de cada módulo. */
@@ -105,14 +105,12 @@
     const chega = l.map((t) => ({ id: t.id, s: E.somar([t], 'chega') })).filter((y) => y.s.viagens); return { ids: new Set(chega.map((y) => y.id.toUpperCase())), descendo: chega.filter((y) => y.s.aberto), chega: E.somar(l, 'chega'), sai: E.somar(l, 'sai'), alerta: linhas.filter((x) => x.sit.fase === 'alerta'), vencido: linhas.filter((x) => x.sit.fase === 'vencido' && x.sit.min <= 360) };
   }
 
-  // ---------- Produtividade: o que o motor dela guardou neste aparelho. Só um motor lê por vez, aqui ou na página dela ----------
-  const PROD = '/produtividade-um0sw3/', prod = { d: null, piso: null, dia: '' }; let banco = null, motor = null;
-  const abrirProd = () => banco || (banco = new Promise((ok, no) => { const q = indexedDB.open('produtividade-cge', 1); q.onupgradeneeded = () => q.result.createObjectStore('v'); q.onsuccess = () => ok(q.result); q.onerror = () => { banco = null; no(q.error); }; }));
-  const lerProd = async (k) => { const q = (await abrirProd()).transaction('v').objectStore('v').get(k); return new Promise((ok, no) => { q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); }); };
-  // enquanto o motor lê os blocos novos, fica na tela a última leitura inteira (até 15 minutos; para abrir a tela, até 10)
-  async function guardadaProd() { const t = (await lerProd('cfgTurnos')) || { t1: 6, t2: 13, t3: 22 }, x = new Date(); if (x.getHours() >= t.t3) x.setDate(x.getDate() + 1); prod.dia = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; const d = await lerProd('dia:' + prod.dia); const novo = d && d.turnosKey === `${t.t1}-${t.t2}-${t.t3}` ? d : null, inteiro = (y) => !!y && !y.jms.faltam && !y.rec.semAnterior; if (!(inteiro(prod.d) && prod.d.dia === prod.dia && !inteiro(novo) && Date.now() - prod.d.at < 15 * MIN)) prod.d = novo; prod.piso = (await lerProd('pisoAgora')) || null; }
-  const largo = matchMedia('(min-width:900px)');   // no celular ler o dia inteiro gasta internet à toa: lá ele só é lido na página da Produtividade
-  function ligarProd() { const t = T.ler(); if (!temToken() || !t || !largo.matches) return; if (!motor) { motor = new Worker(PROD + 'motor.js'); motor.onmessage = ({ data }) => { if (data.t === 'recusado') T.recusado(); }; } if (motor.__em !== t.em) { motor.__em = t.em; motor.postMessage({ t: 'token', valor: t.valor, hoje: true }); } }
+  // ---------- Produtividade e piso: o servidor já entrega a conta pronta (servidor/producao.js), uns 15 KB ----------
+  const prod = { d: null, piso: null, em: 0, lidas: [0, 1] };
+  async function lerProd() {
+    prod.em = Date.now(); const x = await window.Prontos.pegar('prod', 4, prod.marca); if (!x) { prod.erro = 'o servidor não respondeu; tento de novo'; prod.marca = null; return desenhar(); } prod.erro = ''; if (x.espera) { prod.lidas = x.j.lidas; prod.so = true; return desenhar(); }
+    const { j } = x; prod.so = false; prod.lidas = [1, 1]; prod.marca = x.marca; if (j.m['dia:' + j.hoje]) prod.d = j.m['dia:' + j.hoje]; else if (prod.d && prod.d.dia !== j.hoje) prod.d = null; if (j.m.piso) prod.piso = j.m.piso; desenhar();
+  }
 
   // ---------- Curva de chegada: as viagens de hoje, com a regra da página dela ----------
   async function lerCurva() {
@@ -141,7 +139,7 @@
   }
 
   // ---------- tela de carregamento: o que cada módulo ainda precisa ler ----------
-  let semProd = false; const VELHO = 10 * MIN, prodLido = () => !!prod.d && !prod.d.jms.faltam && !prod.d.rec.semAnterior, comProd = () => largo.matches && !semProd;
+  let semProd = false; const VELHO = 10 * MIN, prodLido = () => !!prod.d && !prod.d.jms.faltam && !prod.d.rec.semAnterior, comProd = () => !semProd;
   const pisoPronto = () => !!prod.piso && !prod.piso.faltamDias.length && (!prod.piso.total || prod.piso.conferidas / prod.piso.total >= 0.95);
   function carga() {
     if (Tela.aberta() || !temToken()) return; const K = S.kpi, D = S.exp, novo = (em) => em > 1 && Date.now() - em < VELHO, passo = (n, feito, de, erro, nota) => ({ n, feito, de, erro: feito < de ? erro || '' : '', nota });
@@ -149,7 +147,7 @@
     Tela.por('kpi', [passo('KPI: viagens que chegam ao CGE, no JMS', kOk ? 1 : K.lidas[0], kOk ? 1 : Math.max(1, K.lidas[1]), K.erro, K.listou ? '' : 'lendo a lista'), passo('KPI: chegada na Techis', kOk && !K.techis.erro ? 1 : K.tch[0], kOk ? 1 : Math.max(1, K.tch[1]), K.techis.erro, K.tch[1] ? '' : 'na fila'), passo('Horários do controle de pátio', pl, 1, S.plan.erro)], kOk);
     Tela.por('exp', [passo('Expedido: remessas de cada veículo no JMS', dOk || D.falta ? 1 : (D.lidas || [0])[0], dOk || D.falta ? 1 : Math.max(1, (D.lidas || [0, 1])[1]), D.erro, D.listou ? '' : 'lendo a lista'), passo('Expedido: remessas que faltam, procuradas no JMS', dOk ? 1 : D.totRem ? D.totRem - D.falta : 0, dOk ? 1 : D.totRem || 1, '', D.totRem ? '' : 'na fila')], dOk);
     const cOk = !!S.curva.l && S.curva.dia === hojeKpi() && novo(S.curva.em); Tela.por('curva', [passo('Curva de chegada: viagens de hoje no JMS', cOk ? 1 : S.curva.lidas[0], cOk ? 1 : Math.max(1, S.curva.lidas[1]), S.curva.erro, S.curva.listou ? '' : 'lendo a lista')], cOk);
-    if (comProd()) { const d = prod.d, n = d ? d.jms.blocos || 1 : 1, ok = prodLido() && novo(prod.d.at); Tela.por('prod', [passo('Produtividade: bipes do dia no JMS', d ? Math.max(0, n - (d.jms.faltam || (ok ? 0 : 1))) : 0, n, d && d.jms.erro && !/token/i.test(d.jms.erro) ? d.jms.erro : ''), passo('Produtividade: pacotes que já estavam no CGE, para não contar duas vezes', ok ? 1 : 0, 1, '', d && !d.jms.faltam ? 'lendo' : 'na fila')], ok); if (kOk && dOk && cOk && !ok) Tela.voltar('Abrir sem a Produtividade', () => { semProd = true; Tela.por('prod', [], true); desenhar(); }); }
+    if (comProd()) { const d = prod.d, ok = prodLido() && novo(prod.d.at), [f, n] = prod.lidas; Tela.por('prod', [passo('Produtividade: bipes do dia no JMS', d ? n : Math.min(f, n - 1), n, prod.erro), passo('Produtividade: pacotes que já estavam no CGE, para não contar duas vezes', ok ? 1 : 0, 1, '', d && !d.jms.faltam ? 'lendo' : 'na fila')], ok); if (kOk && dOk && cOk && !ok) Tela.voltar('Abrir sem a Produtividade', () => { semProd = true; Tela.por('prod', [], true); desenhar(); }); }
     else Tela.por('prod', [], true);
   }
 
@@ -194,7 +192,7 @@
   }
   function quadroProd(l, x, hoje) {
     const el = corpo('prod'), d = prod.d, p = d && d.prod, ps = prod.piso; if (!temToken()) return por(el, semToken()); const vale = l && (!d || d.dia === hoje), c = vale && R.cartoes(l, hoje, 'DIA', hoje, C.recebidos()), naDoca = c ? num(fmtN(x.doca.length), x.doca.length === 1 ? 'caminhão recebendo' : 'caminhões recebendo') : '';   // o mesmo número da TV
-    if (!prodLido()) return por(el, (!largo.matches && c && c.unico ? `<div class="ns">${num(fmtN(c.recebido), 'recebidos hoje')}${naDoca}</div>` : '') + nada(largo.matches ? `Cruzando dados${d && d.jms.blocos ? `: ${fmtN(d.jms.blocos - d.jms.faltam)} de ${fmtN(d.jms.blocos)} leituras do dia${d.jms.faltam ? '' : ', falta o dia anterior'}` : ''}…` : 'Produzidos, expedidos, piso e rejeito aparecem depois de abrir a Produtividade neste aparelho.'));
+    if (!prodLido()) return por(el, (c && c.unico ? `<div class="ns">${num(fmtN(c.recebido), 'recebidos hoje')}${naDoca}</div>` : '') + nada(prod.erro ? 'Não leu: ' + esc(prod.erro) : `Cruzando dados: ${fmtN(prod.lidas[0])} de ${fmtN(prod.lidas[1])} leituras do dia…`));
     const h = Math.max(1 / 60, ((d.aoVivo ? d.at : d.fim) - d.ini) / 3600e3), r = (n) => (d.jms.faltam ? 'até agora' : fmtN(Math.round(n / h)) + ' por hora'), com = d.horas.map((y) => p.horas[y]).filter((o) => o.f !== 'vivo'), tri = com.reduce((n, o) => n + o.sorter + o.rejSorter, 0), rej = com.reduce((n, o) => n + o.rejSorter, 0), cg = (d.car.viagens || []).filter((y) => y[0] && y[1] + y[2] >= 50).length;
     const rec = c && c.unico ? c.recebido : d.rec.remessas, conf = pisoPronto() && ps.total ? Math.floor(100 * ps.conferidas / ps.total) : 100;
     por(el, `<div class="ns">${num(fmtN(rec), 'recebidos hoje', r(rec))}${num(fmtN(p.total), 'produzidos', r(p.total))}${num(fmtN(d.car.total), 'expedidos', cg ? `em ${plural(cg, 'veículo', 'veículos')}` : r(d.car.total))}${num(pisoPronto() ? fmtN(ps.total) : '—', 'no piso agora', pisoPronto() ? (conf < 100 ? conf + '% conferido no JMS' : ps.porBaseE ? `${fmtN(ps.porTipo.saca)} ensacado, ${fmtN(ps.total - ps.porTipo.saca)} solto` : '') : 'cruzando dados…')}${num(tri ? (100 * rej / tri).toFixed(1).replace('.', ',') + '%' : '—', 'rejeito do sorter', tri ? `${fmtN(rej)} de ${fmtN(tri)} triados` : p.sorterTotal ? 'cruzando dados…' : 'o sorter não rodou')}${naDoca}</div>` + pe({ em: d.at, erro: d.jms.erro && !/token/i.test(d.jms.erro) ? d.jms.erro : '', lendo: d.jms.faltam ? `faltam ${fmtN(d.jms.faltam)} de ${fmtN(d.jms.blocos)} leituras` : '' }, `dia operacional ${dm(d.dia)}, das 22h às 22h, pelos bipes do JMS. Produzido = cada passada no sorter e no manual`));
@@ -256,14 +254,14 @@
     await Promise.all([
       (forcar || S.kpi.so || ((Date.now() - S.kpi.em > DEPOIS.kpi || !S.kpi.techis.em) && descansou(S.kpi))) && sozinho('kpi', lerKpi),
       (forcar || S.exp.so || ((!S.exp.conferiu || (Date.now() - S.exp.em > DEPOIS.exp && Date.now() - S.exp.lendoEm > 2 * MIN)) && descansou(S.exp))) && sozinho('exp', lerExp)
-    ]); ligarProd();
+    ]);
   }
   const primeira = () => !!S.tv.est && Object.values(S.tv.est.fontes).some((f) => !f.em && !f.erro && f.lendo);   // o servidor acabou de subir: pergunta mais vezes até a primeira leitura chegar
   async function ciclo() {
     if (document.hidden && !forcar) return;
     if (forcar || Date.now() - S.tv.em > (S.tv.status === 200 ? (primeira() ? 3e3 : DEPOIS.tv) : S.tv.status === -1 ? 0 : MIN)) lerTv().then(desenhar);
     if (temToken() && (forcar || S.curva.dia !== hojeKpi() || Date.now() - (S.curva.tentou || 0) > DEPOIS.curva) && !(S.curva.erro && !forcar && Date.now() - (S.curva.tentou || 0) < 15e3)) lerCurva();
-    if (temToken()) lerQual(); if (rodando) return; rodando = true; $('atualizar').disabled = true; try { await ler(); } catch (_) { /* o quadro e o menu já dizem que falta o token */ } finally { rodando = forcar = false; $('atualizar').disabled = false; desenhar(); }
+    if (temToken() && (forcar || Date.now() - prod.em > (prod.so ? 4e3 : 30e3))) lerProd(); if (temToken()) lerQual(); if (rodando) return; rodando = true; $('atualizar').disabled = true; try { await ler(); } catch (_) { /* o quadro e o menu já dizem que falta o token */ } finally { rodando = forcar = false; $('atualizar').disabled = false; desenhar(); }
   }
   $('atualizar').onclick = () => { forcar = true; ciclo(); };
   document.addEventListener('click', (e) => { if (e.target.closest('[data-tk]')) window.Menu.abrirToken(); if (e.target.closest('[data-al]')) { todosAl = true; desenhar(); } });
@@ -272,10 +270,9 @@
   // outra aba terminou de ler: aproveita na hora
   addEventListener('storage', (e) => { if (e.key === HOJE_EM && !S.kpi.lendo) guardadasKpi().then(desenhar, () => {}); if (/^tv\.prior$/.test(e.key || '')) desenhar(); });
   G.ouvir((c) => { if ('lendoEm' in c) S.exp.lendoEm = c.lendoEm; if (c.enc) { S.exp.enc = c.enc; desenhar(); } if (c.lidoEm && !S.exp.lendo) guardadosExp().then(desenhar, () => {}); });
-  try { new BroadcastChannel('produtividade-cge').onmessage = ({ data }) => { if ((data.mudou || []).some((k) => k === 'dia:' + prod.dia || k === 'pisoAgora')) guardadaProd().then(desenhar, () => {}); }; } catch (_) { /* navegador antigo: atualiza no ciclo */ }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ciclo(); });
   Tela.espera(['tv', 'kpi', 'curva', 'exp', 'prod']); addEventListener('carga:aberta', () => setTimeout(desenhar));
   (async () => {
-    await guardadaProd().catch(() => {}); desenhar(); ciclo(); setInterval(ciclo, 5e3); setInterval(() => { if (!document.hidden) guardadaProd().catch(() => {}).then(desenhar); }, 15e3);
+    desenhar(); ciclo(); setInterval(ciclo, 5e3);
   })();
 })();

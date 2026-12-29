@@ -5,6 +5,7 @@
 const { createHash } = require('node:crypto'), A = require('../public/analiserecebcore.js'), E = require('../public/expedido-n5qnad/core.js'), { linha } = require('./curva.js'), { parte, juntar } = require('./pedacos.js'), VIRGULA = parte(',');
 const MIN = 60e3, JUNTAS = 5, IDS_TECHIS = 40, MESES = 3, SEMANA = 7;
 
+const { solto, emPedacos } = require('./passagem.js');
 /** f em cada item, n por vez. Token recusado para tudo; outro erro conta como falha e segue */
 async function emFila(l, n, f) { let i = 0, falhas = 0; await Promise.all(Array.from({ length: Math.min(n, l.length) }, async () => { while (i < l.length) { const x = l[i++]; try { await f(x); } catch (e) { if (e.status === 401) { i = l.length; throw e; } falhas++; } } })); return falhas; }
 
@@ -14,6 +15,9 @@ function criarBau(relogio, pesado = false) {
   return {
     tem: (k) => m.has(k), ler: (k) => (m.get(k) || {}).v, por(k, v) { const t = JSON.stringify(v), s = createHash('sha1').update(t).digest('base64'), a = m.get(k); if (a && a.s === s) return false; m.set(k, { v, s, em: hora(), z: pesado ? parte(`[${JSON.stringify(k)},${t}]`) : null }); idas.delete(k); return true; },
     ultima: () => ult, tirar(k) { if (m.delete(k)) idas.set(k, hora()); }, chaves: () => [...m.keys()],
+    /* passagem.js: tudo o que está guardado, com a hora de cada mudança: a página aberta continua recebendo só o que mudar */
+    *sair() { yield { ult, idas }; for (const l of emPedacos(m, 60)) yield { m: l }; },
+    entrar(x) { if (x.idas) { ult = x.ult; for (const [k, h] of x.idas) idas.set(k, h); } for (const [k, g] of x.m || []) { if (g.z) g.z.z = solto(g.z.z); m.set(k, g); } },
     /** as partes comprimidas do que mudou depois de desde, com as vírgulas */
     partes(desde) { const l = []; for (const x of m.values()) if (x.em > desde) { if (l.length) l.push(VIRGULA); l.push(x.z); } return l; },
     /** { agora, m: [[chave, valor]], fora: [chaves] } do que mudou depois de desde, já em texto */
@@ -23,7 +27,7 @@ function criarBau(relogio, pesado = false) {
 
 /** op = { api(consulta, dados) -> data do JMS, techis: { chegadas(ids) } | null, relogio? } */
 function criarKpi(op) {
-  const agora = op.relogio || Date.now, serie = agora().toString(36), bau = criarBau(agora), lido = new Map(), meses = {}, tch = new Map(); let hojeEm = 0, faltas = 0, lidas = [0, 1], listou = false, tcErro = '', tcEm = 0, inteiro = '', semana = [0, 1], tentou = 0;   // inteiro: deste dia até hoje está tudo lido; lido: id -> { s: assinatura da linha, em }; tch: id -> quando a Techis respondeu
+  const agora = op.relogio || Date.now, bau = criarBau(agora), lido = new Map(), meses = {}, tch = new Map(); let hojeEm = 0, faltas = 0, lidas = [0, 1], listou = false, tcErro = '', tcEm = 0, inteiro = '', semana = [0, 1], tentou = 0, serie = agora().toString(36);   // inteiro: deste dia até hoje está tudo lido; lido: id -> { s: assinatura da linha, em }; tch: id -> quando a Techis respondeu
   const hoje = () => A.agoraBR(agora()).slice(0, 10), V = (id) => bau.ler('v:' + id);
   /** a viagem precisa do detalhe de novo? Mudou na lista, ou ainda corre e a última leitura já tem uns minutos */
   function vencida(r, h) {
@@ -59,13 +63,15 @@ function criarKpi(op) {
     },
     /** texto JSON para a página: o que mudou depois da marca dela. Marca de antes de o servidor reiniciar não vale: vai tudo */
     ver(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, d = bau.desde(cheio ? 0 : marca.ate), pronta = hojeEm > 0; return `{"serie":"${serie}","cheio":${cheio},"versao":${A.VERSAO},"pronta":${pronta},"em":${hojeEm},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"inteiro":${JSON.stringify(inteiro)},"semana":${JSON.stringify(semana)},"techis":${JSON.stringify({ em: tcEm, erro: op.techis ? tcErro : 'Techis desligada no servidor' })},"meses":${JSON.stringify(meses)},"ate":${d.agora},"m":${pronta ? d.m : '[]'},"fora":${JSON.stringify(d.fora)}}`; },
+    *sair() { if (!hojeEm) return; for (const bauX of bau.sair()) yield { bau: bauX }; yield { lido, meses, tch, hojeEm, faltas, listou, tcErro, tcEm, inteiro, semana, tentou, serie }; },   // passagem.js
+    entrar(x) { if (x.bau) return bau.entrar(x.bau); for (const [k, v] of x.lido) lido.set(k, v); for (const [k, v] of x.tch) tch.set(k, v); Object.assign(meses, x.meses); ({ hojeEm, faltas, listou, tcErro, tcEm, inteiro, semana, tentou, serie } = x); },
     pronta: () => hojeEm > 0, estado: () => `${hojeEm}|${bau.ultima()}|${JSON.stringify(meses).length}|${inteiro}|${semana}`
   };
 }
 
 /** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, daTv()? -> IDs dos veículos que a TV conta como descarregados, relogio? } */
 function criarExp(op) {
-  const agora = op.relogio || Date.now, serie = agora().toString(36), bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {};
+  const agora = op.relogio || Date.now, bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {}, serie = agora().toString(36);
   const br = () => E.agoraBR(agora()), api = (c, rota, { q, corpo } = {}) => op.api(c, corpo || q), V = (id) => bau.ler('v:' + id);
   const com = (t, m) => E.comPlanilha(E.daPlanilha(Object.assign({}, t, { enc: 0 }), m.get(t.id.toUpperCase())), br());
   return {
@@ -88,6 +94,9 @@ function criarExp(op) {
     paraTv: () => tv,
     /** gzip da resposta, montado com as partes que já estavam comprimidas */
     gz(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, desde = cheio ? 0 : marca.ate, pronta = em > 0, d = bau.desde(desde, () => false); return juntar([parte(`{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":[`), ...(pronta ? bau.partes(desde) : []), parte(`],"fora":${JSON.stringify(d.fora)}}`)]); },
+    /* passagem.js. sabe e o baú guardam o mesmo objeto da conferência: vai uma vez só */
+    *sair() { if (!em) return; for (const x of bau.sair()) yield { bau: x }; yield { sabe: [...sabe.keys()], prazo, ids, em, faltas, listou, tv, serie }; },
+    entrar(x) { if (x.bau) return bau.entrar(x.bau); for (const id of x.sabe) { const c = bau.ler('c:' + id); if (c) sabe.set(id, c); } Object.assign(prazo, x.prazo); ({ ids, em, faltas, listou, tv, serie } = x); },
     pronta: () => em > 0, estado: () => `${em}|${bau.ultima()}`
   };
 }

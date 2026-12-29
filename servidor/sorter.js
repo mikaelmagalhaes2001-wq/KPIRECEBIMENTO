@@ -34,6 +34,7 @@ function criarSorter(relogio = Date.now) {
   }
   let andando = null;
   return {
+    sair: () => [{ dias, vivos }], entrar(x) { for (const [k, v] of x.dias) dias.set(k, v); for (const [k, v] of x.vivos) vivos.set(k, v); },   // passagem.js
     /** horas de um dia que o oficial ainda não tem, ao vivo: { '07': { tot, abn, blk } }. Não segura a resposta: devolve o que já está contado e segue contando por trás; falta = blocos por ler */
     vivo(api, bipes, dia, agora, oficiais) {
       const t0 = msBR(dia + ' 00:00:00'), a = msBR(agora), h = {}, ler = []; let falta = 0;

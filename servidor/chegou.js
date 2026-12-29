@@ -5,6 +5,7 @@
    Dos que sobraram, 87% tinham o registro "Encomenda expedida mas não chegou" feito pelo próprio CGE.
    A prova é o histórico do pacote. Do mais barato ao mais caro: bipes de carregamento, de descarga e, só para quem não apareceu em nenhum dos dois, o histórico inteiro. */
 const PASSOS = [['装车扫描', 24], ['卸车扫描', 24], ['', 7]], PAGINA = 100, PROBLEMA = /problem/i, NAO_CHEGOU = /não\.chegou|有发未到/i, VALE = 25 * 60e3, MAX = 150e3;
+const { emPedacos } = require('./passagem.js');
 const txt = (v) => (v == null || v === 'null' ? '' : String(v).trim()), norm = (s) => txt(s).toUpperCase().replace(/\s+/g, '');
 
 /** pedir(tipo, remessas, pagina) -> { total, records }. relogio = agora em ms */
@@ -32,11 +33,12 @@ function criarChegou(relogio = Date.now) {
   }
   /** base = nome do destino; lista = [[remessa, hora do carregamento na origem]]. Devolve { remessa: ['c', hora do 1º bipe no destino] = chegou | ['o', hora, base, registro] = apareceu em outra base |
       ['', '', '', registro] = nenhum bipe depois do carregamento }. registro = hora do "expedida mas não chegou" lançado no JMS */
-  return async function chegou(pedir, base, lista) {
+  async function chegou(pedir, base, lista) {
     base = norm(base); const novas = [], espera = new Set();
     for (const x of lista) { const k = base + '|' + x[0]; if (vale(sabe.get(k), x[1])) continue; if (pedindo.has(k)) espera.add(pedindo.get(k)); else novas.push(x); }
     if (novas.length) { const p = conferir(pedir, base, novas).finally(() => { for (const x of novas) pedindo.delete(base + '|' + x[0]); }); for (const x of novas) pedindo.set(base + '|' + x[0], p); espera.add(p); }
     await Promise.all(espera); const r = {}; for (const [b] of lista) { const g = sabe.get(base + '|' + b); if (g) r[b] = resposta(g); } while (sabe.size > MAX) sabe.delete(sabe.keys().next().value); return r;
-  };
+  }
+  return Object.assign(chegou, { sair: () => emPedacos(sabe, 10000), entrar(l) { for (const [k, v] of l) sabe.set(k, v); } });   // passagem.js
 }
 module.exports = { criarChegou };

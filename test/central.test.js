@@ -4,6 +4,12 @@ const { simular, TOKEN } = require('./simulado.js'), PUB = path.join(__dirname, 
 let sim; before(async () => { sim = await simular({ viagens: 40 }); }); after(() => sim.fechar());
 const links = () => [...ler('menu.js').matchAll(/^ {4}\[(TV(?: \+ '([^']*)')?|'([^']+)'), '([^']+)'/gm)].map((m) => [m[3] || '/tv-q7m4xk/' + (m[2] || ''), m[4]]);
 
+test('toda página que usa as regras da viagem ou da TV carrega antes a regra da chegada, de que elas dependem', () => {
+  const fs = require('node:fs'), path = require('node:path'), PUB = path.join(__dirname, '..', 'public'); let n = 0;
+  for (const f of fs.readdirSync(PUB, { recursive: true }).filter((x) => x.endsWith('.html'))) { const l = [...fs.readFileSync(path.join(PUB, f), 'utf8').matchAll(/<script src="([^"]+)"/g)].map((m) => '/' + path.relative(PUB, path.resolve(PUB, path.dirname(f), m[1].startsWith('/') ? path.join(PUB, m[1]) : m[1])).split(path.sep).join('/')), usa = l.findIndex((x) => x === '/analiserecebcore.js' || x === '/tv-q7m4xk/regras.js'); if (usa < 0) continue; n++; const c = l.indexOf('/chegada.js'); assert.ok(c >= 0 && c < usa, f + ': falta /chegada.js antes de ' + l[usa]); }
+  assert.ok(n >= 5);
+});
+
 test('menu: leva a todos os módulos, e todos existem', async () => {
   const l = links(); assert.deepEqual(l.map((x) => x[1]), ['Início', 'KPI Recebimento', 'Curva de chegada', 'TV de Recebimento', 'Gestão do Recebimento', 'Mapa de veículos', 'Fila do pátio', 'Composição do recebimento', 'Prazo SC-SC', 'Prazo SC-HUB', 'Saída de veículos', 'Plano de docas', 'Produtividade', 'Expedido e Não Chegou', 'Utilização de Sacas', 'Triagem errada', 'Extravios', 'Avarias', 'Sem movimento', 'Falta de bipe de recebimento', 'Falta de bipe na expedição', 'Indicadores Matriz', 'Consulta em massa']);
   for (const [h, n] of l) { const r = await fetch(sim.url + h); assert.equal(r.status, 200, n); const t = await r.text(); assert.match(t, /src="\/menu\.js"/, n); assert.match(t, /href="\/menu\.css"/, n); assert.match(t, /tokenjms\.js"/, n); assert.match(t, /memoria\.js"/, n); }

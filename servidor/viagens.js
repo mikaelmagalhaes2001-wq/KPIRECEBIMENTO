@@ -101,7 +101,7 @@ function criarViagens(relogio = Date.now) {
       catch (e) { if (e.status === 401) throw e; semNome.set(id, t0 + VALE_NAO_ACHADA); }
     }); return new Map(ids.filter((id) => nomes.has(id)).map((id) => [id, nomes.get(id)]));
   }
-  return { ler, quem, nome: (id) => nomes.get(id) || null };
+  return { ler, quem, nome: (id) => nomes.get(id) || null, sair: () => [{ detalhes, naoAchadas, nomes, semNome }], entrar(x) { [detalhes, naoAchadas, nomes, semNome].forEach((m, i) => { for (const [k, v] of [x.detalhes, x.naoAchadas, x.nomes, x.semNome][i]) m.set(k, v); }); } };   // sair e entrar: passagem.js
 }
 async function emParalelo(l, f) { let i = 0; await Promise.all(Array.from({ length: Math.min(PARALELO, l.length) }, async () => { while (i < l.length) await f(l[i++]); })); }
 

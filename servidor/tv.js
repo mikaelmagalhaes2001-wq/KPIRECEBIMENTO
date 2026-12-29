@@ -211,10 +211,20 @@ function criarTv(op, Falha) {
   let aberto = { versao: '', dados: null }; function leituraDeAgora() { const rec = recebidos ? recebidos.ver() : null, x = leitura('estado', rec); if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); if (!x.completa) return x; if (!versao) montar(); if (aberto.versao !== versao) aberto = { versao, dados: JSON.parse(texto) }; return { completa: true, versao, dados: aberto.dados }; }
   /** o que a Composição do recebimento usa (linhas, saídas, horários ideais, embarques e grupos), para o Plano de docas: nenhuma leitura a mais no JMS */
   let daOrdem = { versao: '', dados: null }; function ordemDeAgora() { const x = leitura('ordem', null); if (!x.completa) return x; if (!ordem.versao) montarOrdem(); if (daOrdem.versao !== ordem.versao) daOrdem = { versao: ordem.versao, dados: JSON.parse(ordem.texto) }; return { completa: true, versao: ordem.versao, dados: daOrdem.dados }; }
+  /** para a conta da Produtividade (producao.js): o que já estava aqui antes do dia, e o nome de cada viagem dele */
+  /* passagem.js: os bipes, viagens, cargas e saídas já lidos (o que demora), quem já se viu dentro do pátio, a hora em que cada caminhão foi lançado na planilha e a última leitura de cada fonte */
+  const DELES = { viagens, descargas, cargas, saidas, ...(recebidos ? { recebidos } : {}) };
+  function* sair() { yield { dentro, fora, rastros, dados, prior, fontes: Object.fromEntries(Object.entries(fontes).map(([k, f]) => [k, { em: f.em, proxima: f.erro ? 0 : f.proxima, aviso: f.aviso }])) }; }
+  function entrar(x) {
+    for (const [k, v] of x.dentro) dentro.set(k, v); for (const k of x.fora) fora.add(k); for (const [k, v] of x.rastros) rastros.set(k, v); prior = x.prior;
+    Object.assign(dados, x.dados); for (const k in fontes) Object.assign(fontes[k], x.fontes[k]);
+  }
+  const passagem = { sair, entrar, fim() { montar(); montarOrdem(); }, deles: DELES, sairLancadas: () => [lancadas], entrarLancadas(m) { for (const [k, v] of m) lancadas.set(k, v); } };
+  const velhasDe = (dia) => (recebidos ? recebidos.velhas(dia) : null), nomesDoDia = (dia) => { const g = recebidos && contaDoDia()[dia]; return g ? { ...nomesDe(recebidos.veiculos(dia)), ...g.nomes } : {}; };
   const bipou = (b, desde) => (recebidos ? recebidos.bipou(b, desde) : '');
   /** os descarregados que a TV conta hoje e ontem: o Expedido confere cada um deles, e a TV mostra o número dele (naoChegou) */
   function descarregados() { if (!fontes.jms.em) return []; if (!versao) montar(); const agora = agoraBR(), hoje = R.diaOp(agora), dias = [hoje, R.somaDia(hoje, -1)]; return R.juntar(JSON.parse(texto), agora).filter((v) => ID.test(v.id) && R.acabou(v) && dias.some((d) => R.pertence(v, d, 'DIA', hoje))).map((v) => v.id); }
-  return { atualizar: montar, descarregados, tratar, recomecar, jaEstavam, bipou, vigiar, leituraDeAgora, ordemDeAgora };
+  return { atualizar: montar, descarregados, tratar, recomecar, jaEstavam, velhasDe, nomesDoDia, bipou, passagem, vigiar, leituraDeAgora, ordemDeAgora };
 }
 
 module.exports = { criarTv };

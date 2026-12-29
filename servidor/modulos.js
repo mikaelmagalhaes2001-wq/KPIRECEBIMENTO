@@ -11,6 +11,7 @@
 const zlib = require('node:zlib'), { createHash } = require('node:crypto');
 const { somaDia } = require('../public/analiserecebcore.js');
 const TETO = 90 * 2 ** 20, TELAS = 40, ERRO_ESPERA = 20e3, VISTO = 30e3, VELHO = 5 * 60e3, FECHADO = 15 * 60e3, CONFERE = 2, DIA = /^\d{4}-\d{2}-\d{2}$/;
+const { solto } = require('./passagem.js');
 const diasEntre = (de, ate) => { const l = []; for (let d = de; d <= ate && l.length < 400; d = somaDia(d, 1)) l.push(d); return l; };
 
 /** op = { api, agora: () => 'AAAA-MM-DD HH:MM:SS', relogio, lista: [módulos], ctx } */
@@ -90,7 +91,10 @@ function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha
     if (t.lidoEm !== lidoEm) { t.lidoEm = lidoEm; t.saida = { texto: `{"pronta":true,"v":"${t.v}","lidoEm":"${lidoEm}","tela":${zlib.gunzipSync(t.corpo).toString()}}` }; }
     return t.saida;
   }
+  /* passagem.js: cada dia de cada módulo, comprimido como está, com o selo do código que o montou (selo(m)): módulo mudado é lido de novo */
+  function* sair(selo) { yield { numero }; for (const [k, g] of dias) { const m = M.get(k.split('|')[0]); if (g.gz && m) { const { lendo, passo, ...x } = g; yield { k, s: selo(m), g: x }; } } }
+  function entrar(x, selo) { if (x.numero) numero = Math.max(numero, x.numero); const m = x.k && M.get(x.k.split('|')[0]); if (!m || selo(m) !== x.s) return; const g = x.g; g.gz = solto(g.gz); usado += g.gz.length; dias.set(x.k, g); }
   const recomecar = () => { for (const g of dias.values()) { g.falhou = 0; g.erro = ''; g.status = 0; } };
-  return { ver, volta, recomecar, estado: () => ({ dias: dias.size, mb: Math.round(usado / 2 ** 20), fila: fila.length, lendo: rodando + vivos, conferindo }), tem: (n) => M.has(n) };
+  return { ver, volta, sair, entrar, recomecar, estado: () => ({ dias: dias.size, mb: Math.round(usado / 2 ** 20), fila: fila.length, lendo: rodando + vivos, conferindo }), tem: (n) => M.has(n) };
 }
 module.exports = { criarModulos, diasEntre };

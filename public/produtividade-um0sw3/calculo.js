@@ -7,6 +7,7 @@ const TARDE = HORA;                // coletor sem rede envia o bipe depois: uma 
 // os blocos chegam prontos do servidor (servidor/bipes.js), que divide o tempo até cada consulta caber em uma página
 // 2: recebido no 1º bipe e bipes atrasados. 3: recebido inclui o sorter e as balanças, sem repetir o que já veio no dia anterior; leitura sem páginas. 4: piso com a peça do sorter que ainda não entrou em saca e sem a remessa cuja saca foi carregada
 const VERSAO = 4;
+const REGRA = 2;                      // 2 (28/12/2026): o servidor passou a achar as linhas que o JMS esconde nos segundos com mais de 100 bipes (48 em 1 milhão). Dia dos três últimos lido antes disso é lido de novo, uma vez
 const p2 = (n) => String(n).padStart(2, '0');
 const cache = new Map();           // 'd:<t>' | 'c:<t>' -> { final, em, r: [[remessa, ms, conta]], exato }
 const diaTxt = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };

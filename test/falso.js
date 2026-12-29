@@ -114,6 +114,7 @@ async function subir(n = 60, passo = 5, comExpedicao = false, expurgo = null) {
         return json({ code: 1, data: { records: r.slice(0, Number(u.searchParams.get('size'))), total: r.length } });
       }
       const v = vs.find((x) => x.id === u.searchParams.get('shipmentNo'));
+      if (!v) return json({ code: 1, data: {} });   // viagem que a lista não tem
       return json({ code: 1, data: { eventList: v.semChegada ? [] : [{ eventType: 4, eventDate: v.deslacre, networkCode: A.BASE, operatorCode: '99999999' }, { eventType: 6, eventDate: v.chegada, networkCode: A.BASE, eventContent: '到车打卡', operatorCode: v.quemFez === OUTRO ? '000001' : '-1', createBy: v.quemFez === OUTRO ? 1 : -1, createByName: v.quemFez || null, updateByName: null, phone: '00000000000' }], shipmentDetail: { driverName: v.motorista, driverContact: '00000000000', driverNameTwo: null, tmsShipmentStopVOList: [
         { sortNum: 1, networkCode: '1', networkName: v.origem, optLoadEndTime: mais(v.lacre, -15), lockTime: v.lacre, actualDepartureTime: v.saida },
         { sortNum: 2, networkCode: A.BASE, networkName: 'MG CGE', plannedArrivalTime: v.plano, actualArrivalTime: v.semChegada ? null : v.chegada, unlockTime: v.deslacre, optUnloadEndTime: v.semFim ? null : v.invertida ? mais(v.deslacre, -30) : v.fim }] } } });

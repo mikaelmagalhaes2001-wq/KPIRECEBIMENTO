@@ -11,6 +11,7 @@
    Os bipes vêm em blocos de 10 minutos, os mesmos da Produtividade (bipes.js): um lê, todos aproveitam. */
 const zlib = require('node:zlib'), R = require('../public/tv-q7m4xk/regras.js'), { numero } = require('./descargas.js');
 const SACA = /^BR/i, BLOCO = 600e3, DIA = 864e5, JUNTOS = 8, LOTE = 240, CALMO = 20 * 60e3, DE_NOVO = 5 * 60e3, FECHA = 75 * 60e3, VS = 16384, TURNOS = ['T1', 'T2', 'T3'];   // VS: cada pacote é um número só, segundo do dia * VS + veículo: 200 mil por dia cabem em poucos MB
+const { emPedacos } = require('./passagem.js');
 const NADA = { p: new Map() }, ms = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
 
 /** f em cada item, n por vez */
@@ -91,7 +92,11 @@ function criarRecebidos(bipes, relogio = Date.now, listas = new Map(), primeira 
     },
     /** hora do 1º bipe de descarga deste pacote no CGE depois de `desde`, ontem ou hoje; '' = nenhum. Sai da memória: o Expedido e não chegou sabe na hora que o pacote apareceu */
     bipou(b, desde) { const n = numero(b); for (const k of [...dias.keys()].sort()) { const d = dias.get(k), x = d.p.get(n); if (x !== undefined && quando(d, x) > desde) return quando(d, x); } return ''; },
-    /** pacotes bipados neste dia que já estavam no CGE: a Produtividade os tira da conta dela sem precisar ler o dia anterior */
+    /** pacotes bipados neste dia que já estavam no CGE: a Produtividade os tira da conta dela (producao.js) */
+    /* passagem.js: os pacotes de cada dia, em pedaços */
+    *sair() { yield { em }; for (const [dia, { p, ...d }] of dias) { yield { dia, d }; for (const l of emPedacos(p, 40000)) yield { dia, p: l }; } },
+    entrar(x) { if ('em' in x) em = x.em; else if (x.d) dias.set(x.dia, Object.assign(x.d, { p: new Map() })); else { const p = dias.get(x.dia).p; for (const [n, v] of x.p) p.set(n, v); } },
+    velhas(dia) { const d = dias.get(dia); return d ? { pronto: d.pronto, velhas: d.velhas } : null; },
     /** todos os veículos com bipe de descarga no dia, também os que só trouxeram pacote já recebido antes (a TV não os conta; a lista da Produtividade mostra) */
     veiculos: (dia) => { const d = dias.get(dia); return d ? d.vs.filter(Boolean) : []; },
     jaEstavam(dia) { const d = dias.get(dia); return d ? [...d.velhas].filter((n) => n > 0 || d.nomes.has(n)).map((n) => (n < 0 ? d.nomes.get(n) : String(n))) : []; }

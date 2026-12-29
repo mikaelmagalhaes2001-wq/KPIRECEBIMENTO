@@ -67,7 +67,8 @@ function criarCargas(relogio = Date.now) {
     }
     return alvos.filter((v) => !saidas.has(v.id)).length;
   }
-  return { ler, aprender, falhou: (id) => vezes.get(id) || 0, cargas: () => Object.fromEntries([...lidas].map(([id, g]) => [id, g.d ? { q: g.q, d: g.d } : { erro: true }])), outras: () => Object.fromEntries([...lidas].filter(([, g]) => g.o && !g.q).map(([id, g]) => [id, g.o])), embarques: () => [...saidas.values()].filter((x) => x.n) };
+  return { ler, aprender, falhou: (id) => vezes.get(id) || 0, cargas: () => Object.fromEntries([...lidas].map(([id, g]) => [id, g.d ? { q: g.q, d: g.d } : { erro: true }])), outras: () => Object.fromEntries([...lidas].filter(([, g]) => g.o && !g.q).map(([id, g]) => [id, g.o])), embarques: () => [...saidas.values()].filter((x) => x.n),
+    sair: () => [{ lidas, saidas, vezes }], entrar(x) { for (const [m, de] of [[lidas, x.lidas], [saidas, x.saidas], [vezes, x.vezes]]) for (const [k, v] of de) m.set(k, v); } };   // passagem.js
 }
 
 module.exports = { criarCargas, cargaPorBase, inteira, ehSec, pre, SACA };

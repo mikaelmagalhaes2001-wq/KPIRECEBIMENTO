@@ -49,6 +49,7 @@ async function lerDescarga(api, id, sec) {
   const sacas = new Set(), d = {}; let ens = 0; for (const [s, b] of m.values()) { if (s) { sacas.add(s); ens++; } d[b] = (d[b] || 0) + 1; } return { sacas: sacas.size, ens, bat: m.size - ens, d };
 }
 
+const { emPedacos } = require('./passagem.js');
 /** agoraDe() = hora de Brasília em texto. api(consulta, dados) devolve o "data" do JMS e estoura com status 401 se o token não vale */
 function criarCurva(agoraDe, relogio = Date.now) {
   const blocos = new Map(), lidas = new Map(), fila = new Map(), falhas = new Map(), pesos = new Map(), filaP = new Map(), filaC = new Map(); let api = null, barrado = null;
@@ -105,7 +106,10 @@ function criarCurva(agoraDe, relogio = Date.now) {
     const falta = () => quer.filter((x) => !boa(x) && !desistiu(x.k)).length, antes = falta(); while (falta() && falta() === antes && !barrado && Date.now() - t0 < ESPERA) await dormir(80); cair();
     const o = { c: {}, d: {}, faltam: falta(), sem: quer.filter((x) => !boa(x) && desistiu(x.k)).map((x) => x.k) }; for (const x of quer) if (boa(x)) { const { em: _, k: __, ...g } = pesos.get(x.k); o[x.tipo][x.id] = Object.assign(g, { k: x.t }); } return o;
   }
-  return { viagens, detalhes };
+  return { viagens, detalhes,
+    /* passagem.js: listas do JMS, viagens lidas e pesos */
+    *sair() { for (const [k, b] of blocos) if (b.l) yield { bloco: [k, { em: b.em, l: b.l, p: null, erro: '' }] }; for (const l of emPedacos(lidas, 200)) yield { lidas: l }; for (const l of emPedacos(pesos, 200)) yield { pesos: l }; },
+    entrar(x) { if (x.bloco) blocos.set(...x.bloco); for (const [k, v] of x.lidas || []) lidas.set(k, v); for (const [k, v] of x.pesos || []) pesos.set(k, v); } };
 }
 
 module.exports = { criarCurva, lerViagem, lerDescarga, linha, firme };

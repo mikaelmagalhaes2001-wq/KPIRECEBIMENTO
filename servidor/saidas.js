@@ -57,7 +57,7 @@ function criarSaidas(relogio = Date.now) {
     for (const id of [...detalhes.keys()]) if (!passam.some((r) => txt(r.shipmentNo) === id)) detalhes.delete(id);
     return out;
   }
-  return { ler };
+  return { ler, sair: () => [{ detalhes }], entrar(x) { for (const [k, v] of x.detalhes) detalhes.set(k, v); } };   // sair e entrar: passagem.js
 }
 
 module.exports = { criarSaidas, lerLinhas, paginas, hora, LINHAS_SEC, LINHAS_PRI };

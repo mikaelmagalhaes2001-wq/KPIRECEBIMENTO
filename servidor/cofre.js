@@ -43,6 +43,8 @@ function criarCofre(op, Falha) {
   }
   /** põe a cópia cifrada de agora no aparelho, se a dele for outra */
   function levar(req, res) { if (lacre && doCookie(req) !== lacre) res.setHeader('Set-Cookie', `cofre=${lacre}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${DIAS_30}${/https/.test(req.headers['x-forwarded-proto'] || '') ? '; Secure' : ''}`); }
+  /** passagem.js: a mesma cópia cifrada que vai no cookie. O servidor novo confere com o JMS antes de usar */
+  const receber = (c) => abrir({ headers: { cookie: 'cofre=' + c } });
   const estado = () => (lista[0] ? { estado: 'ok', em: lista[0].em, n: lista.length } : { estado: ruins.size ? 'vencido' : 'falta' }), motivo = () => (ruins.size ? 'o token do JMS venceu: alguém precisa colar o novo' : 'o sistema está sem token do JMS: alguém precisa colar um');
   /** f(token) com o token do sistema. Vencido, sai da lista e a mesma consulta segue com o próximo; sem acesso a esta consulta (assunto), tenta com o de outra pessoa.
       f devolve a resposta ou estoura { status: 401 }; foi(resposta) = o JMS recusou */
@@ -54,6 +56,6 @@ function criarCofre(op, Falha) {
       if (!(await recusado(x.valor))) { tentados.add(x.valor); if (assunto) { negados.set(assunto + ' ' + resumo(x.valor), agora() + SEM_ACESSO); if (negados.size > MAX_RUINS) negados.delete(negados.keys().next().value); } }
     }
   }
-  return { atual, guardar, recusado, abrir, levar, estado, motivo, usar };
+  return { atual, guardar, recusado, abrir, receber, copia: () => lacre, levar, estado, motivo, usar };
 }
 module.exports = { criarCofre, SISTEMA };

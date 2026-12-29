@@ -3,8 +3,8 @@
    O JMS dá 100 linhas por página e embaralha as páginas (repete umas e some com outras): só vale a consulta que cabe em UMA página, então o tempo é dividido até caber. A ordenação que a tela do JMS oferece não muda isso (testada em 25/12/2026).
    Bloco que ainda recebe bipes: pergunta só o total; se mudou, lê só o que é novo e confere a soma. Uma hora depois do fim (coletor sem rede envia mais tarde) ele não muda mais. */
 const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
-const { criarChegou } = require('./chegou.js'), { empate } = require('./empate.js'), { parte, juntar } = require('./pedacos.js'), VIRGULA = parte(','), NULO = parte('null');
-const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, RENOVA = 50 * 60e3, ESPERA_FORA = 12 * 3600e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 240, MAX_FICHAS = 60e3;
+const { criarChegou } = require('./chegou.js'), { empate } = require('./empate.js'), { parte, juntar } = require('./pedacos.js'), { solto, emPedacos } = require('./passagem.js'), VIRGULA = parte(','), NULO = parte('null');
+const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, RENOVA = 50 * 60e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 240, MAX_FICHAS = 60e3;
 const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim(), up = (x) => txt(x).toUpperCase();
 
 /* FICHA de uma remessa, tirada do histórico inteiro (o JMS responde em português: o servidor pede lang PT). Bipe de pacote problemático não prova onde ela está: outra base registra
@@ -115,22 +115,11 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     const todas = [...(a.records || [])]; for (let p = 2; p <= Math.ceil(n / PAGINA); p++) todas.push(...((await pedirPagina(api, { ...d, current: p })).records || []));
     for (const x of todas) (r.get(txt(x.billNo)) || r.set(txt(x.billNo), []).get(txt(x.billNo))).push(x);
   }
-  async function remessas(api, ids, vale = VALE_FICHA) {
-    const falta = ids.filter((b) => { const f = lida(b); return !(f && (f.s || relogio() - f.em < vale)) && !pedindo.has(b); }), lotes = []; for (let i = 0; i < falta.length; i += POR_VEZ) lotes.push(falta.slice(i, i + POR_VEZ));
+  async function remessas(api, ids, vale = VALE_FICHA, sempre = false) {
+    const falta = ids.filter((b) => { const f = lida(b); return !(f && ((f.s && !sempre) || relogio() - f.em < vale)) && !pedindo.has(b); }), lotes = []; for (let i = 0; i < falta.length; i += POR_VEZ) lotes.push(falta.slice(i, i + POR_VEZ));
     const espera = new Set(ids.map((b) => pedindo.get(b)).filter(Boolean));
     for (const l of lotes) { const p = (async () => { const r = new Map(), em = relogio(); await trazer(api, l, r); for (const b of l) { fichas.delete(b); fichas.set(b, JSON.stringify({ em, ...ficha(r.get(b) || []) })); } while (fichas.size > MAX_FICHAS) fichas.delete(fichas.keys().next().value); })().finally(() => { for (const b of l) pedindo.delete(b); }); for (const b of l) pedindo.set(b, p); espera.add(p); }
     await Promise.all(espera); return Object.fromEntries(ids.map((b) => [b, lida(b)]).filter((x) => x[1]));
-  }
-  /** as remessas que o piso da Produtividade vai perguntar: bipadas aqui há mais de 12 h (ESPERA_FORA, a mesma regra de calculo.js) e sem carregamento depois, nem da remessa nem da saca dela. Serve só para adiantar
-      a ficha de cada uma: quem decide o que está no piso continua sendo a página, com a conta dela. Anda do bipe mais novo para o mais antigo: aparece primeiro o carregamento, saiu; aparece primeiro um bipe de mais de 12 h, está parada */
-  async function paradas(antigas = []) {
-    const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), fim = d0 <= agora ? d0 : d0 - 864e5, cod = (b) => (/^\d{1,15}$/.test(b) && b[0] !== '0' ? Number(b) : b), visto = new Set(), sacas = new Set(), out = []; let n = 0;
-    for (let t = Math.floor(agora / BLOCO) * BLOCO; t >= fim - DIAS_ANTES * 864e5; t -= BLOCO) {
-      const l = []; for (const tipo of ['c', 'd', 'e']) { const g = blocos.get(tipo + hora(t)); if (!g) continue; const j = JSON.parse(zlib.gunzipSync(g.gz).toString()); for (let i = 0; i < j.b.length; i++) if (j.b[i]) l.push([j.s[i], tipo === 'c' ? 0 : 1, cod(j.b[i]), j.b[i], tipo === 'e' ? j.t[j.c[i]] : '']); }
-      l.sort((a, b) => b[0] - a[0] || a[1] - b[1]); for (const [s, chega, k, b, saca] of l) { if (/^BR/i.test(b)) { if (!chega) sacas.add(b); continue; } if (visto.has(k) || (chega && agora - t - s * 1000 < ESPERA_FORA - REFAZ)) continue; visto.add(k); if (chega && !(saca && sacas.has(saca))) out.push(b); }
-      if (++n % 6 === 0) await new Promise((ok) => setImmediate(ok));   // são três dias de bipes: as outras telas passam no meio
-    }
-    return out.reverse().concat(antigas.filter((b) => !visto.has(cod(b))));
   }
   let piso = { em: 0, l: [], i: 0 };
   /** de onde veio cada um destes pacotes, bipados na descarga do CGE a partir de `desde` sem um caminhão conhecido (26/12/2026: "sem ID? tem que ter os dados").
@@ -158,13 +147,22 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
       for (let t = fim - BLOCO; t >= fim - DIAS_ANTES * 864e5; t -= BLOCO) for (const tipo of ['d', 'c', 'e']) { const g = blocos.get(tipo + hora(t)); if (!g || (!g.final && relogio() - g.visto > (agora >= t + BLOCO + FECHA && !g.exato ? 6 * CALMO : CALMO))) l.push([tipo, hora(t), g ? g.total : -1]); }
       const vai = l.splice(0, POR_VOLTA); await Promise.all(Array.from({ length: 3 }, async () => { while (vai.length) await this.ler(api, ...vai.shift()); })); return !l.length;
     },
-    paradas,
-    /** deixa pronta a ficha de cada remessa parada: sem isto, o primeiro aparelho a abrir o piso esperava 3 minutos (28/12/2026). antigas() = as do backlog oficial, que o piso também pergunta. true = todas em dia */
-    async fichas(api, antigas) {
-      if (relogio() - piso.em > REFAZ) { let v = []; try { v = (await antigas()).map((x) => x[0]); } catch (e) { if (e.status === 401) throw e; } piso = { em: relogio(), l: await paradas(v), i: 0 }; }
-      const vai = []; while (piso.i < piso.l.length && vai.length < FICHAS_VOLTA) { const b = piso.l[piso.i++], f = lida(b); if (!f || (!f.s && relogio() - f.em > RENOVA)) vai.push(b); }
-      if (vai.length) try { await remessas(api, vai, RENOVA); } catch (e) { piso.i = 0; throw e; } return piso.i >= piso.l.length;
+    /** deixa pronta a ficha de cada remessa parada: sem isto, o primeiro aparelho a abrir o piso esperava 3 minutos (28/12/2026). quem() = [remessa, processada em] de cada uma (producao.js, paraConferir). true = todas em dia.
+        A que já saiu daqui não é perguntada de novo, a não ser que tenha voltado: processada depois da saída que o histórico mostrou */
+    async fichas(api, quem) {
+      if (relogio() - piso.em > REFAZ) piso = { em: relogio(), l: await quem(), i: 0 };
+      const vai = []; while (piso.i < piso.l.length && vai.length < FICHAS_VOLTA) { const [b, desde] = piso.l[piso.i++], f = lida(b); if (!f || (!(f.s && f.s[0] >= desde) && relogio() - f.em > RENOVA)) vai.push(b); }
+      if (vai.length) try { await remessas(api, vai, RENOVA, true); } catch (e) { piso.i = 0; throw e; } return piso.i >= piso.l.length;
     },
+    /** para a conta pronta do servidor (producao.js): o bloco como está na memória, a ficha como está guardada, em texto, e quantas leituras do dia operacional de agora já existem */
+    /* passagem.js: o que este servidor já leu, para o próximo. O bloco vai comprimido, como está; as linhas soltas do que ainda enche ficam (o próximo relê esse bloco) */
+    *sair() { for (const l of emPedacos(blocos, 40, ([k, g]) => [k, { gz: g.gz, n: g.p.n, c: g.p.c, total: g.total, exato: g.exato, visto: g.visto, final: g.final }])) yield { blocos: l }; for (const l of emPedacos(fichas, 5000)) yield { fichas: l }; for (const l of conferir.sair()) yield { chegou: l }; },
+    entrar(x) {
+      for (const [k, g] of x.blocos || []) { const gz = solto(g.gz), a = blocos.get(k); if (a) peso -= a.gz.length; blocos.set(k, { gz, p: { z: gz.subarray(10, gz.length - 10), n: g.n, c: g.c }, total: g.total, exato: g.exato, visto: g.visto, final: g.final, r: null }); peso += gz.length; }
+      for (const [k, f] of x.fichas || []) fichas.set(k, f); if (x.chegou) conferir.entrar(x.chegou);
+    },
+    guardado: (tipo, de) => blocos.get(tipo + de), fichaCrua: (b) => fichas.get(b),
+    andamento() { const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), ini = d0 <= agora ? d0 : d0 - 864e5; let n = 0, tem = 0; for (let t = ini; t < agora; t += BLOCO) for (const tipo of ['d', 'c', 'e']) { n++; if (blocos.has(tipo + hora(t))) tem++; } return [tem, n]; },
     /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js) */
     chegou: (api, base, lista) => conferir((tipo, l, p) => pedirPagina(api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
     /** muitos blocos numa resposta só, do que já está na memória (28/12/2026: um aparelho novo fazia 1.095 pedidos). pede = [[tipo, início, total que a página já tem ou -1]]. Cada um sai como sairia sozinho em ler();
