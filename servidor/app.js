@@ -13,7 +13,7 @@
    O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');
 const { criarPassagem, selo, ROTA } = require('./passagem.js'), R = require('../public/tv-q7m4xk/regras.js'), AN = require('../public/analiserecebcore.js'), EN = require('../public/expedido-n5qnad/core.js');
-const { criarLeitor, limpaValor, COLUNAS_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { escapados } = require('./escapou.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarRegras } = require('./expedir.js'), { criarDocas, plano: planoDeDocas } = require('./docas.js'), unidades = require('./unidades.js'), { criarConsulta } = require('./consulta.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG, VERSAO: VERSAO_BIPES } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js'), { criarKpi, criarExp } = require('./prontos.js'), { criarProducao } = require('./producao.js'), { criarVigia } = require('./vigia.js'), { RELATORIOS, insistir } = require('./relatorios.js'), { criarModulos } = require('./modulos.js'), LISTA_MOD = require('./mod/lista.js');
+const { criarLeitor, limpaValor, COLUNAS_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { escapados } = require('./escapou.js'), { pedir } = require('./pedir.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarRegras } = require('./expedir.js'), { criarDocas, plano: planoDeDocas } = require('./docas.js'), unidades = require('./unidades.js'), { criarConsulta } = require('./consulta.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG, VERSAO: VERSAO_BIPES } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js'), { criarKpi, criarExp } = require('./prontos.js'), { criarProducao } = require('./producao.js'), { criarVigia } = require('./vigia.js'), { RELATORIOS, insistir } = require('./relatorios.js'), { criarModulos } = require('./modulos.js'), LISTA_MOD = require('./mod/lista.js');
 const { BASE, agoraBR, somaDia, horarios } = require('../public/analiserecebcore.js');
 
 const PUBLICO = path.join(__dirname, '..', 'public');
@@ -134,9 +134,9 @@ function criarServidor(op = {}) {
   async function jms(consulta, dados, token, agente) {
     const { url, rota, corpo, prazo = 55 } = consulta; let r, texto;
     try {
-      r = await fetch(JMS + url + (corpo ? '' : '?' + dados), { method: corpo ? 'POST' : 'GET', body: corpo ? JSON.stringify(dados) : undefined, redirect: 'manual', signal: AbortSignal.timeout(prazo * 1000), headers: { authToken: token, lang: 'PT', langType: 'PT', timezone: 'GMT-0300', routeName: rota, 'Content-Type': 'application/json;charset=UTF-8',
+      r = await pedir(JMS + url + (corpo ? '' : '?' + dados), { method: corpo ? 'POST' : 'GET', body: corpo ? JSON.stringify(dados) : undefined, prazo: prazo * 1000, headers: { authToken: token, lang: 'PT', langType: 'PT', timezone: 'GMT-0300', routeName: rota, 'Content-Type': 'application/json;charset=UTF-8',
         Origin: 'https://jmsbr.jtjms-br.com', Referer: 'https://jmsbr.jtjms-br.com/', 'User-Agent': agente || 'Mozilla/5.0' } });
-      texto = await r.text();
+      texto = r.texto;
     } catch (e) { throw e.name === 'TimeoutError' ? new Falha(504, 'o JMS não respondeu em ' + prazo + ' s') : new Falha(502, 'o servidor da página não alcançou o JMS'); }
     try { return { status: r.status, texto, json: JSON.parse(texto) }; } catch (_) { throw new Falha(502, 'o JMS respondeu ' + r.status + ' sem dados: pode estar bloqueando o endereço deste servidor'); }
   }
@@ -203,8 +203,9 @@ function criarServidor(op = {}) {
   /** antes de atender: traz do servidor que está no ar o que ele já leu, e só então começa a ler */
   async function passar(url) {
     recebida = await passagem.receber(url).catch((e) => { console.log('Passagem: ' + e.message); return null; }); if (recebida) { vigia.jaLidas(Object.keys(DEPENDE).filter((t) => recebida.partes.includes(DEPENDE[t]) && (!INTEIRA[t] || INTEIRA[t]()))); if (recebida.partes.includes('bipes')) await producao.volta().then(() => vigia.jaLidas(['contas'])).catch((e) => console.log('Contas: ' + e.message)); console.log(`Passagem: ${recebida.partes.length} partes, ${Math.round(recebida.bytes / 2 ** 20)} MB em ${recebida.ms} ms`); } ligar();
-    // regra que mudou nesta versão é lida de novo: enquanto o servidor antigo ainda atende, espera a primeira volta do que abre as telas
-    for (const t0 = Date.now(); recebida && recebida.partes.includes('cofre') && op.vigiar && Date.now() - t0 < ESPERA_LER && !['curva', 'kpi', 'expedido', 'produtividade', 'contas'].every((n) => vigia.lidas().includes(n));) await new Promise((ok) => setTimeout(ok, 250)); return recebida;
+    // regra que mudou nesta versão é lida de novo: enquanto o servidor antigo ainda atende, espera a primeira volta do que abre as telas. A parte que veio, mesmo pela metade, não se espera: o antigo também não a tinha pronta
+    const veio = (n) => recebida.partes.includes(DEPENDE[n === 'contas' ? 'produtividade' : n]);
+    for (const t0 = Date.now(); recebida && recebida.partes.includes('cofre') && op.vigiar && Date.now() - t0 < ESPERA_LER && !['curva', 'kpi', 'expedido', 'produtividade', 'contas'].every((n) => veio(n) || vigia.lidas().includes(n));) await new Promise((ok) => setTimeout(ok, 250)); return recebida;
   }
   if (op.vigiar) { if (!op.passar) ligar(); if (op.publico) setInterval(() => { if (cofre.atual()) fetch(op.publico + '/saude', { signal: AbortSignal.timeout(60e3) }).catch(() => {}); }, ACORDADO).unref(); }   // a hospedagem grátis dorme depois de 15 min sem visita e perde tudo o que leu: enquanto houver token, o servidor visita a si mesmo
   if (op.aquecer && lerREC) planilha().catch((e) => console.log('Planilha do Feishu não lida: ' + e.message));

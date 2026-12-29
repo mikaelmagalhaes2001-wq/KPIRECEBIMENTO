@@ -85,6 +85,18 @@ test('planilha: uma leitura do Feishu serve a vários pedidos seguidos', async (
   assert.equal(leituras(), antes + 1);
 });
 
+test('pedido direto: abre o que vier comprimido, respeita o prazo, não segue redirecionamento e refaz se a conexão guardada já tinha caído', async () => {
+  const { pedir } = require('../servidor/pedir.js'), zlib = require('node:zlib'), T = JSON.stringify({ a: 'ação “é”', l: Array.from({ length: 5000 }, (_, i) => i) }), G = JSON.stringify(Array.from({ length: 90000 }, () => Math.random())); let n = 0, corta = false; const vistos = [];
+  const s = require('node:http').createServer(async (q, r) => { const c = []; for await (const x of q) c.push(x); n++; vistos.push([q.method, Buffer.concat(c).toString(), q.headers['x-a']]); if (corta) { corta = false; return q.socket.destroy(); } const tipo = q.url.slice(1);
+    if (tipo === 'demora') return; if (tipo === 'vai') return r.writeHead(302, { Location: '/gzip' }).end('foi'); if (tipo === 'meio') { r.writeHead(200, { 'Content-Length': 100 }); r.write('abc'); return setTimeout(() => q.socket.destroy(), 20); } if (tipo === 'ruim') return r.writeHead(200, { 'Content-Encoding': 'gzip' }).end('não é gzip');
+    const f = { gzip: zlib.gzipSync, br: zlib.brotliCompressSync, deflate: zlib.deflateSync, grande: zlib.gzipSync }[tipo], t = tipo === 'grande' ? G : T; r.writeHead(tipo === 'erro' ? 500 : 200, f ? { 'Content-Encoding': tipo === 'grande' ? 'gzip' : tipo } : {}); r.end(f ? f(t) : t); });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); abertos.push(s); const b = 'http://127.0.0.1:' + s.address().port + '/';
+  for (const x of ['gzip', 'br', 'deflate', 'puro']) assert.deepEqual([(await pedir(b + x)).status, (await pedir(b + x)).texto === T], [200, true], x); assert.equal((await pedir(b + 'grande')).texto, G, 'resposta grande'); assert.equal((await pedir(b + 'erro')).status, 500);
+  await pedir(b + 'gzip', { method: 'POST', body: 'é', headers: { 'X-A': '1' } }); assert.deepEqual(vistos.at(-1), ['POST', 'é', '1']); assert.deepEqual([(await pedir(b + 'vai')).status, (await pedir(b + 'vai')).texto], [302, 'foi']);
+  await assert.rejects(pedir(b + 'demora', { prazo: 60 }), { name: 'TimeoutError' }); await assert.rejects(pedir(b + 'ruim')); await assert.rejects(pedir(b + 'meio')); await assert.rejects(pedir('http://127.0.0.1:1/'), { code: 'ECONNREFUSED' });
+  await pedir(b + 'gzip'); const antes = n; corta = true; assert.equal((await pedir(b + 'gzip')).texto, T); assert.equal(n, antes + 2, 'refeito uma vez');
+});
+
 test('planilha: quem abre recebe a última leitura na hora e a nova vem por trás; velha demais, espera', async (t) => {
   let segura = false, adianta = 0; const presos = [], relogio = Date.now, respira = (ms) => new Promise((ok) => setTimeout(ok, ms)); t.mock.method(Date, 'now', () => relogio() + adianta);
   const meio = require('node:http').createServer(async (q, r) => { const c = []; for await (const x of q) c.push(x); if (segura) await new Promise((ok) => presos.push(ok)); const v = await fetch(falso.url + q.url, { method: q.method, headers: { 'Content-Type': 'application/json', ...(q.headers.authorization && { authorization: q.headers.authorization }) }, ...(c.length && { body: Buffer.concat(c) }) }); r.writeHead(v.status, { 'Content-Type': 'application/json' }); r.end(await v.text()); });
