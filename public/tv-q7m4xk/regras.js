@@ -86,8 +86,16 @@
       se lá estiver vazio, o TÉRMINO DESCARGA da planilha. O JMS deixa esse campo vazio em metade das viagens (27 de 54, de 21 a 24/12/2026). Sem nenhum dos dois ele continua em Recebendo: bipe parado não encerra ninguém.
       Término da planilha anterior ao deslacre é erro de digitação e não vale. O QUE NÃO ESTÁ NO JMS SAI DA PLANILHA (28/12/2026): STATUS FINALIZADO encerra mesmo sem a hora do término, e deslacre ou início da
       descarga lançado nela já põe em Recebendo. A cada volta a pergunta é refeita: quando o JMS registra, passa a valer o dele */
+  /** sem deslacre no JMS, a partir de que hora um bipe pode ser da descarga deste caminhão. Pacote da carga dele também é bipado aqui antes, vindo em outro veículo: em 28/12/2026 um caminhão que chegou às 21:42 aparecia
+      'descarregando há 4 dias' por 110 pacotes assim. Chegada pela Techis ou pelo GPS: dali em diante. Check-in do JMS ou da planilha, que pode ser feito com a descarga já andando: de 3 h antes. Sem chegada: da saída da origem.
+      null = ainda na estrada: nenhum bipe é da descarga dele */
+  function bipeDesde(x, j, t, agora) {
+    const { saiu } = limites(x, j, t, agora), c = chegadaDe(x, j, t, agora);
+    if (c.h && c.f !== 'deslacre') { const h = soma(c.h, /Techis|GPS/.test(c.f) && !c.ate ? -10 : -RECEB_MAX_MIN); return saiu > h ? saiu : h; }
+    return !c.h && naEstrada(j, t) && entre(t.pos.em, agora) <= SINAL_VELHO_MIN && km(t.pos, CGE) > RAIO_KM ? null : saiu;
+  }
   function situar(x, j, b, agora) {
-    const p = x ? x.sit : '', bipando = !!b && b.q >= DOCA_BIPES, desl = (j && j.deslacre) || '', de = (sit, fSit, fim) => ({ sit, fSit, fim: fim || '' });
+    const p = x ? x.sit : '', bipando = !!b && (b.doca ? b.doca.q : b.q) >= DOCA_BIPES, desl = (j && j.deslacre) || '', de = (sit, fSit, fim) => ({ sit, fSit, fim: fim || '' });
     if (j && j.cancelada && !j.chegou && !desl && !bipando) return de('cancel', 'JMS');
     if (j && j.fim) return de('feito', 'JMS', j.fim);
     if (x && x.fim && (!desl || entre(desl, x.fim) >= -TOL_FIM_ANTES)) return de('feito', 'planilha', x.fim);
@@ -146,7 +154,7 @@
       if (j) { v.rota = j.nome || v.rota; v.origem = j.origem || v.origem; }
       // o JMS manda no plano e na quantidade; o da planilha fica guardado para a conferência. Carga em rota com paradas só vale contada pacote a pacote: a lista do JMS soma o que é de outra base
       v.planP = v.plan; v.plan = (j && j.plan) || v.plan; const qs = d.cargas || {}, contada = id in qs ? qs[id] : null, daLista = j && j.direto && j.qtd > 0 ? j.qtd : null, qj = contada !== null ? contada : daLista;
-      const s = situar(x, j, b, agora); v.sitP = x ? x.sit : ''; v.fimP = v.fim; v.contada = contada !== null; Object.assign(v, s); v.ini = (j && j.deslacre) || v.ini || (s.sit === 'descg' && b ? b.ini : '');   // a descarga começa no deslacre, como no KPI
+      const s = situar(x, j, b, agora); v.sitP = x ? x.sit : ''; v.fimP = v.fim; v.contada = contada !== null; Object.assign(v, s); v.ini = (j && j.deslacre) || v.ini || (s.sit === 'descg' && b ? (b.doca || b).ini : '');   // a descarga começa no deslacre, como no KPI
       v.saiu = (j && j.saiu) || (t && t.saiu) || ''; v.partiu = v.sit === 'cancel' ? false : v.sit !== 'viaj' && v.sit !== 'outro' && v.sit !== 'problema' ? true : j ? !!j.partiu : t && t.situacao === 'viagem' ? true : v.sit === 'viaj';
       v.prevP = v.prev; v.prevJ = qj; const pronta = qj !== null && (v.partiu || !v.prevP); v.prev = pronta ? qj : v.prevP; v.prevF = pronta ? 'JMS' : v.prevP ? 'planilha' : ''; v.outra = !v.prev && (d.outras || {})[id] || null;   // ainda carregando na origem: a contagem do JMS sobe, vale a planilha
       // check-in feito com o caminhão longe: não chegou (GPS de até 30 min, a mais de 50 km)
@@ -322,6 +330,6 @@
     return [...m.values()];
   }
 
-  const API = { situar, semPda, carga, controleDe, acabou, fimDe, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, previsao, juntar, conta, pertence, cartoes, aCaminho, agoraNoCge, fila, daCHV, foraDaPlanilha, cruzar, conhecem, durar, alertas };
+  const API = { situar, bipeDesde, DOCA_BIPES, semPda, carga, controleDe, acabou, fimDe, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, previsao, juntar, conta, pertence, cartoes, aCaminho, agoraNoCge, fila, daCHV, foraDaPlanilha, cruzar, conhecem, durar, alertas };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.TV = API;
 })(typeof window !== 'undefined' ? window : globalThis);

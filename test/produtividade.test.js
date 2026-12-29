@@ -300,6 +300,13 @@ test('bipes: o servidor deixa lido o dia operacional inteiro, em pedaços, e dep
   agora = Date.parse('2026-01-10T22:00:00Z'); dias.clear(); await B.manter(api); assert.equal(dias.size, 0, 'o dia novo começa às 22h');
 });
 
+test('bipes em lote: o bloco que acabou há mais de 3 min sai da memória, o que ainda enche é perguntado', async () => {
+  const { criarBipes } = require('../servidor/bipes.js'), abre = require('node:zlib').gunzipSync; let agora = Date.parse('2026-01-10T10:14:00Z'); const texto = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' '), B = criarBipes(() => texto(agora), () => agora, 1), api = async () => ({ total: 0, records: [] });
+  const a = '2026-01-10 10:00:00', b = '2026-01-10 10:10:00', lote = () => JSON.parse(abre(B.lote([['d', a, -1], ['d', b, -1]])).toString()).map((x) => !!x);
+  await B.ler(api, 'd', a); await B.ler(api, 'd', b); assert.deepEqual(lote(), [true, true]); agora += 60e3; assert.deepEqual(lote(), [true, false], 'o de agora pode ter mudado'); agora += 700e3; assert.deepEqual(lote(), [false, false], 'há mais de 10 min sem conferir: não serve');
+  agora = Date.parse('2026-01-10T10:21:00Z'); const C = criarBipes(() => texto(agora), () => agora, 1); await C.ler(api, 'd', b); agora += 60e3; assert.equal(JSON.parse(abre(C.lote([['d', b, -1]])).toString())[0], null, 'lido 1 min depois de acabar: ainda podia chegar bipe');
+});
+
 test('bipes: os dois dias anteriores ficam prontos para o piso, e o que fechou não é perguntado de novo', async () => {
   const { criarBipes } = require('../servidor/bipes.js'); let agora = Date.parse('2026-01-10T12:00:00Z'), n = 0; const texto = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' '), dias = new Set();
   const B = criarBipes(() => texto(agora), () => agora, 1), api = async (_, c) => { n++; dias.add(c.startDates); return { total: 0, records: [] }; };
@@ -311,7 +318,8 @@ test('bipes: os dois dias anteriores ficam prontos para o piso, e o que fechou n
 });
 
 test('blocos em lote: o segundo aparelho recebe do servidor, em poucos pedidos, exatamente o que leria um a um', { timeout: 60e3 }, async () => {
-  await comServidor(60, async ({ api, banco }, j) => {
+  const hora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hourCycle: 'h23' }).format()), anda = hora === 22 || hora === 23 ? 90 * 60e3 : 0;   // o dia de ontem só fecha 1h04 depois das 22h: rodando nessa janela, o relógio anda
+  await comRelogio(anda, () => comServidor(60, async ({ api, banco }, j) => {
     const hoje = api.diaAtualOp(), ontem = api.somaDia(hoje, -1), ini = api.janelaDia(ontem)[0], txt = (t) => new Date(t - new Date(t).getTimezoneOffset() * 60e3).toISOString().slice(0, 19).replace('T', ' ');
     const lote = async (l, token = TOKEN) => { const r = await fetch(j.srv + '/api/bipes-lote', { method: 'POST', headers: { authToken: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ l }) }); return { status: r.status, j: await r.json() }; };
     const a = ['d', txt(ini + 3600e3), -1], b = ['c', txt(ini + 7200e3), -1]; assert.deepEqual((await lote([a, b])).j, [null, null], 'o que o servidor não tem fica para ser pedido sozinho'); const n = j.pedidos.length; await lote([a, b]); assert.equal(j.pedidos.length, n, 'o lote nunca pergunta ao JMS');
@@ -326,7 +334,7 @@ test('blocos em lote: o segundo aparelho recebe do servidor, em poucos pedidos, 
     assert.ok(total > 300, total + ' blocos'); assert.ok(juntos >= 3 && juntos < 30, juntos + ' lotes'); assert.ok(um1 < total / 4, um1 + ' pedidos sozinhos para ' + total + ' blocos');
     // dia fechado lido antes da regra 2 (faltavam as linhas escondidas): é lido de novo sozinho, uma vez, e fica igual
     const certo2 = sem(banco.get('dia:' + ontem)), x = banco.get('dia:' + ontem); assert.equal(x.completo, true); assert.equal(x.jms.regra, 2); delete x.jms.regra; x.car.total -= 2; for (let i = 0; i < 20 && (await api.rodada()); i++); assert.equal(sem(banco.get('dia:' + ontem)), certo2); const quando = banco.get('dia:' + ontem).at; for (let i = 0; i < 5; i++) await api.rodada(); assert.equal(banco.get('dia:' + ontem).at, quando, 'e só uma vez');
-  });
+  }));
 });
 
 test('fichas do piso prontas no servidor: o aparelho que abre não faz o JMS ser perguntado de novo por remessa nenhuma', { timeout: 60e3 }, async () => {

@@ -168,9 +168,11 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js) */
     chegou: (api, base, lista) => conferir((tipo, l, p) => pedirPagina(api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
     /** muitos blocos numa resposta só, do que já está na memória (28/12/2026: um aparelho novo fazia 1.095 pedidos). pede = [[tipo, início, total que a página já tem ou -1]]. Cada um sai como sairia sozinho em ler();
+        Bloco lido inteiro mais de 3 min depois de acabar sai da memória: o servidor o confere a cada 5 min, e o bipe chega ao JMS em até 2 min (7.166 bipes de 27/12/2026: o mais atrasado, 2,1 min).
         null = não está aqui ou ainda pode ter mudado: a página pede esse sozinho, e aí o JMS é perguntado */
     lote(pede) {
-      const l = [parte('[')]; pede.forEach(([tipo, de, sabe], i) => { const g = blocos.get(tipo + de); if (i) l.push(VIRGULA); l.push(!g || !(g.final || relogio() - g.visto < VIVO) ? NULO : g.exato && g.total === sabe ? parte(JSON.stringify({ igual: true, total: g.total })) : g.p); });
+      const serve = (g) => { const idade = relogio() - g.visto; return g.final || idade < VIVO || (g.exato && !g.r && idade < 2 * CALMO); };
+      const l = [parte('[')]; pede.forEach(([tipo, de, sabe], i) => { const g = blocos.get(tipo + de); if (i) l.push(VIRGULA); l.push(!g || !serve(g) ? NULO : g.exato && g.total === sabe ? parte(JSON.stringify({ igual: true, total: g.total })) : g.p); });
       l.push(parte(']')); return juntar(l);
     },
     /** de = início do bloco; sabe = total que a página já tem (ou -1). Devolve { igual: true, total } ou { gz, total } */

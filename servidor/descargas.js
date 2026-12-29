@@ -70,7 +70,14 @@ function criarDescargas(relogio = Date.now) {
   }
   /** { ID: { q, t, rep?, ini, ult, visto, velho? } }: rep = por dia e turno, os que já tinham sido bipados em outro caminhão; visto = até que hora o total foi conferido; velho = a última conferência falhou */
   const todas = () => { const rep = dobros.repetidos(); return Object.fromEntries([...guardadas].map(([id, g]) => [id, Object.assign({ q: g.q, t: g.t, ini: g.ini, ult: g.ult, visto: g.visto }, rep[id] ? { rep: rep[id] } : {}, g.erro ? { velho: true } : {})])); };
-  return { ler, todas, falhou: (id) => vezes.get(id) || 0, quando: dobros.quando, primeira: dobros.primeira, listas: dobros.listas };
+  /** a descarga que os bipes mostram, para o caminhão sem deslacre: começa na primeira hora com DOCA pacotes ou mais, contada a partir de `desde` (regras.js, bipeDesde). { q: pacotes dali em diante, ini } */
+  const docas = new Map();
+  function doca(id, desde, minimo) {
+    const g = dobros.listas.get(id); if (!g || desde === null) return { q: 0, ini: '' }; const m = docas.get(id); if (m && m.g === g && m.desde === desde) return m.r;
+    const de = desde ? segundo(desde) : 0, s = g.s.filter((x) => x >= de).sort(); let i = 0; while (i + minimo <= s.length && s[i + minimo - 1] - s[i] > 3600) i++;
+    const r = i + minimo <= s.length ? { q: s.length - i, ini: escrita(s[i]) } : { q: 0, ini: '' }; docas.set(id, { g, desde, r }); for (const k of docas.keys()) if (!dobros.listas.has(k)) docas.delete(k); return r;
+  }
+  return { ler, todas, doca, falhou: (id) => vezes.get(id) || 0, quando: dobros.quando, primeira: dobros.primeira, listas: dobros.listas };
 }
 
 module.exports = { criarDescargas, criarDobros, contar, numero, SACA, PRIMARIA, SECUNDARIA };

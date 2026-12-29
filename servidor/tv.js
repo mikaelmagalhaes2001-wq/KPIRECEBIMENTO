@@ -32,7 +32,8 @@ function criarTv(op, Falha) {
     for (const id of lancadas.keys()) if (!nova.has(id)) lancadas.delete(id); dados.planilha = nova; fontes.planilha.aviso = lida.aviso || '';
   }
   /** os bipes de cada caminhão, com os pacotes dele que foram bipados sem o ID (recebidos.js) */
-  const bipesDe = (dias = recebidos ? recebidos.ver().dias : {}) => casar(descargas.todas(), dias);
+  const bipesDe = (dias = recebidos ? recebidos.ver().dias : {}) => { const l = casar(descargas.todas(), dias), agora = agoraBR(); for (const id of Object.keys(l)) { const j = dados.jms.get(id) || null; if (l[id].q >= R.DOCA_BIPES && !(j && (j.deslacre || j.fim))) l[id] = Object.assign({}, l[id], { doca: descargas.doca(id, R.bipeDesde(dados.planilha.get(id) || null, j, comGps(id), agora), R.DOCA_BIPES) }); } return l; };
+  const comGps = (id) => { const v = dados.techis.get(id) || null; return v && dentro.has(id) ? Object.assign({ dentro: dentro.get(id) }, v) : v; };
   /** em que pé está cada caminhão que interessa, pelo JMS e, no que ele não tem, pela planilha: Map id -> { x, j, s } */
   function situacoes() {
     const agora = agoraBR(), hoje = agora.slice(0, 10), bipes = bipesDe(), out = new Map();

@@ -153,6 +153,17 @@ test('TV: a lista de bipes só é relida quando o total muda, e a secundária ju
   total = 6; t += 9 * 60e3; await D.ler(api, um, '2026-12-25 10:21:00'); assert.equal(D.todas().FIM1.q, 6, 'bipe que chegou ao JMS mais de 3 h depois do fim também entra');
 });
 
+test('TV: pacote do caminhão bipado aqui antes de ele chegar não o põe em Recebendo; a bipagem de depois da chegada põe', async () => {
+  const h = (s) => new Date(Date.parse('2026-12-24T00:00:00Z') + s * 1e3).toISOString().slice(0, 19).replace('T', ' '), dia = 86400, D = criarDescargas(() => 1e12), j = { partiu: true, saiu: h(2.8 * dia), chegou: h(4.9 * dia), deslacre: '' }, ag = h(5.2 * dia); let l = [];
+  const api = async (_c, d) => ({ records: l.slice(0, d.size), total: l.length }), por = (n, ini, passo, p) => Array.from({ length: n }, (_, i) => ({ billCode: p + i, scanTime: h(ini + i * passo) })), ler = () => D.ler(api, [{ id: 'ABCD1', sit: 'descg', fim: '' }], ag);
+  const ver = (jj, t = null) => { const b = Object.assign({}, D.todas().ABCD1, { doca: D.doca('ABCD1', R.bipeDesde(null, jj, t, ag), R.DOCA_BIPES) }), s = R.situar(null, jj, b, ag); return [s.sit, b.doca.q, b.doca.ini]; };
+  l = por(110, 0.2 * dia, 60, 'v'); await ler(); assert.equal(R.situar(null, j, D.todas().ABCD1, ag).sit, 'descg', 'era assim'); assert.deepEqual(ver(j), ['viaj', 0, ''], 'vieram em outro veículo, dias antes');
+  l = l.concat(por(60, 3 * dia, 1800, 'e')); await ler(); assert.deepEqual(ver(Object.assign({}, j, { chegou: '' })), ['viaj', 0, ''], 'um ou outro bipe com ele na estrada não é descarga');
+  l = l.concat(por(80, 5 * dia, 20, 'd')); await ler(); assert.deepEqual(ver(j), ['descg', 80, h(5 * dia)], 'começou depois da chegada'); assert.equal(ver(Object.assign({}, j, { chegou: h(5 * dia + 7200) }))[0], 'descg', 'check-in feito com a descarga já andando'); assert.equal(ver(Object.assign({}, j, { chegou: '' }))[0], 'descg', 'sem check-in');
+  assert.equal(ver(Object.assign({}, j, { chegou: '' }), { situacao: 'viagem', pos: { em: ag, lat: -23.4, lng: -46.4 }, km: 580, chegadas: [] })[0], 'viaj', 'o rastreador mostra que ele está em São Paulo');
+  const v = R.juntar({ planilha: [], jms: { ABCD1: Object.assign({ fora: true, nome: 'A-CGE', origem: 'SP GRU' }, j) }, techis: {}, foraIds: ['ABCD1'], bipes: { ABCD1: Object.assign({}, D.todas().ABCD1, { doca: { q: 80, ini: h(5 * dia) } }) } }, ag)[0]; assert.deepEqual([v.sit, v.ini, v.receb.q], ['descg', h(5 * dia), 250], 'todos os bipados contam como recebidos');
+});
+
 test('TV: sem a contagem do JMS vale a QTD RECEBIDA; a QTD PREVISTA nunca vira recebido', () => {
   const f = (x, b) => R.recebidoDe(Object.assign({ sit: 'feito', fim: '2026-12-24 23:10:00', rec: 0, prev: 9000 }, x), b);
   assert.deepEqual(f({ rec: 8100 }).t, { '2026-12-25 T3': 8100 }); assert.equal(f({ rec: 8100 }).f, 'planilha'); assert.deepEqual([f({}).q, f({}).f], [0, '']);
