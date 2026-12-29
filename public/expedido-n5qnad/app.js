@@ -70,10 +70,11 @@
     for (const x of E.linhas([completar(t)])) if (x.sit.fase === 'vencido' && !S.prazo[x.chave]) S.prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens };
   }
   /** DESLACRE e TÉRMINO DESCARGA da planilha do Feishu, para o veículo que não os tem no JMS. Com falha, segue o que já tinha lido e avisa */
+  const pedirPlanilha = async (tk) => { const r = await fetch('/api/planilha', { credentials: 'omit', signal: AbortSignal.timeout(120000), headers: { authToken: tk } }); return [r, await r.json()]; };
   async function lerPlanilha() {
     const tk = ((await salvo()) || {}).valor; if (!tk) return;
     try {
-      const r = await fetch('/api/planilha', { credentials: 'omit', signal: AbortSignal.timeout(120000), headers: { authToken: tk } }), j = await r.json();
+      const p = S.planVem || pedirPlanilha(tk); S.planVem = null; const [r, j] = await p;   // na abertura ela já foi pedida junto com os veículos
       if (r.status === 401) return;   // token recusado: a leitura do JMS já avisa
       if (j.erro || !j.linhas) throw new Error(j.erro || 'o servidor da página respondeu ' + r.status);
       if (j.expurgo !== undefined) Expurgo.daPlanilha(j.expurgo);
@@ -126,8 +127,8 @@
     diaAtual();
     const vez = ++S.vez, vale = () => vez === S.vez;
     if (!tudo && await salvo()) {
-      S.lendo = true; if (S.aberta !== chaveTela()) { S.prog = 0.03; S.msg = 'lendo a lista de viagens…'; desenhar(); } const r = await doServidor(); if (!vale()) return;
-      if (r) { S.lendo = false; S.prog = 0; if (r === 'ok' || r === 'leve') { await lerPlanilha(); if (!vale()) return; avisar(); } desenhar(); if (r === 'leve') setTimeout(() => { if (vale()) ler(); }, 50); if (r === 'espera') setTimeout(() => { if (vale()) ler(); }, 3e3); return; }
+      S.lendo = true; if (S.aberta !== chaveTela()) { S.prog = 0.03; S.msg = 'lendo a lista de viagens…'; desenhar(); } if (!S.pediuPlan) { S.pediuPlan = true; S.planVem = pedirPlanilha((await salvo()).valor); S.planVem.catch(() => {}); } const r = await doServidor(); if (!vale()) return;
+      if (r) { S.lendo = false; S.prog = 0; if (r === 'ok' || r === 'leve') { await lerPlanilha(); if (!vale()) return; avisar(); } desenhar(); if (r === 'espera') S.planVem = null; if (r === 'leve') setTimeout(() => { if (vale()) ler(); }, 50); if (r === 'espera') setTimeout(() => { if (vale()) ler(); }, 3e3); return; }
     }
     // lê 6 dias antes do período (há viagem que leva quase 4 dias até o deslacre) e sempre os últimos dias, para o alerta não parar
     await comGuardado(); if (!vale()) return; const cal = E.agoraBR().slice(0, 10), ateCal = $('ate').value;

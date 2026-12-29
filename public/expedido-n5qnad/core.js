@@ -188,12 +188,12 @@
   }
   /** procura tudo, em lotes. o = { viagens (sem a conferência), sabe: Map id -> c, pedir(base, l) -> { remessa: resposta }, gravar(id, c), vale(), avancou(falta) }. Devolve quantos lotes falharam */
   async function conferir(o) {
-    const fila = []; let falhas = 0; for (const t of o.viagens) for (const { base, l } of paraConferir(t, o.sabe.get(t.id), Date.now())) for (let i = 0; i < l.length; i += LOTE) fila.push({ id: t.id, base, l: l.slice(i, i + LOTE) });
+    const fila = [], relogio = o.relogio || Date.now; let falhas = 0; for (const t of o.viagens) for (const { base, l } of paraConferir(t, o.sabe.get(t.id), relogio())) for (let i = 0; i < l.length; i += LOTE) fila.push({ id: t.id, base, l: l.slice(i, i + LOTE) });
     let falta = fila.reduce((n, x) => n + x.l.length, 0); if (falta) o.avancou(falta);
     await Promise.all(Array.from({ length: 3 }, async () => {
       while (fila.length && o.vale()) {
         const x = fila.shift(), k = norm(x.base); let r = null; try { r = await o.pedir(x.base, x.l); } catch (e) { if (e.semSessao) throw e; falhas++; }
-        if (r) { const c = o.sabe.get(x.id) || { b: {}, em: {} }; c.b[k] = Object.assign(c.b[k] || {}, r); c.em[k] = Date.now(); c.n = (c.n || 0) + 1; o.sabe.set(x.id, c); await o.gravar(x.id, c); }
+        if (r) { const c = o.sabe.get(x.id) || { b: {}, em: {} }; c.b[k] = Object.assign(c.b[k] || {}, r); c.em[k] = relogio(); c.n = (c.n || 0) + 1; o.sabe.set(x.id, c); await o.gravar(x.id, c); }
         o.avancou(falta -= x.l.length);
       }
     }));

@@ -85,7 +85,7 @@ function criarExp(op) {
       // a TV conta o veículo no dia do fim da descarga e aqui é no do deslacre: quem atravessa a virada também é conferido, depois dos de hoje, para a TV mostrar o mesmo número
       const outras = ids.filter((id) => daTv.has(id)).map(V).filter(Boolean).map((t) => com(t, m)).map((t) => Object.assign(t, { pernas: t.pernas.filter((p) => p.dir === 'chega') }));
       if (op.bipou) for (const t of [...viagens, ...outras]) { const c = sabe.get(t.id); if (c && E.apareceu(t, c, op.bipou)) bau.por('c:' + t.id, c); }
-      const conferir = (l) => E.conferir({ viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [Math.max(0, Math.max(confere[1], n) - n), Math.max(confere[1], n)]; } });
+      const conferir = (l) => E.conferir({ relogio: agora, viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [Math.max(0, Math.max(confere[1], n) - n), Math.max(confere[1], n)]; } });
       const paraTv = () => { const r = {}; for (const x of outras) { const t = E.comConferencia(x, sabe.get(x.id)), c = t.pernas.length && E.conta(t, t.pernas[0], br()); if (c && !c.aberto && !c.sem) r[t.id] = [c.falta - c.semVer, c.achadas, c.semVer]; } tv = r; };
       // a procura de cada pacote pode levar minutos (veículo que fecha com milhares sem bipe): só a primeira segura a volta. Depois ela anda por trás, e a lista de veículos e o KPI seguem no ritmo deles
       const procurar = async () => { try { const a = await conferir(viagens); if (!em) em = agora(); confere = [0, 0]; ruins = a + await conferir(outras); paraTv(); } finally { confere = [0, 0]; } };

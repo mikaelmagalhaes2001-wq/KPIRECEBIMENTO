@@ -200,10 +200,11 @@
     if (window.TokenJms.estado() === 'lendo') await window.TokenJms.conferir();   // primeira vez neste aparelho: o servidor diz se o sistema já tem token
     const vez = ++S.vez, vale = () => vez === S.vez, token = !!tkSalvo();
     if (token && !S.carregou) { S.carregou = S.lendo = true; andamento(); await carregar(); if (!vale()) return; juntar(); }
+    const planilha = token ? atualizarPlanilha().catch(() => {}) : null;   // junto com o servidor, não depois dele
     if (token) for (const t0 = Date.now(); ;) { await doServidor(); if (!vale()) return; if (!S.srv.semana || forcar || Date.now() - t0 > 4 * MIN) break; S.lendo = S.listou = true; S.quantas = S.srv.semana; S.msg = 'o servidor está lendo a semana para todos…'; juntar(); if (S.aberta === alvo()) desenhar(); else andamento(); await new Promise((ok) => setTimeout(ok, 2500)); if (!vale()) return; }   // servidor recém-ligado: um lê, todos esperam o mesmo
     const fila = tarefas(forcar); S.naFila = new Set(fila.map((t) => t.mes).filter(Boolean)); S.lendoPeriodo = doPeriodo() ? S.de + S.ate : '';
     S.lendo = fila.some((t) => !t.fundo); S.fundo = !S.lendo && !!fila.length; S.erro = S.acao = S.erroFundo = ''; S.falhas = 0; S.prog = 0.03; S.msg = ''; S.listou = false; S.quantas = null; desenhar();
-    const planilha = atualizarPlanilha().catch(() => {}); if (!fila.length) { S.msg = ''; juntar(); await planilha; await lerTechis(); abrir(); return; }   // tudo guardado e em dia: a planilha confirma o token
+    if (!fila.length) { S.msg = ''; juntar(); await planilha; await lerTechis(); abrir(); return; }   // tudo guardado e em dia: a planilha confirma o token
     const frenteFeita = async () => { S.msg = 'lendo a planilha do Feishu…'; andamento(); await planilha; if (!vale()) return; S.msg = 'lendo a chegada na Techis…'; await lerTechis(); if (!vale()) return; S.lendo = false; S.lendoPeriodo = ''; S.fundo = true; S.msg = ''; juntar(); abrir(); desenhar(); };
     try {
       for (const t of fila) {
