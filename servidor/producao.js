@@ -5,7 +5,7 @@
    na memória desta hospedagem. Aqui cada pacote é uma linha de números (Tabela), e só o bloco de 10 minutos que mudou é lido de novo. O teste confere que as duas dão o mesmo resultado.
    PISO = processado (sorter, saca, DWS 1 a 8 ou rejeito manual) e sem carregamento depois disso, da remessa nem da saca dela, em três dias, mais o que o backlog oficial do JMS mostra de antes.
    O que está parado há mais de 12 h é conferido no histórico de todas as bases (bipes.js, fichas): sai do piso o que já apareceu em outra base. */
-const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), zlib = require('node:zlib'), { numero } = require('./descargas.js');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), zlib = require('node:zlib'), { numero } = require('./descargas.js'), { criarConta, criarContaSC, ehSC } = require('./expedir.js'), O = require('../public/ordem-descarga/regras.js');
 const FUSO = 3 * 3600e3, HORA = 3600e3, BLOCO = 600e3, DIA = 864e5, TIPOS = ['d', 'c', 'e'], ADIANTA = 20 * 60e3, FECHA = 65 * 60e3, FRESCO = 2 * 60e3, FAIXAS = [6, 12, 24, 48], CARGA = 'Digitalização de carregamento', CGE = 'MG CGE', VALE_LISTA = 45e3;
 const texto = (t) => new Date(t - FUSO).toISOString().slice(0, 19).replace('T', ' '), msDe = (s) => Date.parse(s.slice(0, 19).replace(' ', 'T') + 'Z') + FUSO, respirar = () => new Promise((ok) => setImmediate(ok));
 
@@ -32,10 +32,10 @@ class Indice {
     this.chave = maior(this.chave); for (const c of this.ints) this[c] = maior(this[c], -1); for (const c of this.curtas) this[c] = maior(this[c]); this.cap = cap; this.mapa = new Int32Array(cap * 2); for (let r = 0; r < this.n; r++) this.mapa[this.lugar(this.chave[r])] = r + 1;
   }
 }
-/* um dia operacional, pacote a pacote. Horas em segundos desde as 22h. 1 = primeiro bipe, L = último; r = descarga (S = o do veículo escolhido), c = carregamento, w = DWS, m = rejeito manual, s = sorter, e = ensacamento, u = último processamento, eS = linha da saca.
+/* um dia operacional, pacote a pacote. Horas em segundos desde as 22h. 1 = primeiro bipe, L = último; r = descarga (S = o do veículo escolhido, T = o último com veículo), c = carregamento, w = DWS, m = rejeito manual, s = sorter, e = ensacamento, u = último processamento, eS = linha da saca.
    Aplicar o mesmo bloco de novo não muda nada: tudo é "o mais cedo" ou "o mais tarde". O que é contagem de bipes fica por bloco, em bl */
 class Tabela extends Indice {
-  constructor(ini, C) { super(['r1', 'rL', 'rS', 'c1', 'cL', 'w1', 'm1', 's1', 'e1', 'eL', 'eS', 'u'], ['rE', 'rV', 'rD', 'cE', 'cV', 'wE', 'mE', 'sE', 'eE', 'eD']); this.ini = ini; this.C = C; this.t = ['']; this.ti = new Map([['', 0]]); this.nomes = new Map(); this.parada = new Map(); this.bl = new Map(); this.contas = new Map(); }
+  constructor(ini, C) { super(['r1', 'rL', 'rS', 'rT', 'c1', 'cL', 'w1', 'm1', 's1', 'e1', 'eL', 'eS', 'u'], ['rE', 'rV', 'rU', 'rD', 'cE', 'cV', 'cP', 'wE', 'mE', 'sE', 'eE', 'eD']); this.ini = ini; this.C = C; this.t = ['']; this.ti = new Map([['', 0]]); this.nomes = new Map(); this.parada = new Map(); this.bl = new Map(); this.contas = new Map(); }
   nome(s) { let i = this.ti.get(s); if (i === undefined) { i = this.t.length < 65535 ? this.t.push(s) - 1 : 0; this.ti.set(s, i); } return i; }
   /** a linha do pacote; saca (BR…) tem código com letras, e o nome dela fica guardado */
   de(b) { const n = numero(b), r = this.linha(n); if (n < 0 && !this.nomes.has(n)) this.nomes.set(n, b); return r; }
@@ -51,11 +51,11 @@ class Tabela extends Indice {
         if (this.e1[r] < 0 || s < this.e1[r]) { this.e1[r] = s; this.eE[r] = e; this.eD[r] = g[j.d[i]]; } if (s >= this.eL[r]) { this.eL[r] = s; this.eS[r] = ls; } continue;
       }
       const r = this.de(b), v = g[j.v[i]], p = g[j.p[i]]; if (v && p && !this.parada.has(v)) this.parada.set(v, p);
-      if (tipo === 'c') { if (this.c1[r] < 0 || s < this.c1[r]) { this.c1[r] = s; this.cE[r] = e; this.cV[r] = v; } if (s > this.cL[r]) this.cL[r] = s; continue; }
+      if (tipo === 'c') { if (this.c1[r] < 0 || s < this.c1[r]) { this.c1[r] = s; this.cE[r] = e; this.cV[r] = v; this.cP[r] = p; } if (s > this.cL[r]) this.cL[r] = s; continue; }
       const k = this.conta(e), antes = (c, q) => { if (this[c][r] < 0 || s < this[c][r]) { this[c][r] = s; this[q][r] = e; } if (this.u[r] < s) this.u[r] = s; };
       if (k.s) { vivo++; if (!saca) antes('s1', 'sE'); } if (k.w && !saca) antes('w1', 'wE'); if (k.m) antes('m1', 'mE');
       if (this.r1[r] < 0 || s < this.r1[r]) { this.r1[r] = s; this.rE[r] = e; } if (s > this.rL[r]) this.rL[r] = s; if (!this.rD[r]) this.rD[r] = g[j.d[i]];   // hora e conta do 1º bipe; veículo do 1º bipe que tiver ID
-      if (v && (!this.rV[r] || s < this.rS[r])) { this.rV[r] = v; this.rS[r] = s; }
+      if (v && (!this.rV[r] || s < this.rS[r])) { this.rV[r] = v; this.rS[r] = s; } if (v && s >= this.rT[r]) { this.rT[r] = s; this.rU[r] = v; }
     }
     this.bl.set(tipo + t, { n: tipo === 'd' ? j.b.length : 0, vivo, exato: j.exato });
   }
@@ -65,7 +65,7 @@ class Tabela extends Indice {
   /** 0 = nada; 1 saca, 2 dws, 3 rej, 4 sor: processado e não foi carregado; 5 = só chegou, sem processamento */
   piso(r) { if (this.u[r] < 0) return this.r1[r] >= 0 && !(this.chave[r] < 0 && /^BR/i.test(this.nomes.get(this.chave[r]))) && !(this.cL[r] >= this.rL[r]) ? 5 : 0; return this.foi(r) ? 0 : this.e1[r] >= 0 ? 1 : this.w1[r] >= 0 ? 2 : this.m1[r] >= 0 ? 3 : 4; }
   /** quem teve descarga neste dia, para o dia seguinte não contar de novo: só o necessário */
-  chegadas() { const o = new Indice(['s'], ['v'], 1 << Math.max(10, Math.ceil(Math.log2(this.n + 1)))); for (let r = 0; r < this.n; r++) if (this.r1[r] >= 0) { const i = o.linha(this.chave[r]); o.s[i] = this.rV[r] ? this.rS[r] : this.r1[r]; o.v[i] = this.rV[r]; } o.ini = this.ini; o.t = this.t; o.parada = this.parada; return o; }
+  chegadas() { const o = new Indice(['s', 'l'], ['v', 'w'], 1 << Math.max(10, Math.ceil(Math.log2(this.n + 1)))); for (let r = 0; r < this.n; r++) if (this.r1[r] >= 0) { const i = o.linha(this.chave[r]); o.s[i] = this.rV[r] ? this.rS[r] : this.r1[r]; o.v[i] = this.rV[r]; o.l[i] = this.rU[r] ? this.rT[r] : this.r1[r]; o.w[i] = this.rU[r]; } o.ini = this.ini; o.t = this.t; o.parada = this.parada; return o; }
 }
 const TIPO = ['', 'saca', 'dws', 'rej', 'sor', 'des'], COLS = [['', ''], ['e1', 'eE'], ['w1', 'wE'], ['m1', 'mE'], ['s1', 'sE'], ['r1', 'rE']];
 
@@ -92,11 +92,11 @@ function resumir(T, C, fim, antes) {
   return { ini, fim, horas, rec, car: Object.assign(fechar(K), { viagens: viagens(vC) }), piso: Object.assign(fechar(P), { tipo, sacas: new Set(sacasT.flatMap((s) => [...s])).size, processados: nProc, porBase, porBaseT, tipoT, procT, sacasT: Object.fromEntries(VT.map((t, i) => [t, sacasT[i].size])) }), prod, manualDet: { dws, rej }, inexatos };
 }
 
-/** op = { pode() -> o servidor tem token e está lendo?, bipes, recebidos(dia) -> { pronto, velhas: Set } ou null, nomes(dia), sorter(dias, agora) -> { dia: resposta de /api/sorter }, backlog(), relogio } */
+/** op = { pode() -> o servidor tem token e está lendo?, bipes, recebidos(dia) -> { pronto, velhas: Set } ou null, nomes(dia), regras() -> regras de saída (expedir.js) ou null, viagem(id) -> { plan, cheg } da viagem de chegada, sorter(dias, agora) -> { dia: resposta de /api/sorter }, backlog(), relogio } */
 function criarProducao(op) {
-  const relogio = op.relogio || Date.now, C = contas(relogio), dias = new Map(), partes = new Map(), serie = relogio().toString(36) + Math.random().toString(36).slice(2, 6); let marca = 0, velhas = [], cand = [], piso = null, sabidas = new Map(), em = 0, lista = null, montando = null, andando = null;
+  const relogio = op.relogio || Date.now, C = contas(relogio), dias = new Map(), partes = new Map(), serie = relogio().toString(36) + Math.random().toString(36).slice(2, 6); let marca = 0, velhas = [], cand = [], piso = null, exped = null, semData = [], doHist = Object.assign(new Map(), { v: new Map() }), sabidas = new Map(), em = 0, lista = null, montando = null, andando = null;
   /* dia -> { dia, ini, T: Tabela enquanto recebe bipes, cheg: chegadas do dia depois de fechado, linhas: piso do dia depois de fechado, sig: Map(bloco -> como estava), falta: { hora: leituras }, d } */
-  const abrir = (dia) => { let x = dias.get(dia); if (!x) { const [ini, fim] = C.janelaDia(dia); dias.set(dia, (x = { dia, ini, fim, T: null, cheg: null, linhas: null, sig: new Map(), faltam: 1, falta: {}, blocos: 0, d: null, base: null })); } return x; };
+  const abrir = (dia) => { let x = dias.get(dia); if (!x) { const [ini, fim] = C.janelaDia(dia); dias.set(dia, (x = { dia, d1: C.somaDia(dia, -1), d2: C.somaDia(dia, -2), ini, fim, T: null, cheg: null, linhas: null, sig: new Map(), faltam: 1, falta: {}, blocos: 0, d: null, base: null, sc: null, vai: null, vaiEm: 0 })); } return x; };
   const por = (k, v) => { const t = JSON.stringify(v), g = partes.get(k); if (!g || g.t !== t) partes.set(k, { n: ++marca, t }); };
 
   /** passa para a tabela os blocos novos ou que mudaram. Devolve true se algo mudou */
@@ -114,7 +114,7 @@ function criarProducao(op) {
     return { semAqui: !s, has: (n) => (!!s && s.has(n)) || tem(n) >= 0, get: (n) => { const r = tem(n); if (r < 0) return null; const o = c || T, i = c ? c.v[r] : T.rV[r]; return [o.ini + (c ? c.s[r] : i ? T.rS[r] : T.r1[r]) * 1000, o.t[i], i ? o.t[o.parada.get(i) || 0] : '']; } };
   }
   /** linha do piso, como a da página: [remessa, processada em, tipo, saca, conferida em, destino, último processamento, { q: conta, c: chegada }] */
-  function linhaDe(T, r, q, antes) { const s = q === 1 && T.eS[r] >= 0 ? T.codigo(T.eS[r]) : '', v = T.rV[r]; return [T.codigo(r), T.ini + T[COLS[q][0]][r] * 1000, TIPO[q], s, 0, T.t[q === 1 ? T.eD[r] : T.rD[r]], T.ini + (q === 5 ? T.rL[r] : T.u[r]) * 1000, { q: T.t[T[COLS[q][1]][r]], c: (antes && antes.get(T.chave[r])) || (T.r1[r] >= 0 ? [T.ini + (v ? T.rS[r] : T.r1[r]) * 1000, T.t[v], v ? T.t[T.parada.get(v) || 0] : ''] : null) }]; }
+  function linhaDe(T, r, q, antes) { const s = q === 1 && T.eS[r] >= 0 ? T.codigo(T.eS[r]) : '', v = T.rV[r]; return [T.codigo(r), T.ini + T[COLS[q][0]][r] * 1000, TIPO[q], s, 0, T.t[q === 1 ? T.eD[r] : T.rD[r]], T.ini + (q === 5 ? T.rL[r] : T.u[r]) * 1000, { q: T.t[T[COLS[q][1]][r]], c: (antes && antes.get(T.chave[r])) || (T.r1[r] >= 0 ? [T.ini + (v ? T.rS[r] : T.r1[r]) * 1000, T.t[v], v ? T.t[T.parada.get(v) || 0] : ''] : null), ...(T.rU[r] && T.rU[r] !== v ? { w: [T.ini + T.rT[r] * 1000, T.t[T.rU[r]]] } : {}) }]; }
   /** tira das listas dos dias anteriores o que esta tabela mostra carregado depois de processado */
   function carregadas(x) { const { T } = x; for (const y of dias.values()) if (y.dia < x.dia && y.linhas) y.linhas = y.linhas.filter((l) => !T.saiu(T.achar(l.n), (l.x[6] - T.ini) / 1000) && !(l.x[3] && T.saiu(T.achar(numero(l.x[3])), (l.x[6] - T.ini) / 1000))); velhas = velhas.filter((l) => !T.saiu(T.achar(l.n), (l.x[6] - T.ini) / 1000)); }
 
@@ -122,14 +122,49 @@ function criarProducao(op) {
     const antes = antesDe(x), hoje = x.fim > agora, fechado = !x.faltam && agora > x.fim + FECHA && TIPOS.every((k) => { for (let t = x.ini; t < x.fim; t += BLOCO) { const g = op.bipes.guardado(k, texto(t)); if (g && g.exato && !g.final) return false; } return true; }), base = resumir(x.T, C, Math.min(x.fim, agora), antes); x.base = base;
     x.d = { v: C.VERSAO, falta: x.falta, dia: x.dia, at: agora, completo: fechado, turnosKey: C.chaveTurnos(), aoVivo: hoje, jms: { erro: '', faltam: x.faltam, blocos: x.blocos, inexatos: base.inexatos, regra: C.REGRA } };
     if (!hoje && !x.faltam) { const l = []; for (let r = 0; r < x.T.n; r++) { const q = x.T.piso(r); if (q) l.push({ n: x.T.chave[r], x: linhaDe(x.T, r, q, antes) }); } x.linhas = l; }
-    carregadas(x); if (fechado) { x.cheg = x.T.chegadas(); x.T = null; }   // dia fechado: fica o resultado, a tabela sai da memória
+    carregadas(x); embarcados(x, agora); if (fechado) { x.cheg = x.T.chegadas(); x.T = null; }   // dia fechado: fica o resultado, a tabela sai da memória
   }
   /** números do sorter e nomes das viagens: entram por cima da conta, porque o JMS os muda sem bipe novo */
   function publicar(x, sj) { if (!x.base) return; const d = JSON.parse(JSON.stringify(Object.assign({}, x.base, x.d))); C.aplicarSorter(d, undefined, sj); x.pub = true; por('dia:' + x.dia, d); por('nomes:' + x.dia, op.nomes(x.dia) || {}); }
 
+  // ---------- expedição ao vivo: a regra está em expedir.js. São centenas de milhares de pacotes por volta: nada aqui cria um objeto por pacote ----------
+  const ach = { ms: 0, v: '' }, por2 = (ms, v) => { ach.ms = ms; ach.v = v; return true; };   // a última resposta de descargaEm, peloHistorico e chegadaDe
+  /** a última descarga da remessa n neste dia, em ach. false = não teve */
+  function descargaEm(y, n) { if (!y) return false; const c = y.cheg; if (c) { const r = c.achar(n); return r >= 0 && por2(c.ini + c.l[r] * 1000, c.t[c.w[r]]); } const { T } = y; if (!T) return false; const r = T.achar(n); return r >= 0 && T.r1[r] >= 0 && por2(T.ini + (T.rU[r] ? T.rT[r] : T.r1[r]) * 1000, T.t[T.rU[r]]); }
+  /** a remessa chegou antes dos três dias: quando chegou está no histórico dela, que o servidor lê das paradas há mais de 12 h. false = ainda não se sabe; ms 0 = o histórico não tem nada aqui antes da saída */
+  function peloHistorico(n) { let i = doHist.get(n); if (i === undefined) { const f = op.bipes.fichaCrua(String(n)); if (!f) return false; const c = JSON.parse(f).c; if (!c) return por2(0, ''); doHist.set(n, (i = msDe(c[0]))); if (c[1]) doHist.v.set(n, c[1]); } return por2(i, doHist.v.get(n) || ''); }
+  /** quando a remessa chegou, em ach: a do próprio dia só vale se foi antes do carregamento. Bipada de novo sem o veículo, vale a descarga anterior que tem o veículo, como no JMS. false = ainda não se sabe */
+  function chegadaDe(x, n, r) {
+    const { T } = x, tem = r >= 0 && T.r1[r] >= 0, serve = tem && (T.c1[r] < 0 || T.r1[r] <= T.c1[r]), v = tem ? T.t[T.rU[r]] : '', ms = tem ? T.ini + (T.rU[r] ? T.rT[r] : T.r1[r]) * 1000 : 0; if (serve && v) return por2(ms, v);
+    const a = descargaEm(dias.get(x.d1), n), am = ach.ms; if (a && ach.v) return true; const b = descargaEm(dias.get(x.d2), n), bm = ach.ms; if (b && ach.v) return true; const h = peloHistorico(n); if (h && ach.v) return true;
+    return serve ? por2(ms, '') : a ? por2(am, '') : b ? por2(bm, '') : tem ? por2(ms, v) : h;
+  }
+  /** a chegada que o JMS usa na conta do prazo: a mais tarde entre a planejada e a real da viagem; sem isso, o bipe */
+  const planos = new Map(), baseDe = (ms, id) => { if (!id) return ms; let v = planos.get(id); if (v === undefined) { const y = op.viagem ? op.viagem(id) : null; planos.set(id, (v = y ? [y.plan ? msDe(y.plan) : 0, y.cheg ? msDe(y.cheg) : 0] : null)); } return v ? Math.max(v[0], v[1] || ms) : ms; };
+  /** guarda do dia o que a conta precisa depois que a tabela sai da memória: para onde cada base embarcou (de 10 em 10 min) e, em colunas, o que foi para outra SC, porque a viagem pode sair só no dia seguinte */
+  function embarcados(x, agora) {
+    const { T } = x, para = x.vai && agora - x.vaiEm < 600e3 && x.fim > agora ? null : new Map(), sc = { n: [], id: [], p: [], s: [], m: [], v: [] }, k = new Map([[0, '']]), fora = new Set();
+    for (let r = 0; r < T.n; r++) {
+      if (T.c1[r] < 0 || T.chave[r] < 0) continue; const q = T.cP[r]; if (!q) continue; if (!k.has(q)) { k.set(q, O.norm(T.t[q])); if (ehSC(k.get(q))) fora.add(q); }
+      if (para) { const b = T.t[T.rD[r] || T.eD[r]]; if (b) { let g = para.get(b); if (!g) para.set(b, (g = new Map())); g.set(k.get(q), (g.get(k.get(q)) || 0) + 1); } }
+      if (fora.has(q)) { const n = T.chave[r], tem = chegadaDe(x, n, r); sc.n.push(n); sc.id.push(T.t[T.cV[r]]); sc.p.push(T.t[q]); sc.s.push(T.ini + T.c1[r] * 1000); sc.m.push(tem ? ach.ms : -1); sc.v.push(tem ? ach.v : ''); }
+    }
+    x.sc = sc; if (para) { x.vai = para; x.vaiEm = agora; }
+  }
+  function visto() { const m = new Map(); for (const x of dias.values()) if (x.vai) for (const [b, g] of x.vai) { let y = m.get(b); if (!y) m.set(b, (y = new Map())); for (const [p, n] of g) y.set(p, (y.get(p) || 0) + n); } return m; }
+  /** o que saiu hoje, no prazo e fora dele, pacote a pacote */
+  function somarSaida(agora) {
+    const R = op.regras && op.regras(), x = dias.get(C.diaAtualOp()), ontem = x && dias.get(x.d1), lido = [x, ontem, x && dias.get(x.d2)]; if (!R || !x || !x.T || !x.base || !x.sc || lido.some((y) => !y || y.faltam || !y.base)) return null;
+    const { T } = x, c = criarConta(R, C.turno, x.ini), S = criarContaSC(R), falta = []; planos.clear(); if (doHist.dia !== x.dia) { doHist = new Map(); doHist.dia = x.dia; doHist.v = new Map(); } R.esquecer();
+    for (let r = 0; r < T.n; r++) { if (T.c1[r] < 0 || T.chave[r] < 0) continue; const p = T.t[T.cP[r]]; if (!p || c.ehSC(p)) continue;   // a parada é a do bipe: numa viagem com várias, cada pacote tem a sua
+      const n = T.chave[r], tem = chegadaDe(x, n, r), ms = tem ? ach.ms : 0; if (!tem) falta.push(n); c.por(p, T.t[T.cV[r]], T.ini + T.c1[r] * 1000, ms, tem ? (ms ? baseDe(ms, ach.v) : 0) : -1); }
+    for (const l of [ontem.sc, x.sc]) if (l) for (let i = 0; i < l.n.length; i++) { let ms = l.m[i], v = l.v[i]; if (ms < 0 && peloHistorico(l.n[i])) { ms = ach.ms; v = ach.v; } if (ms < 0) falta.push(l.n[i]); S.por(l.id[i], l.p[i], l.s[i], ms > 0 ? baseDe(ms, v) : ms); }
+    semData = falta; const o = c.fim(); return { em: agora, dia: x.dia, hub: o.hub, paradas: o.paradas, viagens: o.viagens.map((v) => { const s = R.saida(v.id) || {}; return { ...v, nome: s.nome || '', plan: msDe(s.t || ''), saiu: msDe(s.saiu || '') }; }), sc: S.fim(x.ini, x.fim, agora), piso: [], semParada: 0, semChegada: 0, R, visto: visto() };
+  }
+
   // ---------- piso agora ----------
   /** o que o histórico do JMS diz desta remessa: { em, s: saída daqui em ms ou 0, carga: a saída foi o carregamento daqui, p: tem problema registrado }. Só é aberto de novo quando muda */
-  function sabe(n, b, novas) { const f = op.bipes.fichaCrua(b); if (!f) return null; let a = sabidas.get(n); if (!a || a.f !== f) { const j = JSON.parse(f); a = { f, em: j.em, s: j.s ? msDe(j.s[0]) : 0, carga: !!(j.s && j.s[1] === CARGA && j.s[2] === CGE), p: !!j.p, b: j.b || '' }; } novas.set(n, a); return a; }
+  function sabe(n, b, novas) { const f = op.bipes.fichaCrua(b); if (!f) return null; let a = sabidas.get(n); if (!a || a.f !== f) { const j = JSON.parse(f); a = { f, em: j.em, s: j.s ? msDe(j.s[0]) : 0, carga: !!(j.s && j.s[1] === CARGA && j.s[2] === CGE), p: !!j.p, b: j.b || '', c: j.c ? [msDe(j.c[0]), j.c[1]] : null }; } novas.set(n, a); return a; }
   /** candidata do backlog oficial: tudo vem do histórico dela */
   function daFicha(n, b, a) { const j = JSON.parse(a.f), r = j.r || (j.c && [j.c[0], 'des', '', '']); return r ? { n, x: [b, msDe(r[0]), r[1], r[2], a.em, a.b, msDe(r[0]), { q: r[3], c: j.c ? [msDe(j.c[0]), j.c[1], j.c[2]] : null }] } : null; }
   /** passa por cada remessa do piso uma vez, do dia mais novo para o mais antigo. f(linha ou null, idade, a, dados) */
@@ -141,14 +176,16 @@ function criarProducao(op) {
     for (const l of velhas) una(l, C.DIAS_PISO, true); for (const [n, b] of cand) { if (vistas.has(n) || (T && T.achar(n) >= 0 && emPiso[T.achar(n)])) continue; const a = sabe(n, b, novas), l = a && daFicha(n, b, a); if (l) una(l, C.DIAS_PISO, true); }
   }
   function somarPiso(agora) {
-    const hoje = C.diaAtualOp(), ds = Array.from({ length: C.DIAS_PISO }, (_, i) => C.somaDia(hoje, -i)), r = { v: C.PEND, at: agora, total: 0, conferidas: 0, porTipo: { saca: 0, sor: 0, dws: 0, rej: 0 }, porTurno: { T1: 0, T2: 0, T3: 0 }, porDia: ds.map((dia, idade) => ({ dia, idade, n: 0 })), antigas: 0, porBase: {}, porBaseE: {}, lotes: [], sacas: 0, faltamDias: ds.filter((d) => { const x = dias.get(d); return !x || x.faltam || !x.base; }), semProc: 0, problema: 0, semBipe: 0, bases: {}, faixas: [0, 0, 0, 0, 0], semPor: {} }, novas = new Map(), sacas = new Map();
+    const hoje = C.diaAtualOp(), ds = Array.from({ length: C.DIAS_PISO }, (_, i) => C.somaDia(hoje, -i)), r = { v: C.PEND, at: agora, total: 0, conferidas: 0, porTipo: { saca: 0, sor: 0, dws: 0, rej: 0 }, porTurno: { T1: 0, T2: 0, T3: 0 }, porDia: ds.map((dia, idade) => ({ dia, idade, n: 0 })), antigas: 0, porBase: {}, porBaseE: {}, lotes: [], sacas: 0, faltamDias: ds.filter((d) => { const x = dias.get(d); return !x || x.faltam || !x.base; }), semProc: 0, problema: 0, semBipe: 0, bases: {}, faixas: [0, 0, 0, 0, 0], faixasE: [0, 0, 0, 0, 0], semPor: {} }, novas = new Map(), sacas = new Map();
+    const E = somarSaida(agora), cortes = new Map(), hojeX = dias.get(hoje);   // E = a expedição de hoje; cortes = parada e horário ideal de cada pacote que ainda está aqui
+    const prazo = (base, ms, v, tipo, u) => { const p = E.R.para(base, E.visto); if (!p || !E.R.horarios.tem(p)) { E.semParada++; return; } if (!ms) { E.semChegada++; return; } const z = E.R.horarios.ideal(p, baseDe(ms, v)), k = p + '|' + z; let y = cortes.get(k); if (!y) cortes.set(k, (y = [p, z, 0, 0, 0, u])); y[tipo === 'des' ? 4 : 2]++; if (tipo === 'saca') y[3]++; if (u < y[5]) y[5] = u; };
     percorrer(agora, novas, (l, idade, a, T, i, q, ult) => {
-      const tipo = l ? l.x[2] : TIPO[q], ms = l ? l.x[1] : T.ini + T[COLS[q][0]][i] * 1000, base = l ? l.x[5] || (a && a.b) || '' : T.t[q === 1 ? T.eD[i] : T.rD[i]] || (a && a.b) || '', u = l ? l.x[6] : ult; if (tipo === 'des') { r.semProc++; r.semPor[base] = (r.semPor[base] || 0) + 1; return; }
+      const tipo = l ? l.x[2] : TIPO[q], ms = l ? l.x[1] : T.ini + T[COLS[q][0]][i] * 1000, base = l ? l.x[5] || (a && a.b) || '' : T.t[q === 1 ? T.eD[i] : T.rD[i]] || (a && a.b) || '', u = l ? l.x[6] : ult; if (E) { const d = l ? l.x[7].w || l.x[7].c || (a && a.c) : null; if (d) prazo(base, d[0], d[1], tipo, u); else if (!l && chegadaDe(hojeX, T.chave[i], i)) prazo(base, ach.ms, ach.v, tipo, u); else prazo(base, 0, '', tipo, u); } if (tipo === 'des') { r.semProc++; r.semPor[base] = (r.semPor[base] || 0) + 1; return; }
       r.total++; r.porTipo[tipo]++; r.porTurno[C.turno(ms)]++; if (idade < C.DIAS_PISO) r.porDia[idade].n++; else r.antigas++; r.porBase[base] = (r.porBase[base] || 0) + 1; if (tipo === 'saca') r.porBaseE[base] = (r.porBaseE[base] || 0) + 1;
       if (a || agora - u < C.ESPERA_FORA) r.conferidas++; if (a && a.p) r.problema++; const sc = l ? (l.x[3] ? numero(l.x[3]) : 0) : q === 1 && T.eS[i] >= 0 ? T.chave[T.eS[i]] : 0; if (sc) (sacas.get(sc) || sacas.set(sc, new Set()).get(sc)).add(base);
-      const h = (agora - u) / HORA, k = FAIXAS.findIndex((z) => h < z), z = k < 0 ? 4 : k, y = r.bases[base] || (r.bases[base] = [0, 0, 0, 0, 0, 0, u]); r.faixas[z]++; y[z]++; if (a && a.p) y[5]++; if (u < y[6]) y[6] = u;   // por base: quantas em cada faixa de tempo parado, com problema e a parada há mais tempo
+      const h = (agora - u) / HORA, k = FAIXAS.findIndex((z) => h < z), z = k < 0 ? 4 : k, y = r.bases[base] || (r.bases[base] = [0, 0, 0, 0, 0, 0, u]); r.faixas[z]++; if (tipo === 'saca') r.faixasE[z]++; y[z]++; if (a && a.p) y[5]++; if (u < y[6]) y[6] = u;   // por base: quantas em cada faixa de tempo parado, com problema e a parada há mais tempo
     }, (l, idade, a, T, i, q) => { if ((l ? l.x[2] : TIPO[q]) !== 'des' && !a.carga) r.semBipe++; });
-    r.sacas = sacas.size; r.lotes = [...sacas.values()].map((s) => [...s]); sabidas = novas; piso = r; por('piso', r);
+    r.sacas = sacas.size; r.lotes = [...sacas.values()].map((s) => [...s]); sabidas = novas; piso = r; por('piso', r); if (E) { const { R: _, visto: __, ...e } = E; e.piso = [...cortes.values()].sort((a, b) => a[1] - b[1] || b[2] - a[2]); exped = e; }
   }
   /** as remessas do piso uma a uma, em colunas (uma saca, base ou conta escrita uma vez só): { dia de cada linha: idade; b: no piso ou só chegou; fora: saiu sem o bipe de carregamento } */
   async function montarLista(agora) {
@@ -179,7 +216,8 @@ function criarProducao(op) {
     async paraConferir(buscar) {
       const agora = relogio(), T0 = agora - C.ESPERA_FORA + ADIANTA, m = new Map(); try { cand = (await buscar()).map(([b]) => [numero(b), b]); } catch (e) { if (e.status === 401) throw e; } const vai = (b, u) => { if (!(m.get(b) >= u)) m.set(b, u); };   // em mais de um dia: vale o último processamento
       const x = dias.get(C.diaAtualOp()), T = x && x.T; if (T) for (let r = 0; r < T.n; r++) { const q = T.piso(r); if (!q) continue; const u = T.ini + (q === 5 ? T.rL[r] : T.u[r]) * 1000; if (u < T0) vai(T.codigo(r), u); }
-      for (const y of dias.values()) if (y.linhas) for (const l of y.linhas) if (l.x[6] < T0) vai(l.x[0], l.x[6]); for (const l of velhas) vai(l.x[0], l.x[6]); for (const [, b] of cand) if (!m.has(b)) m.set(b, 0);
+      for (const y of dias.values()) if (y.linhas) for (const l of y.linhas) if (l.x[6] < T0) vai(l.x[0], l.x[6]); for (const l of velhas) vai(l.x[0], l.x[6]); for (const [, b] of cand) if (!m.has(b)) m.set(b, 0); for (const n of semData) if (!op.bipes.fichaCrua(String(n))) m.set(String(n), 0);   // já saíram hoje: só falta saber quando chegaram
+     
       const l = [...m].map(([b, u]) => [b, u ? texto(u) : '']), nova = (x) => !op.bipes.fichaCrua(x[0]); return l.filter(nova).concat(l.filter((x) => !nova(x)));
     },
     estado: () => [serie, marca, em].join(), pronta: () => { const x = dias.get(C.diaAtualOp()); return !!(x && x.pub && !x.faltam); },
@@ -190,6 +228,10 @@ function criarProducao(op) {
     },
     /** o piso remessa por remessa, comprimido. Uma montagem serve a todos por 45 s */
     async lista() { const agora = relogio(); if (lista && agora - lista.em < VALE_LISTA) return lista.gz; montando = montando || montarLista(agora).finally(() => { montando = null; }); return (await montando).gz; },
+    /** o piso de agora, já contado (módulo Piso), ou null */
+    agora: () => piso,
+    /** o que saiu hoje e o que ainda está aqui, contra o horário ideal do JMS (módulo Expedição ao vivo), ou null */
+    expedicao: () => exped,
     medida: () => ({ linhas: [...dias.values()].reduce((n, x) => n + (x.T ? x.T.n : 0) + (x.linhas ? x.linhas.length : 0), 0) + velhas.length, dias: [...dias.values()].filter((x) => x.base && !x.faltam).length, candidatas: cand.length, fichas: sabidas.size })
   };
 }

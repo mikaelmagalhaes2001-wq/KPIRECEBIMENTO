@@ -61,7 +61,7 @@
     pares.sort((a, b) => a.n - b.n || a.v.id.localeCompare(b.v.id)); for (const p of pares) if (!p.x.v && !usadas.has(p.v.id)) { p.x.v = p.v; usadas.add(p.v.id); }
     const poe = (l, v, cad) => {
       const t = v ? v.t : cad, base = v && v.serve.length ? v : l, nome = (v && v.nome) || (l && l.nome) || '', mais = M.paradas(l ? l.nome : nome), serve = [...new Set(base.serve.concat(l ? l.serve : []))], tem = serve.map(norm); for (const p of mais) if (!tem.includes(p)) serve.push(M.nome(p));
-      const st = !v ? (!o.saidas || t > ate ? 'cadastro' : t < de ? 'antiga' : entre(t, agora) > SEM_VIAGEM ? 'semviagem' : 'cadastro') : v.cancel ? 'cancelada' : v.saiu ? 'saiu' : t < agora ? 'atrasada' : 'confirmada';
+      const st = !v ? (!o.saidas || t > ate ? 'cadastro' : t < de ? 'antiga' : entre(t, agora) > SEM_VIAGEM ? 'semviagem' : 'cadastro') : v.cancel ? 'cancelada' : v.saiu || v.foi ? 'saiu' : t < agora ? 'atrasada' : 'confirmada';
       out.push({ t, cad, dif: v && cad ? entre(cad, v.t) : 0, para: (v || l).para, lugar: lugar((v || l).para), serve: serve.map(lugar), pts: serve.map(norm), nomes: serve, nome, linha: l ? l.nome : '', margem: M.margem(l ? l.nome : nome), tipo: (v || l).tipo, id: v ? v.id : '', saiu: v ? v.saiu : '', qtd: v ? v.qtd : 0, st, semLinha: lidas && !l && !faltaTipo((v || l).tipo) });
     };
     for (const x of oc) if (x.v || !x.l.passa) poe(x.l, x.v || null, x.t);

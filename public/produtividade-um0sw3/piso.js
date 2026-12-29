@@ -17,7 +17,7 @@ async function carregar() {
   if (lendo) { denovo = true; return; } lendo = true;
   try {
     // o servidor já traz a lista pronta e conferida; só o aparelho com horário de turno próprio usa a que ele mesmo montou
-    let pronta = op.prontas ? await op.prontas() : null; if (pronta === undefined) { if (dados) return; pronta = null; }
+    let pronta = op.prontas ? await op.prontas() : null; if (pronta === undefined) { if (dados) return; if (!op.Guarda) { setTimeout(carregar, 5000); return; } pronta = null; }
     const listas = {}; if (!pronta) for (const k of await op.Guarda.chaves('pend:')) { const l = await op.Guarda.ler(k); if (l && l.v === PEND) listas[k.slice(5)] = l; }
     const agora = pronta ? pronta.em : Date.now(), piso = [], des = [], fora = [], bases = new Map(), de = (b) => { let x = bases.get(b); if (!x) { const [g, d] = op.docaDe(b); bases.set(b, (x = { base: b || 'não informado', grupo: g, doca: op.nomeDoca(d), seg: op.segDe(b) })); } return x; };
     for (const { idade, l } of pronta ? pronta.piso : linhasPiso(listas, op.hoje(), agora)) for (const [b, ms, t, saca, conf, dest, ult, o = {}] of l) {
@@ -96,10 +96,10 @@ function livro(wb) {
   return wb;
 }
 return {
-  /** o = { Guarda, prontas, docaDe, nomeDoca, segDe, hoje, entregar, erro }. prontas() = a lista do servidor (Jms.piso), null = usar a deste aparelho, undefined = não veio agora */
-  montar(o) { op = o; if (!el) esqueleto(); if (!dados || Date.now() - em > 15000) carregar(); return el; },
+  /** o = { Guarda, prontas, docaDe, nomeDoca, segDe, hoje, entregar, erro }. prontas() = a lista do servidor (Jms.piso), null = usar a deste aparelho, undefined = não veio agora. Sem Guarda (módulo Piso), só a do servidor */
+  montar(o) { op = o; if (!el) { esqueleto(); pintar(); } if (!dados || Date.now() - em > 15000) carregar(); return el; },
   mudou() { if (el && el.isConnected && Date.now() - em > (op.prontas ? 45000 : 10000)) carregar(); },
   /** de um clique em outro lugar da página */
-  abrir(v, g = '', emb = '') { visao = v; grupo = g; lote = emb; tipo = ''; pag = 0; ordem = null; pintar(); }
+  abrir(v, g = '', emb = '', s = '') { visao = v; grupo = g; lote = emb; sit = s; quando = busca = tipo = ''; pag = 0; ordem = null; desce = false; if (el) el.querySelector('[data-f=busca]').value = ''; pintar(); }
 };
 })();

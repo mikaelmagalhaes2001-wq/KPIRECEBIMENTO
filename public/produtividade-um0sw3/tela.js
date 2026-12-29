@@ -50,12 +50,12 @@ function comparar(f) {
 const ritmo = (n, s) => { const f = falta(s, s.horas); if (f) return `até agora: falta ler ${f}%`; const h = Math.max(1 / 60, (Math.min(s.fim, s.aoVivo ? s.at : Infinity) - s.ini) / HORA); return fmt(n / h) + ' por hora'; };
 
 // ---------- para onde vai: segmento, grupo de embarque e doca pela base ----------
-const limpaBase = (b) => String(b).replace(/\s+/g, ' ').trim(), segDe = (b) => (globalThis.SEGMENTO_DA_BASE || {})[limpaBase(b)] || 'sem segmento', chaveBase = (b) => limpaBase(b).toUpperCase().replace(/\s*-\s*/g, '-');
+const segDe = (b) => (globalThis.SEGMENTO_DA_BASE || {})[GRUPOS.limpa(b)] || 'sem segmento';
 /** base -> [grupo, doca]: a regra do servidor, a mesma da Composição do recebimento; docas.js é a cópia para quando ele não responde */
-const gruposDe = (o) => new Map(Object.entries(o || {}).map(([b, x]) => [chaveBase(b), x])); let regra = gruposDe(globalThis.DOCA_DA_BASE), regraEm = 0;
-const docaDe = (b) => regra.get(chaveBase(b)) || [!limpaBase(b) ? 'Destino não informado' : /-(?!MG$)[A-Z]{2}$/.test(chaveBase(b)) ? 'Outros estados' : 'Sem grupo de embarque', '—'];
-async function lerGrupos(token) { if (Date.now() - regraEm < 6e5) return; regraEm = Date.now(); try { const n = gruposDe(await Jms.grupos(token)); if (n.size) { regra = n; desenhar(); PisoLista.mudou(); } } catch (_) { regraEm -= 54e4; } }
-const nomeDoca = (d) => (d === '05,06,07,08' ? '5 a 8' : d.replace('-', ' e ').replace('A DEFINIR', 'a definir'));
+let regra = GRUPOS.mapa(globalThis.DOCA_DA_BASE), regraEm = 0;
+const docaDe = (b) => GRUPOS.de(regra, b);
+async function lerGrupos(token) { if (Date.now() - regraEm < 6e5) return; regraEm = Date.now(); try { const n = GRUPOS.mapa(await Jms.grupos(token)); if (n.size) { regra = n; desenhar(); PisoLista.mudou(); } } catch (_) { regraEm -= 54e4; } }
+const nomeDoca = GRUPOS.doca;
 function porGrupo(porBase) { const m = new Map(); for (const [b, n] of Object.entries(porBase || {})) { const [g, d] = docaDe(b), x = m.get(g) || { g, d, n: 0, bases: 0 }; x.n += n; x.bases++; m.set(g, x); } return [...m.values()].sort((a, b) => b.n - a.n); }
 
 // ---------- peças ----------

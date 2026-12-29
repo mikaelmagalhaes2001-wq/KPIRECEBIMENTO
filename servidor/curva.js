@@ -107,6 +107,8 @@ function criarCurva(agoraDe, relogio = Date.now) {
     const o = { c: {}, d: {}, faltam: falta(), sem: quer.filter((x) => !boa(x) && desistiu(x.k)).map((x) => x.k) }; for (const x of quer) if (boa(x)) { const { em: _, k: __, ...g } = pesos.get(x.k); o[x.tipo][x.id] = Object.assign(g, { k: x.t }); } return o;
   }
   return { viagens, detalhes,
+    /** a chegada planejada e a real de uma viagem que veio para o CGE, como o JMS a tem, ou null (expedir.js) */
+    chegada(id) { const g = lidas.get(id); return (g && g.v && { plan: g.v.plan, cheg: g.v.cheg }) || null; },
     /* passagem.js: listas do JMS, viagens lidas e pesos */
     *sair() { for (const [k, b] of blocos) if (b.l) yield { bloco: [k, { em: b.em, l: b.l, p: null, erro: '' }] }; for (const l of emPedacos(lidas, 200)) yield { lidas: l }; for (const l of emPedacos(pesos, 200)) yield { pesos: l }; },
     entrar(x) { if (x.bloco) blocos.set(...x.bloco); for (const [k, v] of x.lidas || []) lidas.set(k, v); for (const [k, v] of x.pesos || []) pesos.set(k, v); } };

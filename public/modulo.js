@@ -65,7 +65,7 @@
     const e = $('#erro'); e.hidden = !(t.avisos || []).length; e.textContent = (t.avisos || []).join(' ');
     const a = $('#abas'); a.hidden = (t.abas || []).length < 2; a.innerHTML = (t.abas || []).map(([id, n]) => `<button type="button" role="tab" data-aba="${esc(id)}" aria-selected="${id === t.aba}">${esc(n)}</button>`).join('');
     const f = $('#periodo'), foco = document.activeElement, dig = foco && foco.dataset && foco.dataset.q; if (!t.vivo && !f.contains(foco)) { f.de.value = t.de; f.ate.value = t.ate; }
-    $('#mais').innerHTML = (t.filtros || []).map((x) => `<label>${esc(x.n)}<select data-f="${esc(x.id)}">${x.op.map(([v, n]) => `<option value="${esc(v)}"${String(x.v || '') === String(v) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`).join('');
+    f.classList.toggle('so', !!t.vivo && !(t.filtros || []).length); $('#mais').innerHTML = (t.filtros || []).map((x) => `<label>${esc(x.n)}<select data-f="${esc(x.id)}">${x.op.map(([v, n]) => `<option value="${esc(v)}"${String(x.v || '') === String(v) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`).join('');
     B.clear(); $('#corpo').innerHTML = (t.cards ? cartoes(t.cards) : '') + (t.blocos || []).map((b, i) => bloco(b, 'b' + i)).join(''); graficos();
     $('#notas').innerHTML = (t.notas || []).map((x) => `<p>${x.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</p>`).join(''); $('.notas').hidden = !(t.notas || []).length;
     if (dig) { const i = $(`[data-q="${dig}"]`); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
