@@ -73,7 +73,7 @@
   }
 
   // ---------- Expedido e Não Chegou: mesmos veículos guardados e mesma regra da página dele ----------
-  function comPlanilha(t) { const x = (S.plan.mapa && S.plan.mapa.get(t.id.toUpperCase())) || {}; t.deslPlan = x.deslacre || ''; t.fimPlan = x.fim || ''; t.enc = S.exp.enc[t.id] || 0; return E.comPlanilha(t); }
+  function comPlanilha(t) { E.daPlanilha(t, S.plan.mapa && S.plan.mapa.get(t.id.toUpperCase())); t.enc = S.exp.enc[t.id] || 0; return E.comPlanilha(t); }
   async function guardadosExp() {
     const g = await G.tudo(), D = S.exp; D.v = new Map(Object.entries(g).filter(([k, t]) => k.startsWith('v:') && t.v === E.VERSAO).map(([k, t]) => [k.slice(2), t])); D.sabe = new Map(Object.entries(g).filter(([k]) => k.startsWith('c:') && D.v.has(k.slice(2))).map(([k, c]) => [k.slice(2), c]));
     Object.assign(D, { ids: g.ids || [], enc: g.enc || {}, prazo: g.regra === E.VERSAO ? g.prazo || {} : {}, em: Math.max(g.lidoEm || 0, (g.srv || {}).em || 0), lendoEm: g.lendoEm || 0, marca: g.srv });
@@ -84,7 +84,7 @@
     if (s) { D.listou = true; D.lidas = [1, 1]; D.falta = 0; D.ids = s.j.ids; D.erro = s.j.faltas ? plural(s.j.faltas, 'veículo não lido', 'veículos não lidos') + '; tento de novo' : ''; D.em = s.j.em; D.conferiu = Date.now(); desenhar(); return; }
     D.lendo = 'lendo a lista de veículos…'; desenhar();
     try {
-      await G.gravar({ lendoEm: Date.now() }); const lista = await E.listar(jmsExp, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = ((S.plan.mapa && S.plan.mapa.get(v.id.toUpperCase())) || {}).deslacre || '';
+      await G.gravar({ lendoEm: Date.now() }); const lista = await E.listar(jmsExp, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(S.plan.mapa && S.plan.mapa.get(v.id.toUpperCase()));
       const peso = new Map(lista.map((v) => [v.id, E.prioridade(v, h, h, h)])), fila = lista.filter((v) => { const p = peso.get(v.id), t = D.v.get(v.id); return p !== null && p < 3 && E.precisaReler(t && comPlanilha(t), v); }).sort((a, b) => peso.get(a.id) - peso.get(b.id)), total = fila.length; let n = 0; D.ids = lista.map((v) => v.id); D.listou = true; D.lidas = [0, total];
       const falhas = await emFila(fila, 3, async (v) => {
         const t = await E.ler(jmsExp, v, D.v.get(v.id)); D.v.set(v.id, t); for (const x of E.linhas([comPlanilha(t)])) if (x.sit.fase === 'vencido' && !D.prazo[x.chave]) D.prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens };   // o que faltava quando o prazo venceu
@@ -229,7 +229,7 @@
     carga(); if (temToken() && !Tela.aberta()) return;   // nenhum número antes de tudo lido
     const V = S.tv, agora = C.agora(), hoje = R.diaOp(agora), l = V.est && C.dados() ? R.juntar(C.dados(), agora) : null, r = temToken() && S.exp.v.size ? resumoExp() : null, F = V.est && V.est.fontes;
     const x = l && R.agoraNoCge(l, hoje, C.prioridades()); quadrosTv(l, x, agora, hoje); quadroKpi(l, x, agora); quadroCurva(l, agora); quadroExp(r, l, x); quadroProd(l, x, hoje); quadroAtencao(l, agora, hoje, r); quadrosQual(); const e = T.estado(), li = (n, t, c) => `<li class="${c || ''}"><span><b>${n}</b> ${t}</span></li>`;
-    const pl = F ? F.planilha : { em: S.plan.em > 1 ? S.plan.em : 0, erro: S.plan.erro }, fonte = (n, f, max) => (f.em && Date.now() - f.em < max ? li(n, hm(f.em)) : f.erro ? li(n, f.em ? 'parada desde ' + hm(f.em) : 'não lida', 'ruim') : f.em ? li(n, 'parada desde ' + hm(f.em), 'ruim') : li(n, e !== 'ok' && !F ? 'espera o token' : 'lendo…', 'ler'));
+    const pl = F ? F.planilha : { em: S.plan.em > 1 ? S.plan.em : 0, erro: S.plan.erro }, fonte = (n, f, max) => (f.em && Date.now() - f.em < max ? li(n, hm(f.em) + (f.aviso ? ', ' + esc(f.aviso.replace('a planilha está ', '')) : ''), f.aviso ? 'ruim' : '') : f.erro ? li(n, f.em ? 'parada desde ' + hm(f.em) : 'não lida', 'ruim') : f.em ? li(n, 'parada desde ' + hm(f.em), 'ruim') : li(n, e !== 'ok' && !F ? 'espera o token' : 'lendo…', 'ler'));
     const lidoJms = Math.max(S.kpi.em, S.exp.em, F ? F.jms.em : 0); por($('fontes'), (e === 'ok' ? li('JMS', lidoJms ? hm(lidoJms) : 'lendo…', lidoJms ? '' : 'ler') : e === 'lendo' ? li('JMS', 'lendo…', 'ler') : li('JMS', e === 'falta' ? 'sem token' : 'token venceu', 'ruim')) + (S.plan.sem && !F ? li('Planilha', 'desligada', 'ruim') : fonte('Planilha', pl, 5 * MIN)) + (F ? fonte('Techis', F.techis, 5 * MIN) : ''));
     $('quando').textContent = new Date(Date.now() - 3 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) + ', ' + agora.slice(11, 16);
     const av = $('aviso'); av.hidden = e === 'ok' || e === 'lendo'; if (!av.hidden) por(av, `<span>${e === 'falta' ? 'O sistema está sem token do JMS. Basta uma pessoa colar: ele abre tudo para todos.' : 'O token do JMS venceu. Basta uma pessoa colar o novo: ele abre tudo para todos.'}</span><button type="button" class="bt" data-tk>Colar o token do JMS</button>`);

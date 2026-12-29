@@ -2,7 +2,7 @@
 /* FALTA DE BIPE no recebimento e na expedição, pelo relatório "Varredura perdida de chegada e partida do centro" do JMS (dia de 0h a 24h; o JMS fecha no dia seguinte).
    Recebimento = saiu do CGE (tem bipe de carregamento) e não tem bipe de descarga aqui. Expedição = foi descarregado aqui, apareceu depois em outra base e não tem bipe de carregamento.
    O total e a taxa são os do resumo do JMS; a lista é conferida contra ele. De onde veio, em que saca e em que viagem sai do histórico de bipes de cada pacote. */
-const { lerTudo, lerUma, contar, emFila, linhasDe, soCampos } = require('../relatorios.js'), { somaDia } = require('../../public/analiserecebcore.js'), { chegadas, pc, dom, LISTA } = require('./prazos.js');
+const { lerTudo, lerUma, contar, emFila, linhasDe, soCampos } = require('../relatorios.js'), { somaDia } = require('../../public/analiserecebcore.js'), { chegadas, pc, dom, LISTA } = require('./prazos.js'), { emOrdem } = require('../empate.js');
 const { CGE, SITE, REGIONAL, TS, txt, up, num, pt, turno, mins, soma, razao, mediana, ranking, br, dh, periodo, fmt, plural, historico, ehCarga } = require('./comum.js');
 const META = 0.01, PORVEZ = 18, BIPE = ['scanDate', 'scanType', 'inputDept', 'transferCode', 'upOrNextStation', 'belongNo'], corpo = (dia) => ({ startTime: dia + ' 00:00:00', endTime: dia + ' 23:59:59', centerCode: SITE }), semana = { max: 31, padrao: (h) => [somaDia(h, -7), somaDia(h, -1)] };
 const oficial = async (api, dia) => { const r = (await lerUma(api, 'faltaResumo', { ...corpo(dia), dateType: 'day', groupKey: 'centerCode' }))[0] || {}; if (!r.sumBillcode) return null; const rec = num(r.billcodeArrive), exp = num(r.billcodeOut), base = num(r.sumBillcode); return { base: base > rec + exp ? base : 0, rec, exp }; };   // base igual às faltas (visto num feriado): o JMS só publicou os sem bipe, e a % daria 100
@@ -16,7 +16,7 @@ async function cargas(api, ids, avisar) {
     const a = await api('scanRecordQuery/listPage', q(l)) || {}, t = num(a.total); let regs = linhasDe(a); if (t > 100) { if (l.length > 1) { const m = l.length >> 1; await traz(l.slice(0, m)); return traz(l.slice(m)); } for (let p = 2; p <= Math.ceil(t / 100); p++) regs = regs.concat(linhasDe(await api('scanRecordQuery/listPage', q(l, p)))); }
     for (const x of regs) { const g = r.get(txt(x.billNo)); if (g) g.push(pega(x)); } feitos += l.length; if (avisar) avisar(feitos, ids.length);
   }
-  await emFila(lotes, 4, traz); for (const l of r.values()) l.sort((a, b) => (txt(a.scanDate) < txt(b.scanDate) ? -1 : 1)); return r;
+  await emFila(lotes, 4, traz); for (const l of r.values()) l.sort(emOrdem); return r;
 }
 /** a lista do dia: só o lado pedido, conferida contra o resumo do JMS */
 async function lista(api, dia, lado, avisar, pega) {

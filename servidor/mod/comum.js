@@ -1,6 +1,6 @@
 'use strict';
 /* O que todos os módulos de indicadores usam: turnos do sistema, diferenças de horário, contagens e o histórico de bipes dos pacotes no JMS */
-const { emFila, soCampos } = require('../relatorios.js');
+const { emFila, soCampos } = require('../relatorios.js'), { emOrdem } = require('../empate.js');
 const CGE = 'MG CGE', SITE = '53102', REGIONAL = '310000', LISTA = 'scanRecordQuery/listPage', TS = ['T1', 'T2', 'T3'];
 const txt = (v) => (v === null || v === undefined ? '' : String(v).trim()), up = (v) => txt(v).toUpperCase(), num = (v) => { const n = Number(String(v ?? '').replace('%', '')); return Number.isFinite(n) ? n : 0; };
 /** nome do JMS sem a parte em chinês */
@@ -25,7 +25,7 @@ async function historico(api, ids, avisar, { juntos = 4, porVez = 6, campos } = 
     if (total > 100) { if (l.length > 1) { const m = l.length >> 1; await traz(l.slice(0, m)); return traz(l.slice(m)); } for (let p = 2; p <= Math.ceil(total / 100); p++) regs = regs.concat((await api(LISTA, corpo(l, p)) || {}).records || []); }
     const visto = new Set(); for (const x of regs) { const k = [x.billNo, x.scanDate, x.scanType, x.inputDept, x.transferCode].join('|'); if (visto.has(k)) continue; visto.add(k); const g = r.get(txt(x.billNo)); if (g) g.push(pega(x)); } feitos += l.length; if (avisar) avisar(feitos, ids.length);
   }
-  await emFila(lotes, juntos, traz); for (const l of r.values()) l.sort((a, b) => (txt(a.scanDate) < txt(b.scanDate) ? -1 : txt(a.scanDate) > txt(b.scanDate) ? 1 : 0)); return r;
+  await emFila(lotes, juntos, traz); for (const l of r.values()) l.sort(emOrdem); return r;
 }
 /** carregamento e descarga pelo nome que o JMS dá ao bipe */
 const ehCarga = (x) => /digitaliza[cç][aã]o de carregamento/i.test(txt(x.scanType)), ehDescarga = (x) => /digitaliza[cç][aã]o de descarga|chegadas ao centro/i.test(txt(x.scanType));

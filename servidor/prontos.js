@@ -63,14 +63,14 @@ function criarKpi(op) {
   };
 }
 
-/** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim }, relogio? } */
+/** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, relogio? } */
 function criarExp(op) {
   const agora = op.relogio || Date.now, serie = agora().toString(36), bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], conferiu = 0;
   const br = () => E.agoraBR(agora()), api = (c, rota, { q, corpo } = {}) => op.api(c, corpo || q), V = (id) => bau.ler('v:' + id);
-  const com = (t, m) => { const x = m.get(t.id.toUpperCase()) || {}; return E.comPlanilha(Object.assign({}, t, { deslPlan: x.deslacre || '', fimPlan: x.fim || '', enc: 0 }), br()); };
+  const com = (t, m) => E.comPlanilha(E.daPlanilha(Object.assign({}, t, { enc: 0 }), m.get(t.id.toUpperCase())), br());
   return {
     async volta() {
-      const cal = br().slice(0, 10), h = E.diaOp(br()), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = (m.get(v.id.toUpperCase()) || {}).deslacre || '';
+      const cal = br().slice(0, 10), h = E.diaOp(br()), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(m.get(v.id.toUpperCase()));
       const peso = new Map(lista.map((v) => [v.id, E.prioridade(v, h, h, h)])), fila = lista.filter((v) => { const t = V(v.id); return peso.get(v.id) !== null && E.precisaReler(t && com(t, m), v, br()); }).sort((a, b) => peso.get(a.id) - peso.get(b.id)), primeiras = fila.filter((v) => peso.get(v.id) < 3).length; ids = lista.map((v) => v.id);
       if (!em) { listou = true; lidas = [0, Math.max(1, primeiras)]; }
       const vivos = new Set(ids); for (const k of bau.chaves()) if (!vivos.has(k.slice(2))) { bau.tirar(k); sabe.delete(k.slice(2)); } for (const k in prazo) if (!vivos.has(k.split('|')[0]) && prazo[k].em < E.somaDia(cal, -8)) delete prazo[k];

@@ -156,9 +156,9 @@
   }
   const doPeriodo = () => DO_PERIODO.includes(S.vista);
   const periodoVencido = () => S.lidoPeriodo !== S.de + S.ate || (S.ate >= hoje() && Date.now() - S.lidoEm >= CICLO_MIN * MIN);
-  function tarefas(forcar) {
+  function tarefas(forcar) {   // o período que o servidor acabou de entregar não é lido de novo no JMS por este aparelho: abre na hora, com a leitura de até 30 s atrás
     const t = [], mes = (m, fundo) => ({ de: m + '-01', ate: ateDe(m), mes: m, fundo });
-    if (doPeriodo()) t.push({ de: S.de, ate: S.ate }); else for (const m of G.meses()) if (forcar || vencido(m)) t.push(mes(m));
+    if (doPeriodo()) { if (forcar || !S.srv.ok || periodoVencido()) t.push({ de: S.de, ate: S.ate }); } else for (const m of G.meses()) if (forcar || vencido(m)) t.push(mes(m));
     for (const m of [...S.pedidos, ...(S.srv.ok ? [] : G.ultimos(3))]) if (vencido(m) && !t.some((x) => x.mes === m) && (!S.meses[m] || m !== hoje().slice(0, 7))) t.push(mes(m, true));   // o mês atual já lido só é relido quando está na tela
     return t;
   }
@@ -203,7 +203,7 @@
     if (token) for (const t0 = Date.now(); ;) { await doServidor(); if (!vale()) return; if (!S.srv.semana || forcar || Date.now() - t0 > 4 * MIN) break; S.lendo = S.listou = true; S.quantas = S.srv.semana; S.msg = 'o servidor está lendo a semana para todos…'; juntar(); if (S.aberta === alvo()) desenhar(); else andamento(); await new Promise((ok) => setTimeout(ok, 2500)); if (!vale()) return; }   // servidor recém-ligado: um lê, todos esperam o mesmo
     const fila = tarefas(forcar); S.naFila = new Set(fila.map((t) => t.mes).filter(Boolean)); S.lendoPeriodo = doPeriodo() ? S.de + S.ate : '';
     S.lendo = fila.some((t) => !t.fundo); S.fundo = !S.lendo && !!fila.length; S.erro = S.acao = S.erroFundo = ''; S.falhas = 0; S.prog = 0.03; S.msg = ''; S.listou = false; S.quantas = null; desenhar();
-    const planilha = atualizarPlanilha().catch(() => {}); if (!fila.length) { S.msg = ''; await planilha; await lerTechis(); abrir(); return; }   // tudo guardado e em dia: a planilha confirma o token
+    const planilha = atualizarPlanilha().catch(() => {}); if (!fila.length) { S.msg = ''; juntar(); await planilha; await lerTechis(); abrir(); return; }   // tudo guardado e em dia: a planilha confirma o token
     const frenteFeita = async () => { S.msg = 'lendo a planilha do Feishu…'; andamento(); await planilha; if (!vale()) return; S.msg = 'lendo a chegada na Techis…'; await lerTechis(); if (!vale()) return; S.lendo = false; S.lendoPeriodo = ''; S.fundo = true; S.msg = ''; juntar(); abrir(); desenhar(); };
     try {
       for (const t of fila) {

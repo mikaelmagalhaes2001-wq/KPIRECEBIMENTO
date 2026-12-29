@@ -92,6 +92,21 @@ test('o deslacre da planilha só vale no que chega, sem deslacre no JMS e com ho
   const v = (deslPlan) => ({ deslPlan, r: { startCode: '1', endCode: E.BASE } }), p = (d) => E.prioridade(v(d), '2026-12-23', '2026-12-23', '2026-12-23'); assert.deepEqual([p('2026-12-23 09:48:00'), p('2026-12-20 09:48:00'), p('')], [0, 3, 3]);
 });
 
+test('viagem que a operação não encerrou no JMS: a finalização da planilha encerra, com ou sem hora e com ou sem deslacre', () => {
+  const A = require('../public/analiserecebcore.js'), D = '2026-12-23 ', agora = D + '18:00:00', serie = (h) => (Date.parse(h.replace(' ', 'T') + 'Z') / 864e5) + 25569, ID = 'DKGXTESTE77';
+  const ve = (linha, { desl = '', fim = '', dir = 'chega', chegada = '', passagem = false } = {}) => {
+    const x = A.horarios([Object.assign({ C: ID }, linha)]).get(ID), t = { id: ID, saida: D + '04:00:00', chegada, previsto: '', passagem, pernas: [{ dir, origem: 'SP BRE', carregado: 100, grupos: [{ destino: 'MG CGE', deslacre: desl, fim, itens: [['r1'], ['r2']] }] }] };
+    const y = E.comPlanilha(E.daPlanilha(t, x), agora), c = E.conta(y, y.pernas[0], agora), s = E.situacao(y, y.pernas[0], y.pernas[0].grupos[0], agora); return [s.chave, c.falta, c.aberto, s.fim || '', c.semDesl];
+  }, F = '3 FINALIZADO', h = (x) => serie(D + x);
+  assert.deepEqual(ve({ A: F, O: h('14:00:00'), T: h('17:00:00') }, { desl: D + '14:05:00' }), ['concluido', 2, 0, D + '17:00:00', false]);
+  assert.deepEqual(ve({ A: F, O: h('14:00:00') }, { desl: D + '14:05:00' }), ['concluido', 2, 0, '', false], 'FINALIZADO sem a hora do término'); assert.deepEqual(ve({ A: '2 RECEBENDO', O: h('14:00:00') }, { desl: D + '14:05:00' }), ['prazo', 0, 2, '', false], 'ainda recebendo: nada muda');
+  assert.deepEqual(ve({ A: F, T: h('13:00:00') }, { desl: D + '14:05:00' }), ['concluido', 2, 0, '', false], 'hora que não combina não aparece, mas a viagem está encerrada');
+  assert.deepEqual(ve({ A: F, T: h('17:00:00') }), ['concluido', 2, 0, D + '17:00:00', true], 'sem deslacre em lugar nenhum'); assert.deepEqual(ve({ A: F }, { chegada: D + '12:00:00' }), ['concluido', 2, 0, '', true]);
+  assert.deepEqual(ve({ A: F, T: h('17:00:00') }, { desl: D + '14:05:00', fim: D + '17:40:00' }), ['concluido', 2, 0, D + '17:40:00', false], 'o JMS encerrou: vale o dele'); assert.deepEqual(ve({ A: F, T: h('17:00:00') }, { dir: 'sai' }), ['transito', 0, 0, '', false], 'a planilha é do recebimento');
+  assert.deepEqual(ve({ A: F }, { chegada: D + '12:00:00', passagem: true })[0], 'transito', 'de passagem, a chegada do JMS é a da outra base');
+  const m = A.horarios([{ C: ID, A: F }, { C: ID, O: h('14:00:00') }]).get(ID); assert.deepEqual(m, { chegada: '', deslacre: D + '14:00:00', fim: '', feito: true }); assert.equal(E.deslDaPlanilha(m), D + '14:00:00'); assert.equal(E.deslDaPlanilha(undefined), '');
+});
+
 test('o servidor só deixa passar os campos usados, exige token e recusa o que não é consulta', async () => {
   const lista = await pede('tmsBranchTrackingDetail/page', { corpo: { current: 1, size: 1000, startDepartureTime: '2020-01-01 00:00:00', endDepartureTime: '2099-01-01 00:00:00' } }); assert.equal(lista.data.records.length, 5); assert.doesNotMatch(JSON.stringify(lista), /não usa/);
   const itens = await pede('trackingDeatil/loading/scan/page', { q: { shipmentNo: 'DKGXTESTE1', scanNetworkCode: '1', size: 60000, current: 1, from: 1 } }); assert.equal(itens.data.records.length, 40); assert.equal(itens.data.total, 40); assert.doesNotMatch(JSON.stringify(itens), /não usa/);

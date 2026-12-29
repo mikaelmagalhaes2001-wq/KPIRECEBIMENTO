@@ -12,7 +12,7 @@
    Tudo isso só anda enquanto o sistema tiver um token do JMS que vale. As telas mandam authToken: sistema e o servidor põe o verdadeiro, que nunca vai para a página.
    O navegador não consegue fazer isso sozinho: o JMS só aceita pedidos com a origem do site dele, e o App Secret e a senha da Techis não podem ir para a página. */
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path'), zlib = require('node:zlib'), { createHash } = require('node:crypto');
-const { criarLeitor, limpaValor, COLUNAS_TV, OBRIGA_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarDocas, plano: planoDeDocas } = require('./docas.js'), unidades = require('./unidades.js'), { criarConsulta } = require('./consulta.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js'), { criarKpi, criarExp } = require('./prontos.js'), { criarVigia } = require('./vigia.js'), { RELATORIOS, insistir } = require('./relatorios.js'), { criarModulos } = require('./modulos.js'), LISTA_MOD = require('./mod/lista.js');
+const { criarLeitor, limpaValor, COLUNAS_TV } = require('./feishu.js'), { criarTechis, ID } = require('./techis.js'), { criarTv } = require('./tv.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), { LINHAS_SEC, LINHAS_PRI } = require('./saidas.js'), { PRAZOS } = require('./prazos.js'), { criarDocas, plano: planoDeDocas } = require('./docas.js'), unidades = require('./unidades.js'), { criarConsulta } = require('./consulta.js'), { criarSorter, TOTAIS, ERROS, RESULTADO } = require('./sorter.js'), { criarBipes, criarBacklog, BACKLOG } = require('./bipes.js'), { criarCofre, SISTEMA } = require('./cofre.js'), { criarCurva } = require('./curva.js'), { criarKpi, criarExp } = require('./prontos.js'), { criarVigia } = require('./vigia.js'), { RELATORIOS, insistir } = require('./relatorios.js'), { criarModulos } = require('./modulos.js'), LISTA_MOD = require('./mod/lista.js');
 const { BASE, agoraBR, somaDia, horarios } = require('../public/analiserecebcore.js');
 
 const PUBLICO = path.join(__dirname, '..', 'public');
@@ -47,7 +47,7 @@ const SO_TV = new Map(Object.entries({
   [PRIMARIA]: { url: '/transportation/' + PRIMARIA, rota: 'monitoringSearchUnLoading', prazo: 90 }, [SECUNDARIA]: { url: '/transportation/' + SECUNDARIA, rota: 'brancTaskTrackSearchView', prazo: 90 }
 }));
 const LISTA = CONSULTAS.get('tmsShipment/page'), MAX_CORPO = 64 * 1024;
-const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_LOTE = 120, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 2 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 20e3, RITMO = 30e3, ACORDADO = 10 * 60e3;
+const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_LOTE = 120, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 2 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 20e3, VALE_BOA = 30 * 60e3, RITMO = 30e3, ACORDADO = 10 * 60e3;
 const TOKEN_RUIM = /token|login|expir|登录/i;
 
 const resumoDe = (token) => createHash('sha256').update(token).digest('hex');
@@ -81,16 +81,16 @@ function criarServidor(op = {}) {
   const JMS = op.jms || 'https://gw.jtjms-br.com';
   const arquivos = carregarArquivos();
   const [appId, secret, link] = [op.appId, op.secret, op.planilha].map(limpaValor);
-  const lerREC = appId && secret && link ? criarLeitor({ appId, secret, planilha: link, base: op.feishu }) : null;
+  const vista = {}, lerREC = appId && secret && link ? criarLeitor({ appId, secret, planilha: link, base: op.feishu, memoria: vista, relogio: op.relogio }) : null;   // vista: onde estava cada coluna da planilha na última leitura
   const [usuario, senha] = [op.usuarioTechis, op.senhaTechis].map(limpaValor), lerTechis = usuario && senha ? criarTechis({ usuario, senha, base: op.techis }) : null;
-  const lerTV = lerREC ? criarLeitor({ appId, secret, planilha: link, base: op.feishu, colunas: COLUNAS_TV, obriga: OBRIGA_TV }) : null;
+  const lerTV = lerREC ? criarLeitor({ appId, secret, planilha: link, base: op.feishu, colunas: COLUNAS_TV, memoria: vista, relogio: op.relogio }) : null;
   const tokensBons = new Map(); // resumo do token -> até quando vale sem perguntar de novo ao JMS
   const cofre = criarCofre({ segredo: limpaValor(op.chaveTv) || secret, relogio: op.relogio, conferir: (t, denovo) => { if (denovo) tokensBons.delete(resumoDe(t)); return exigirToken(t); }, aoTrocar: () => { tv.recomecar(); modulos.recomecar(); vigia.recomecar(); } }, Falha);
   const lerGrupos = appId && secret ? criarDocas({ appId, secret, planilha: limpaValor(op.docas), base: op.feishu }) : null; let grupos = { em: 0, p: null };   // regra dos grupos de embarque, para a Ordem e para a Produtividade
   const lerDocas = lerGrupos && (() => { const agora = (op.relogio || Date.now)(); if (!grupos.p || agora - grupos.em > VALE_GRUPOS) { const p = lerGrupos(); grupos = { em: agora, p }; p.catch(() => { if (grupos.p === p) grupos.p = null; }); } return grupos.p; });
   const agoraDe = () => agoraBR((op.relogio || Date.now)()), bipes = criarBipes(agoraDe, op.relogio);
   const tv = criarTv({ chave: limpaValor(op.chaveTv), cofre, bipes, mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => /^\/(tv-|menu|tokenjms|ordem|chegada|carga)/.test(c)).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
-    lerPlanilha: lerTV && (async () => (await lerTV()).linhas), lerDocas,
+    lerPlanilha: lerTV, lerDocas,
     api: async (c, d, t) => { const k = CONSULTAS.get(c) || SO_TV.get(c), { status, json } = await jms(k, k.corpo ? d : new URLSearchParams(d), t), msg = String((json && json.msg) || ''); if (json && json.code === 1) return json.data; const ruim = recusou(status, json, msg) || semAcesso(json); if (ruim) tokensBons.delete(resumoDe(t));   // venceu: o mesmo token não volta sem o JMS aceitar
       throw ruim ? new Falha(401, 'o JMS recusou o token') : new Falha(502, 'o JMS recusou a consulta: ' + (msg.slice(0, 120) || status)); } }, Falha);
   const sorter = criarSorter(op.relogio), backlog = criarBacklog(agoraDe, op.relogio), curva = criarCurva(agoraDe, op.relogio);
@@ -110,7 +110,7 @@ function criarServidor(op = {}) {
     { nome: 'piso', cada: 60e3, depoisDe: TELAS, volta: () => bipes.anteriores(doSistema) }, { nome: 'fichas', cada: 60e3, depoisDe: 'piso', volta: () => bipes.fichas(doSistema, async () => (await backlog(doSistema)).b) },
     { nome: 'modulos', cada: RITMO, depoisDe: TELAS, volta: async () => modulos.volta() }
   ], { pode: () => !!cofre.atual(), relogio: op.relogio });
-  let rec = { em: 0, pedido: null };
+  let rec = { em: 0, pedido: null }, boa = null;   // boa: a última leitura que deu certo. Uma falha passageira não pode reabrir o que a planilha já tinha encerrado
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
 
   /** consulta o JMS (consulta = item de CONSULTAS; dados = busca do endereço ou corpo). Devolve { status, texto, json } ou estoura Falha */
@@ -139,7 +139,7 @@ function criarServidor(op = {}) {
   function planilha() {
     if (rec.pedido && Date.now() - rec.em < VALE_PLANILHA) return rec.pedido;
     const novo = { em: Date.now(), pedido: null };
-    novo.pedido = lerREC().then(({ linhas, expurgo }) => { estado = { planilha: 'lida' }; return { configurada: true, linhas, expurgo }; }).catch((e) => { estado = { planilha: 'erro', codigo: e.codigo }; if (rec === novo) rec = { em: 0, pedido: null }; throw new Falha(502, e.message); });
+    novo.pedido = lerREC().then(({ linhas, expurgo, aviso }) => { estado = { planilha: 'lida', ...(aviso && { aviso }) }; boa = { em: Date.now(), l: { configurada: true, linhas, expurgo, ...(aviso && { aviso }) } }; return boa.l; }).catch((e) => { estado = { planilha: 'erro', codigo: e.codigo }; if (rec === novo) rec = { em: 0, pedido: null }; if (boa && Date.now() - boa.em < VALE_BOA) return { ...boa.l, aviso: e.message }; throw new Falha(502, e.message); });
     return (rec = novo).pedido;
   }
 

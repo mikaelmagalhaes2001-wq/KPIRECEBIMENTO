@@ -65,3 +65,9 @@ test('toda página cobre o conteúdo antes de mostrar qualquer coisa e carrega a
   for (const p of paginas) { const s = fs.readFileSync(path.join(PUB, p), 'utf8'); assert.ok(s.indexOf('/carga.js') > 0 && s.indexOf('/carga.js') < s.indexOf('<body'), p + ': a tela de carregamento vem antes do conteúdo'); assert.ok(/\/menu\.css/.test(s) && /\/menu\.js/.test(s), p); if (/regras\.js|analiserecebcore\.js/.test(s) && !p.startsWith('expedido')) assert.ok(s.indexOf('/chegada.js') < s.search(/"(\/tv-q7m4xk\/)?regras\.js"|analiserecebcore\.js/), p); }
   const css = fs.readFileSync(path.join(PUB, 'menu.css'), 'utf8'), z = (n) => Number(new RegExp(n + '\\{position:fixed;z-index:(\\d+)').exec(css)[1]); assert.ok(z('menu-lateral') > z('tela-carga'), 'o menu fica por cima da tela de carregamento');
 });
+
+test('horário da planilha: número do Feishu e texto de vários jeitos dão a mesma hora; o que não é data não vira data', () => {
+  const D = H.dataPlanilha, c = '2026-12-28 14:30:00'; for (const x of [46384.604166666664, 46384.6041667, '28/12/2026 14:30', '28/12/26 14:30', '28-12-2026 14:30:45', '28.12.2026 às 14h30', '28/12/2026, 14:30', '2026-12-28 14:30', '2026-12-28T14:30:00']) assert.equal(D(x).slice(0, 16), c.slice(0, 16), String(x));
+  const a = new Date(), p = (n) => String(n).padStart(2, '0'); assert.equal(D(`${p(a.getUTCDate())}/${p(a.getUTCMonth() + 1)} 10:05`), a.toISOString().slice(0, 10) + ' 10:05:00', 'sem o ano vale o mais perto de hoje');
+  for (const x of ['', null, undefined, '-', 'OK', 12, 0.5, '31/02/2026 10:00', '28/13/2026 10:00', '28/12/2026 25:00', '14:30', 'FEC-CGE-0235-1']) assert.equal(D(x), '', String(x));
+});

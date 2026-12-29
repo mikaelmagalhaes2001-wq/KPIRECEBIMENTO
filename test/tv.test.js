@@ -56,6 +56,8 @@ test('TV: finalizado é o fim da operação no JMS ou, sem ele, o término da pl
   const { contar } = require('../servidor/descargas.js'), bipes = (n, h, k = 0) => Array.from({ length: n }, (_, i) => ({ billCode: String(888000000000000 + k + i), scanTime: `${h}:${String(i % 60).padStart(2, '0')}` })), j = { deslacre: '2026-12-24 03:44:00' }, b = contar(bipes(900, '2026-12-24 05:10').concat(bipes(5, '2026-12-26 08:00', 5000)));
   assert.deepEqual([b.q, b.ult.slice(0, 13)], [905, '2026-12-26 08']); assert.deepEqual(R.situar(null, j, b), { sit: 'descg', fSit: 'JMS', fim: '' }, 'sem término em lugar nenhum: fica em Recebendo');
   assert.deepEqual(R.situar({ sit: 'feito', fim: '2026-12-24 05:12:00' }, j, b), { sit: 'feito', fSit: 'planilha', fim: '2026-12-24 05:12:00' }); assert.equal(R.situar({ sit: 'descg', fim: '2026-12-23 23:00:00' }, j, b).sit, 'descg', 'término antes do deslacre é erro de digitação');
+  const fin = R.daPlanilha([{ A: '3 FINALIZADO', C: 'AAAA00000001', O: '2026-12-23 23:20:00' }]).get('AAAA00000001'), ag = '2026-12-24 06:00:00'; assert.deepEqual(R.situar(fin, j, b, ag), { sit: 'feito', fSit: 'planilha', fim: '' }, 'FINALIZADO na planilha sem a hora do término, e o JMS sem o fim: concluído'); assert.deepEqual(R.situar(fin, Object.assign({ fim: '2026-12-24 05:30:00' }, j), b, ag), { sit: 'feito', fSit: 'JMS', fim: '2026-12-24 05:30:00' }, 'o JMS registrou depois: passa a valer o dele');
+  const ab = (o) => R.situar(R.daPlanilha([Object.assign({ A: '1 AGUARDANDO', C: 'AAAA00000001' }, o)]).get('AAAA00000001'), { partiu: true }, null, ag); assert.deepEqual([ab({}), ab({ O: '2026-12-24 05:40:00' }), ab({ S: '2026-12-24 05:50:00' }), ab({ O: '2026-12-24 07:00:00' })].map((y) => y.sit + ' ' + y.fSit), ['patio planilha', 'descg planilha', 'descg planilha', 'patio planilha'], 'deslacre só na planilha já é Recebendo; no futuro é erro de digitação');
   assert.deepEqual(R.situar({ sit: 'feito', fim: '2026-12-24 05:12:00' }, Object.assign({ fim: '2026-12-24 05:30:00' }, j), b), { sit: 'feito', fSit: 'JMS', fim: '2026-12-24 05:30:00' }, 'com os dois, vale o JMS');
 });
 
@@ -147,7 +149,8 @@ test('TV: a lista de bipes só é relida quando o total muda, e a secundária ju
   total = 5; t += 60e3; await D.ler(api, [{ id: 'ABCD1', sit: 'descg', fim: '' }], '2026-12-25 10:03:00'); assert.equal(D.todas().ABCD1.q, 5);
   await D.ler(api, [{ id: 'SRTR1', sit: 'descg', fim: '' }], '2026-12-25 10:04:00'); assert.equal(D.todas().SRTR1.q, 7); assert.equal(D.todas().ABCD1, undefined, 'quem saiu da lista é esquecido');
   await D.ler(async () => ({ records: [], total: 9 }), [{ id: 'SRTR1', sit: 'descg', fim: '' }], '2026-12-25 10:05:00').catch(() => {}); assert.equal(D.todas().SRTR1.q, 7, 'resposta pela metade não troca o número'); assert.equal(D.todas().SRTR1.velho, true);
-  const um = [{ id: 'FIM1', sit: 'feito', fim: '2026-12-25 05:00:00' }]; await D.ler(api, um, '2026-12-25 10:06:00'); const n = feitos.length; t += 864e5; await D.ler(api, um, '2026-12-25 10:07:00'); assert.equal(feitos.length, n, 'terminada há mais de 3 h e já conferida: não pergunta mais');
+  const um = [{ id: 'FIM1', sit: 'feito', fim: '2026-12-25 05:00:00' }]; await D.ler(api, um, '2026-12-25 10:06:00'); const n = feitos.length; t += 6 * 60e3; await D.ler(api, um, '2026-12-25 10:12:00'); assert.equal(feitos.length, n, 'terminada há mais de 3 h: de 15 em 15 min, não de 5 em 5');
+  total = 6; t += 9 * 60e3; await D.ler(api, um, '2026-12-25 10:21:00'); assert.equal(D.todas().FIM1.q, 6, 'bipe que chegou ao JMS mais de 3 h depois do fim também entra');
 });
 
 test('TV: sem a contagem do JMS vale a QTD RECEBIDA; a QTD PREVISTA nunca vira recebido', () => {
@@ -246,6 +249,15 @@ test('Gestão do Recebimento: os mesmos números da TV, e cada tabela soma o dia
   for (const x of ['tempos', 'nada']) assert.ok((await pede('aba=' + x)).blocos.length); assert.doesNotMatch(JSON.stringify([g, O, V, P]), /motorista"|\b\d{11}\b/); const n = await pede('aba=geral&f.dia=ontem&f.turno=T1'); assert.match(n.frase, /turno T1/);
 });
 
+test('TV: finalizado só na planilha há 30 min gera o alerta de finalizar no PDA, e ele some quando o JMS registra o fim', () => {
+  const D = '2026-12-28', id = 'DKGX88800000001', agora = D + ' 15:00:00', viagem = (m) => ({ nome: 'FEC-CGE-0235-1', origem: 'BA FEC', plan: D + ' 08:00:00', saiu: '2026-12-27 20:00:00', partiu: true, chegou: D + ' 08:00:00', deslacre: D + ' 09:00:00', fim: '', placas: [], ...m }), linha = (m) => ({ C: id, A: 'FINALIZADO', D: 'FEC-CGE', E: 'BA FEC', J: D + ' 08:00:00', T: D + ' 14:30:00', ...m });
+  const aviso = (x, j, m, h = agora) => { const p = [...R.daPlanilha([linha(x)]).values()].map((y) => Object.assign(y, m && m.lanc ? { lanc: m.lanc } : {})), d = { planilha: p, jms: j ? { [id]: viagem(j) } : {}, techis: {}, foraIds: [], ...(m && m.d) }, a = R.alertas(R.juntar(d, h), R.diaOp(h), R.diaOp(h), h).filter((y) => y.ic === '📲'); assert.ok(a.length < 2); return a[0] ? [a[0].sev, a[0].d] : null; };
+  assert.deepEqual(aviso({}, {}), [1, 'atenção, operação: o veículo "FEC-CGE-0235-1" não foi finalizado no PDA, favor verificar · finalizado na planilha há {30} e sem a finalização da operação no JMS']);
+  assert.equal(aviso({ T: D + ' 14:31:00' }, {}), null, 'com 29 min ainda espera'); assert.equal(aviso({}, { fim: D + ' 14:50:00' }), null, 'o JMS registrou o fim'); assert.equal(aviso({}, null), null, 'o JMS não tem a viagem'); assert.equal(aviso({}, { cancelada: true }), null);
+  assert.equal(aviso({}, {}, { lanc: D + ' 14:45:00' }), null, 'conta da hora em que foi lançado, não do término digitado'); assert.equal(aviso({ T: '' }, {}, { lanc: D + ' 14:20:00' })[0], 1, 'sem a hora do término vale a do lançamento');
+  assert.equal(aviso({ T: '' }, {})[0], 3, 'sem hora nenhuma fica na lista, sem voz'); assert.equal(aviso({}, {}, { d: { jmsParado: true } }), null, 'JMS parado não prova que falta'); assert.equal(aviso({}, { semDetalhe: true }), null, 'sem o detalhe da viagem não se sabe');
+  assert.equal(aviso({ A: 'RECEBENDO', T: '' }, {}), null); assert.equal(aviso({}, {}, null, '2026-12-29 02:30:00')[0], 1, 'até 12 h'); assert.equal(aviso({}, {}, null, '2026-12-29 02:31:00')[0], 3, 'depois disso fica na lista como acompanhar');
+});
 test('TV: caminhão do CHV que chega passa na frente da fila e gera alerta de prioridade', () => {
   const v = (id, m) => ({ id, prio: false, naFila: true, origem: 'SP GRU', rota: 'GRU-CGE', chegou: '2026-12-23 08:00:00', plan: '2026-12-23 08:00:00', saiuDaqui: 0, ...m }), chv = (id, m) => v(id, { origem: 'MG CHV', rota: 'CHV-CGE-1400-1', ...m }), ids = (l, p) => R.fila(l, p).map((x) => x.id);
   assert.deepEqual(ids([v('A'), chv('B', { chegou: '2026-12-23 10:00:00' }), chv('C', { chegou: '2026-12-23 09:00:00' })]), ['C', 'B', 'A'], 'entre dois do CHV, quem chegou antes');

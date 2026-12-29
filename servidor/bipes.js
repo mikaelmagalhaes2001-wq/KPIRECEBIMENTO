@@ -3,7 +3,7 @@
    O JMS dá 100 linhas por página e embaralha as páginas (repete umas e some com outras): só vale a consulta que cabe em UMA página, então o tempo é dividido até caber. A ordenação que a tela do JMS oferece não muda isso (testada em 25/12/2026).
    Bloco que ainda recebe bipes: pergunta só o total; se mudou, lê só o que é novo e confere a soma. Uma hora depois do fim (coletor sem rede envia mais tarde) ele não muda mais. */
 const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
-const { criarChegou } = require('./chegou.js'), { parte, juntar } = require('./pedacos.js'), VIRGULA = parte(','), NULO = parte('null');
+const { criarChegou } = require('./chegou.js'), { empate } = require('./empate.js'), { parte, juntar } = require('./pedacos.js'), VIRGULA = parte(','), NULO = parte('null');
 const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, RENOVA = 50 * 60e3, ESPERA_FORA = 12 * 3600e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 240, MAX_FICHAS = 60e3;
 const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim(), up = (x) => txt(x).toUpperCase();
 
@@ -18,7 +18,7 @@ function processa(tipo, conta) {
 }
 function ficha(linhas) {
   const l = linhas.map((x) => ({ d: txt(x.scanDate), t: txt(x.scanType), b: txt(x.inputDept), conta: txt(x.scanEmp).toUpperCase(), saca: txt(x.belongNo), v: txt(x.transferCode), pa: txt(x.upOrNextStation), m: txt(x.difficultType), des: txt(x.dispatchNetworkName).toUpperCase() })), aqui = (x) => x.b === CGE && !SAIDAS.includes(x.t);
-  l.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : aqui(b) - aqui(a))); const o = {}, p = l.filter((x) => x.m).pop(), fis = l.filter((x) => x.t !== PROBLEMA), u = l[l.length - 1]; if (u) o.f = [u.d, u.t, u.b]; if (p) o.p = [p.m, p.d, p.b]; const des = l.filter((x) => x.des).pop(); if (des) o.b = des.des;
+  l.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : aqui(b) - aqui(a) || empate(a.t, b.t, [a.b, a.v, a.saca, a.conta].join('|'), [b.b, b.v, b.saca, b.conta].join('|')))); const o = {}, p = l.filter((x) => x.m).pop(), fis = l.filter((x) => x.t !== PROBLEMA), u = l[l.length - 1]; if (u) o.f = [u.d, u.t, u.b]; if (p) o.p = [p.m, p.d, p.b]; const des = l.filter((x) => x.des).pop(); if (des) o.b = des.des;
   let i = fis.length - 1; while (i >= 0 && !aqui(fis[i])) i--; if (i < 0) return o; if (fis[i + 1]) o.s = [fis[i + 1].d, fis[i + 1].t, fis[i + 1].b];
   let k = i; while (k > 0 && aqui(fis[k - 1])) k--; const est = fis.slice(k, i + 1), ch = est.find((x) => x.t === DESCARGA && x.v) || est.find((x) => x.t === DESCARGA) || est[0]; o.c = [ch.d, ch.v, ch.pa];
   const pr = est.filter((x) => processa(x.t, x.conta)).pop(); if (pr) o.r = [pr.d, processa(pr.t, pr.conta), pr.saca, pr.conta]; return o;
@@ -139,7 +139,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
       quando(pacote) = hora do 1º bipe dele aqui. Map pacote -> 'aqui' | { v: viagem, de: base, cge: carregado para o CGE } | { de: base ou '' }. (cabem uns 4 bipes por pacote: 16 pacotes por pergunta) */
   async function deOnde(api, ids, desde, quando) {
     const lotes = (l) => { const o = []; for (let i = 0; i < l.length; i += POR_BIPE) o.push(l.slice(i, i + POR_BIPE)); return o; }, historico = async (l, tipo) => { const r = new Map(); await Promise.all(lotes(l).map((x) => trazer(api, x, r, tipo))); return r; };
-    const ultimo = (l, ate) => { let u = null; for (const x of l || []) { const d = txt(x.scanDate); if (d && d < ate && (!u || d > u.d)) u = { d, b: txt(x.inputDept), v: up(x.transferCode), p: txt(x.upOrNextStation) }; } return u; }, out = new Map(), des = await historico(ids, TIPOS.d), antes = new Map();
+    const ultimo = (l, ate) => { let u = null; for (const x of l || []) { const d = txt(x.scanDate); if (d && d < ate && (!u || d > u.d || (d === u.d && [txt(x.inputDept), up(x.transferCode)].join('|') > [u.b, u.v].join('|')))) u = { d, b: txt(x.inputDept), v: up(x.transferCode), p: txt(x.upOrNextStation) }; } return u; }, out = new Map(), des = await historico(ids, TIPOS.d), antes = new Map();
     for (const b of ids) { const u = ultimo(des.get(b), desde); if (u && u.b === CGE) out.set(b, 'aqui'); else antes.set(b, u); }
     const car = await historico([...antes.keys()], TIPOS.c); for (const [b, u] of antes) { const c = ultimo(car.get(b), quando(b)); out.set(b, c && c.b !== CGE && !(u && u.d >= c.d) ? (c.v ? { v: c.v, de: c.b, cge: /\bCGE\b/.test(c.p) } : { de: c.b }) : { de: u ? u.b : '' }); } return out;
   }

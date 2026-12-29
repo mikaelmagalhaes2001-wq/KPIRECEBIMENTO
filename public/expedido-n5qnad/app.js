@@ -44,7 +44,7 @@
 
   // ---------- leitura ----------
   /** a viagem com o que a planilha do Feishu completa: deslacre e término da descarga, cada um só quando o JMS não tem */
-  const completar = (t) => { const x = S.plan[t.id] || {}; t.deslPlan = x.deslacre || ''; t.fimPlan = x.fim || ''; return E.comPlanilha(t); };
+  const completar = (t) => E.comPlanilha(E.daPlanilha(t, S.plan[t.id]));
   const lidas = () => S.ids.map((id) => S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); });
   const todas = () => lidas().map((t) => E.semExpurgo(E.comConferencia(t, S.sabe.get(t.id)), Expurgo.tem)).filter(Boolean);   // tudo o que foi lido, menos o desconsiderado: é o que alimenta o alerta
   // mesma regra em todas as telas (E.recorte); muda só o período: abas = De/Até, Painel = o dia de "Até", TV = hoje
@@ -76,7 +76,7 @@
       if (j.erro || !j.linhas) throw new Error(j.erro || 'o servidor da página respondeu ' + r.status);
       if (j.expurgo !== undefined) Expurgo.daPlanilha(j.expurgo);
       const m = j.configurada ? ANREC.horarios(j.linhas) : new Map(), plan = {};
-      for (const id of S.ids) { const x = m.get(id.toUpperCase()); if (x && (x.deslacre || x.fim)) plan[id] = { deslacre: x.deslacre, fim: x.fim }; }
+      for (const id of S.ids) { const x = m.get(id.toUpperCase()); if (x) plan[id] = x; }
       S.plan = plan; S.planErro = ''; Guarda.gravar({ plan });
     } catch (e) { S.planErro = 'planilha do Feishu não lida: deslacre e conclusão da descarga só pelo JMS'; }
     desenhar();
@@ -129,7 +129,7 @@
       for (const [a, b] of faixas) for (const v of await E.listar(api, a, b)) achadas.set(v.id, v);
       const lista = [...achadas.values()]; if (!vale()) return;
       S.ids = lista.map((v) => v.id); lerPlanilha();
-      for (const v of lista) v.deslPlan = (S.plan[v.id] || {}).deslacre || '';
+      for (const v of lista) v.deslPlan = E.deslDaPlanilha(S.plan[v.id]);
       const ordem = new Map(lista.map((v) => [v.id, E.prioridade(v, $('de').value, $('ate').value, hoje())]));
       const fila = lista.filter((v) => { if (ordem.get(v.id) === null) return false; const t = S.cache.get(v.id); return E.precisaReler(t && completar(t), v) || E.msBR(t.lidoEm) < S.forcar - 1000; });
       const limite = Date.now() + 100e3;   // lê em fatias: a cada 100 s volta à lista de viagens, com o prazo correndo na frente
@@ -276,9 +276,9 @@
   function linhaVeic(v) {
     const { t, p, c, sit } = v, resta = E.PRAZO_MIN - sit.min, relogio5 = ['prazo', 'alerta', 'vencido'].includes(sit.chave) || !!sit.fase, varios = v.ls.filter((x) => x.pend).length > 1;
     const quase = v.dir === 'chega' && c.falta > 0.9 * p.carregado;
-    return `<tr class="${sit.chave}"><td><span class="tag ${sit.chave}">${rotulo(sit.chave, v.dir)}</span>${relogio5 ? `<small>${resta > 0 ? (sit.fim ? 'prazo de 5 h acaba em ' : 'faltam ') + dur(resta) : (sit.fim ? 'passou das 5 h ' : '') + 'há ' + dur(-resta)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(sit.fim, t.fimPlan, sit.planilha) : ''}` : ''}</td>
+    return `<tr class="${sit.chave}"><td><span class="tag ${sit.chave}">${rotulo(sit.chave, v.dir)}</span>${relogio5 ? `<small>${resta > 0 ? (sit.fim || sit.feito ? 'prazo de 5 h acaba em ' : 'faltam ') + dur(resta) : (sit.fim || sit.feito ? 'passou das 5 h ' : '') + 'há ' + dur(-resta)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(sit.fim, t.fimPlan, sit.planilha) : ''}` : sit.feito ? '<small title="O JMS não tem o término da operação. Na planilha a viagem está FINALIZADO, sem a hora do término">finalizado na planilha, sem hora</small>' : ''}</td>
       <td><b class="pl">${esc(t.placa || '—')}</b><small>${esc(t.id)}</small></td><td>${esc(p.origem)} → <b>${esc(v.destinos.join(', '))}</b><small>${esc(t.nome)}</small></td>
-      <td data-l="Deslacre">${c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}${c.deslPlanilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(c.deslacre, t.deslPlan, c.deslPlanilha) : ''}` : '—'}</td><td class="q" data-l="Planejado">${nf(p.carregado)}</td>
+      <td data-l="Deslacre">${c.semDesl ? '—<small title="Sem deslacre no JMS e na planilha. A viagem conta porque está finalizada na planilha">sem deslacre · finalizada no Feishu</small>' : c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}${c.deslPlanilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(c.deslacre, t.deslPlan, c.deslPlanilha) : ''}` : '—'}</td><td class="q" data-l="Planejado">${nf(p.carregado)}</td>
       <td class="q rec" data-l="Recebido">${c.desl ? nf(c.recebido) + (c.achadas ? `<small>${nf(c.achadas)} sem bipe na viagem</small>` : '') : '—'}${!c.desl && p.carregado > c.sem ? `<small>${nf(p.carregado - c.sem)} já bipadas, falta o deslacre</small>` : ''}</td>
       <td class="q abe" data-l="Em descarga">${c.desl ? nf(c.aberto) : '—'}</td><td class="q nao" data-l="Não chegou">${c.desl ? nf(c.falta) : '—'}${quase ? '<small>quase nada bipado na descarga</small>' : ''}${c.desl && c.semVer && S.conferindo ? '<small>procurando no JMS…</small>' : c.desl && c.achadas ? `<small>JMS mostra ${nf(c.pend + c.achadas)}</small>` : ''}${varios ? `<small>${v.ls.filter((x) => x.pend).map((x) => esc(x.destino) + ' ' + nf(x.pend)).join(' · ')}</small>` : ''}</td>
       <td>${c.desl ? medidor(c.recebido, c.carregado) : '—'}</td>
@@ -415,7 +415,7 @@
   /** cronômetros: os veículos do dia e, à parte, os do T3 anterior cujo prazo de 5 h termina hoje (não entram nos números) */
   const anterior = (x) => E.diaOp(x.g.deslacre) !== hoje();
   function comTimer() {
-    const prio = ({ sit }) => (!sit.fase ? 4 : sit.fase === 'vencido' ? 3 : sit.fase === 'alerta' ? 0 : sit.fim ? 1 : 2), h = hoje();
+    const prio = ({ sit }) => (!sit.fase ? 4 : sit.fase === 'vencido' ? 3 : sit.fase === 'alerta' ? 0 : sit.fim || sit.feito ? 1 : 2), h = hoje();
     return E.linhas(todas()).filter((x) => x.dir === 'chega' && x.g.deslacre && x.pend && (!anterior(x) || E.diaOp(E.agoraBR(fimDoPrazo(x))) === h))
       .sort((a, b) => prio(a) - prio(b) || (a.sit.fase === 'vencido' ? a.sit.min - b.sit.min : b.sit.min - a.sit.min));
   }
@@ -442,7 +442,7 @@
     area.style.cssText = celular ? '--e:1.15' : !l.length ? '--e:1' : `--e:${(melhor.r || 1).toFixed(3)};height:${Math.floor(H)}px;grid-template:repeat(${melhor.f},minmax(0,1fr))/repeat(${melhor.c},minmax(0,1fr))`;
     pagina %= paginas;
     $('tvPag').textContent = paginas > 1 ? 'página ' + (pagina + 1) + ' de ' + paginas : '';
-    area.innerHTML = fixos.concat(resto.slice(pagina * vagas, (pagina + 1) * vagas)).map((x) => `<div class="tc${x.t.enc ? ' enc' : ''}" data-fim="${fimDoPrazo(x)}"${x.sit.fim ? ' data-concluido' : ''}><div class="tcT"><b>${esc(x.t.placa || '—')}</b><span class="tcF">${x.t.enc ? 'ENC LANÇADO' : ''}</span></div>
+    area.innerHTML = fixos.concat(resto.slice(pagina * vagas, (pagina + 1) * vagas)).map((x) => `<div class="tc${x.t.enc ? ' enc' : ''}" data-fim="${fimDoPrazo(x)}"${x.sit.fim || x.sit.feito ? ' data-concluido' : ''}><div class="tcT"><b>${esc(x.t.placa || '—')}</b><span class="tcF">${x.t.enc ? 'ENC LANÇADO' : ''}</span></div>
       <div class="tcC">${x.t.enc ? '✓ ' + E.agoraBR(x.t.enc).slice(11, 16) : ''}</div><div class="tcB"><i></i></div><div class="tcO">${esc(x.origem)} → CGE</div>
       <div class="tcN"><span>Planejado<b>${nf(x.p.carregado)}</b></span><span>Recebido<b>${nf(x.p.carregado - x.pend)}</b></span><span class="${x.sit.fechado ? 'nao">Não chegou' : 'abe">Falta descarregar'}<b>${nf(x.pend)}</b></span></div><div class="tcI">${esc(x.t.id)} · deslacre ${hora(x.g.deslacre)} · ${E.turno(x.g.deslacre)}${anterior(x) ? ' anterior' : ''}</div></div>`).join('') || '<p class="tvNada">Nenhum veículo deslacrado com remessas pendentes hoje.</p>';
     tique();

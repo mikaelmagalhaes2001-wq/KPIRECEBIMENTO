@@ -3,7 +3,7 @@
    Fonte parada aparece no alto com a hora da última leitura; o que depende dela fica apagado ou some, nunca passa por atual. */
 (function () {
   const R = window.TV, H = window.CHEGADA, V = window.TVVOZ, C = window.TVC, M = window.TVMAPA, { $, esc, fmtN, span, ler, gravar } = C;
-  const DE_NOVO = 10e3, QUADRO_MIN = 15e3, QUADRO_MAX = 90e3, SINAL_MAX = 60, PERTO = 5, LEMBRAR = 10 * 60e3, VOLTA_HOJE = 3 * 60e3;
+  const DE_NOVO = 10e3, QUADRO_MIN = 15e3, QUADRO_MAX = 90e3, SINAL_MAX = 60, PERTO = 5, LEMBRAR = 10 * 60e3, LEMBRAR_PDA = 30 * 60e3, VOLTA_HOJE = 3 * 60e3;
   const LIMITE = { planilha: 3 * 60e3, techis: 5 * 60e3, jms: 5 * 60e3, bipes: 5 * 60e3 }, NOME = { planilha: 'Planilha', techis: 'Techis', jms: 'JMS' };
   let est = null, semServidor = 0, ultimo = 0, app = '', l = [], hoje = '', dia = '', diaEm = 0, agora = '';
   const celular = () => innerWidth < 900;
@@ -32,6 +32,7 @@
     const f = est.fontes, m = [], erro = (k) => (f[k].erro ? ` (${f[k].erro})` : '');
     if (semServidor) m.push(`Sem resposta do servidor desde ${horaMs(semServidor)}: a tela mostra a última leitura.`);
     if (parada('planilha') && !espera('planilha')) m.push(f.planilha.em ? `Planilha parada desde ${horaMs(f.planilha.em)}${erro('planilha')}: os volumes são dessa hora.` : `Planilha não lida${erro('planilha')}.`);
+    if (f.planilha.aviso) m.push(f.planilha.aviso[0].toUpperCase() + f.planilha.aviso.slice(1) + ': vale o JMS.');
     if (parada('techis') && !espera('techis')) m.push(f.techis.em ? `Techis parada desde ${horaMs(f.techis.em)}${erro('techis')}: posição e previsão dos caminhões são dessa hora.` : `Techis não lida${erro('techis')}: sem posição nem previsão dos caminhões.`);
     if (parada('jms') && !espera('jms')) m.push(`JMS parado${f.jms.em ? ' desde ' + horaMs(f.jms.em) : ''}${erro('jms')}.`);
     if (parada('bipes') && !espera('bipes') && (f.bipes.em || f.bipes.erro)) m.push(`Contagem de descarga parada${f.bipes.em ? ' desde ' + horaMs(f.bipes.em) : ''}${erro('bipes')}: o que falta vem da planilha.`);
@@ -164,10 +165,10 @@
   // ---------- avisos em voz e quadro ----------
   const CHAMA = 'Atenção, operação.'; let vez = 0, lembrado = 0, feitos = null; const avisados = new Set();
   const quadroLivre = () => $('chamada').hidden, existe = (id) => l.find((v) => v.id === id);
-  /** quadro em tela cheia: fica 15 s ou até a voz terminar (no máximo 90 s); fecha na hora quando o aviso deixa de valer. Não cobre o mapa enquanto alguém mexe nele */
-  function quadro(titulo, itens, rodape, falas, ativo) {
+  /** quadro em tela cheia: fica 15 s ou até a voz terminar (no máximo 90 s); fecha na hora quando o aviso deixa de valer. Não cobre o mapa enquanto alguém mexe nele. foco(v) = [nome, valor, detalhe] em destaque no lugar do motorista */
+  function quadro(titulo, itens, rodape, falas, ativo, foco) {
     if (M.emUso()) return; const el = $('chamada'), eu = ++vez, fecha = () => { if (eu === vez) el.hidden = true; }, espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
-    el.innerHTML = `<div class="ch-box"><div><img src="logo-jt.png" alt="J&amp;T Express"><h2>${esc(titulo)}</h2></div>${itens.map((v) => `<div class="ch-item"><div class="ch-nome"><small>Motorista</small><b>${esc(v.motorista || 'não informado')}</b><span>${esc(v.transp || 'transportadora não informada')}</span></div><div class="ch-placa"><small>Placa</small>${(v.placas.length ? v.placas : ['— — —']).map((p) => `<b>${esc(p)}</b>`).join('')}</div><div><small>Viagem</small><b>${esc(v.id)}</b><span>${esc(nome(v))}</span></div><div><small>Pacotes</small><b>${v.prev ? fmtN(v.prev) : '—'}</b></div></div>`).join('')}<p>${esc(rodape)}</p></div>`;
+    el.innerHTML = `<div class="ch-box"><div><img src="logo-jt.png" alt="J&amp;T Express"><h2>${esc(titulo)}</h2></div>${itens.map((v) => `<div class="ch-item"><div class="ch-nome">${((d) => `<small>${esc(d[0])}</small><b>${esc(d[1])}</b><span>${esc(d[2])}</span>`)(foco ? foco(v) : ['Motorista', v.motorista || 'não informado', v.transp || 'transportadora não informada'])}</div><div class="ch-placa"><small>Placa</small>${(v.placas.length ? v.placas : ['— — —']).map((p) => `<b>${esc(p)}</b>`).join('')}</div><div><small>Viagem</small><b>${esc(v.id)}</b><span>${esc(foco ? v.origem || '' : nome(v))}</span></div><div><small>Pacotes</small><b>${v.prev ? fmtN(v.prev) : '—'}</b></div></div>`).join('')}<p>${esc(rodape)}</p></div>`;
     el.hidden = false; const cx = el.firstElementChild; cx.style.zoom = ''; if (!celular()) cx.style.zoom = Math.min(1.6, el.clientWidth * 0.94 / 1500, el.clientHeight * 0.92 / cx.offsetHeight) || 1;
     Promise.race([Promise.all([espera(QUADRO_MIN), ...falas]), espera(QUADRO_MAX)]).then(fecha);
     if (ativo) { const t = setInterval(() => { if (eu !== vez || el.hidden) clearInterval(t); else if (!ativo()) { clearInterval(t); fecha(); } }, 500); }
@@ -195,6 +196,13 @@
     V.campainha(); const fala = V.falar([CHAMA + ' Prioridade na descarga.', ...vs.flatMap((v) => ['Chegou veículo de', V.soletrar('CHV') + '.', ...(v.placas[0] ? ['Placa', V.soletrar(v.placas[0]) + '.'] : []), 'Viagem', V.soletrar(v.id) + '.']), 'Descarregar primeiro.'], ativo);
     quadro('Prioridade: chegou caminhão do CHV', vs, 'Origem CHV passa na frente da fila de descarga', [fala], ativo); for (const v of vs) f.k['⭐' + v.id] = 1; gravar('falados', f);
   }
+  /** finalizado na planilha há 30 min ou mais e o JMS sem a finalização da operação: campainha, quadro e voz, de novo a cada 30 min enquanto o JMS não registrar. Quando ele registra, o aviso fecha sozinho */
+  function finalizarPda() {
+    if (!est.fontes.jms.em || (celular() && !V.ligado())) return; let f = ler('falados', {}); if (f.dia !== hoje) f = { dia: hoje, k: {} }; const falta = (v) => { const p = v && R.semPda(v, agora); return !!p && p.novo; }, rota = (v) => v.rota || v.origem || v.id;
+    const q = l.filter((v) => falta(v) && !(C.agoraMs() - (f.k['📲' + v.id] || 0) < LEMBRAR_PDA)); if (!q.length || !quadroLivre()) return; const vs = q.slice(0, 3), resto = q.length - vs.length, ativo = () => vs.some((v) => falta(existe(v.id)));
+    V.campainha(); const fala = V.falar([CHAMA, ...vs.flatMap((v) => ['O veículo da rota', V.rota(v.rota || v.origem), 'não foi finalizado no P D A.', 'Favor verificar.']), ...(resto ? [`E mais ${resto}.`] : [])], ativo);
+    quadro('Atenção, operação: finalizar no PDA', vs, vs.length === 1 ? `O veículo "${rota(vs[0])}" não foi finalizado no PDA, favor verificar` : `Os veículos ${vs.map((v) => `"${rota(v)}"`).join(', ').replace(/, (?=[^,]*$)/, ' e ')} não foram finalizados no PDA, favor verificar${resto ? ` · e mais ${resto}` : ''}`, [fala], ativo, (v) => ['Veículo', rota(v), `finalizado na planilha há ${span(R.semPda(v, agora).min)}, sem a finalização da operação no JMS`]); for (const v of vs) f.k['📲' + v.id] = C.agoraMs(); gravar('falados', f);
+  }
   /** veículo concluído na planilha: anuncia e chama o próximo da fila */
   function concluidos() {
     if (!est.fontes.planilha.em) return; const agoraF = l.filter((v) => v.sit === 'feito' && v.fim && R.entre(v.fim, agora) <= 180);
@@ -213,7 +221,7 @@
   function falarAlertas(todos) {
     if (!V.ligado() || !est.fontes.planilha.em) return; let f = ler('falados', {}); if (f.dia !== hoje) f = { dia: hoje, k: {} }; let mudou = false;
     for (const a of todos) {
-      const k = a.ic + a.id; if (a.ic === '🔔' || a.ic === '⭐' || f.k[k]) continue;   // estes dois têm o aviso deles
+      const k = a.ic + a.id; if (a.ic === '🔔' || a.ic === '⭐' || a.ic === '📲' || f.k[k]) continue;   // estes três têm o aviso deles
       const v = existe(a.id); if (!v) continue;
       if (a.ic === '≠') { if (!avisarChegada([v], () => { const x = existe(a.id); return !!x && x.sit === 'viaj'; })) continue; }
       else { if (a.ic === '📵') V.campainha(); if (!V.falar(['Atenção.', a.nome + '.', 'Viagem', V.soletrar(a.id) + '.', (a.ic !== '⛔' || v.sit === 'problema') && FRASE[a.ic] ? FRASE[a.ic] : duracoes(a.d) + '.'], () => R.alertas(l, hoje, hoje, agora).some((b) => b.ic === a.ic && b.id === a.id))) break; }
@@ -226,10 +234,10 @@
   function desenhar() {
     if (!est || !window.Carga.aberta()) return; agora = C.agora(); const h = R.diaOp(agora); if (!dia || dia === hoje || (diaEm && Date.now() - diaEm > VOLTA_HOJE)) dia = h; hoje = h;
     let d = C.dados() || { planilha: [], jms: {}, techis: {}, foraIds: [] };
-    if (parada('jms')) d = Object.assign({}, d, { jms: Object.fromEntries(Object.entries(d.jms).map(([k, v]) => [k, Object.assign({}, v, { prev: '', atraso: 0 })])) });   // previsão do JMS parado não serve
+    if (parada('jms')) d = Object.assign({}, d, { jmsParado: true, jms: Object.fromEntries(Object.entries(d.jms).map(([k, v]) => [k, Object.assign({}, v, { prev: '', atraso: 0 })])) });   // previsão do JMS parado não serve
     l = R.juntar(d, agora);
     $('diaTxt').textContent = `${dia === hoje ? 'hoje' : 'dia'} ${dm(dia)}`; $('dia').classList.toggle('outro', dia !== hoje); $('dPrev').disabled = dia < hoje; $('dNext').disabled = dia > hoje;
-    fontes(); prioridadeCHV(); concluidos(); foraDaPlanilha(); kpis(); patio(); aCaminho(); alertas(); turnos();
+    fontes(); prioridadeCHV(); finalizarPda(); concluidos(); foraDaPlanilha(); kpis(); patio(); aCaminho(); alertas(); turnos();
   }
   window.TokenJms.aoMudar(() => perguntar());   // colado pelo menu ou em outra aba
   let rodando = false;

@@ -42,12 +42,35 @@ test('repassa ao JMS só as duas consultas da tela, com o token de quem pediu e 
   assert.equal(falso.pedidos.length, antes, 'nada disso pode chegar ao JMS');
 });
 
-test('planilha: só com token que o JMS aceita, e só com as quatro colunas usadas', async () => {
+test('planilha: só com token que o JMS aceita, e só com as cinco colunas usadas', async () => {
   assert.equal((await pega(base + '/api/planilha')).status, 401);
   const ruim = await pega(base + '/api/planilha', 'outro'); assert.equal(ruim.status, 401); assert.equal(ruim.j.linhas, undefined);
   const r = await pega(base + '/api/planilha', TOKEN); assert.equal(r.status, 200); assert.equal(r.j.linhas.length, 60);
-  assert.deepEqual(Object.keys(r.j.linhas[0]).sort(), ['C', 'N', 'O', 'T']); assert.equal(r.j.linhas[0].C, 'TESTE00001');
+  assert.deepEqual(Object.keys(r.j.linhas[0]).sort(), ['A', 'C', 'N', 'O', 'T']); assert.equal(r.j.linhas[0].C, 'TESTE00001');
   assert.doesNotMatch(JSON.stringify(r.j), /comentário interno|segredo/);
+});
+
+test('planilha: a leitura acompanha a mudança. Coluna nova, removida, movida ou renomeada, cabeçalho em outra linha e aba com outro nome', () => {
+  const { achar, lembrar, abasDe, norm, ID } = require('../servidor/colunas.js'), { REC, COLUNAS_TV } = require('../servidor/feishu.js'), U = Object.values(COLUNAS_TV), h = 46380;
+  const cab = ['STATUS', 'OFENSOR', 'ID VIAGEM', 'VEICULOS', 'ORIGEM', 'TIPO', 'QTD PREVISTA', 'SACAS', 'CHEGADA PLANEJADA', 'CHECKIN', ' DESLACRE', 'INICIO DESCARGA', 'TERMINO DESCARGA', 'QTD RECEBIDA', 'EXP.N.CHEG', 'COMENTÁRIO'];
+  const linha = (i) => ['3 FINALIZADO', '', 'TESTE' + String(10000 + i), 'AAA-CGE-' + i, 'SP ' + (i % 7), 'CARRETA', 1000 + i, 10 + i, h + i / 10, h + i / 10 + 0.01, h + i / 10 + 0.02, h + i / 10 + 0.03, h + i / 10 + 0.2, 900 + i, i, 'nota'], base = () => [cab.slice(), ...Array.from({ length: 60 }, (_, i) => linha(i))];
+  const le = (g, mem) => { const r = achar(g, REC, U, mem), l = g.slice(r.cab + 1); return { r, ver: U.map((n) => (r.pos[n] < 0 ? '-' : l.map((x) => x[r.pos[n]]).join())) }; }, certo = le(base()).ver, mem = new Map(); { const g = base(); lembrar(mem, g.slice(1), achar(g, REC, U), U); }
+  const muda = (f) => { const g = base(); return f(g) || g; }, titulo = (g, o) => { g[0] = g[0].map((t) => o[norm(t)] ?? t); }; assert.equal(le(base()).r.faltam.length, 0);
+  for (const [t, f] of Object.entries({
+    'duas colunas novas no meio': (g) => g.map((l, i) => [...l.slice(0, 5), i ? 'ABC1D23' : 'PLACA DO VEICULO', i ? h + 1 : 'HORA PORTARIA', ...l.slice(5)]), 'coluna sem uso removida': (g) => g.map((l) => l.filter((_, c) => c !== 1)), 'ordem trocada': (g) => g.map((l) => l.slice().reverse()), 'cabeçalho três linhas abaixo': (g) => [['CONTROLE'], [], [''], ...g],
+    'outro jeito de escrever': (g) => titulo(g, { STATUS: 'Situação', IDVIAGEM: 'ID da Viagem', DESLACRE: 'Hora do Deslacre', TERMINODESCARGA: 'Fim da descarga', INICIODESCARGA: 'Início da Descarga', CHECKIN: 'Data/Hora Check-in', QTDPREVISTA: 'Quantidade prevista', QTDRECEBIDA: 'Pacotes recebidos' }), 'erro de digitação': (g) => titulo(g, { DESLACRE: 'DESLACE', TERMINODESCARGA: 'TERMNO DESCARGA', CHECKIN: 'CHEKIN' }), 'título vazio': (g) => titulo(g, { DESLACRE: '' })
+  })) { assert.deepEqual(le(muda(f)).ver, certo, t); assert.deepEqual(le(muda(f), mem).ver, certo, t + ', com a leitura anterior'); }
+  assert.deepEqual(le(muda((g) => titulo(g, { DESLACRE: 'ABERTURA', TERMINODESCARGA: 'COLUNA X', IDVIAGEM: 'TRANSPORTE Nº', QTDPREVISTA: 'BBB' })), mem).ver, certo, 'nome qualquer: reconhece pelos valores das mesmas viagens'); const igualMenos = (v, n) => certo.map((x, i) => (U[i] === n ? '-' : x)).join('|') === v.join('|');
+  assert.ok(igualMenos(le(base().slice(1), mem).ver, 'TIPO'), 'cabeçalho apagado: só a coluna de um valor só fica sem prova'); const dupla = muda((g) => g.map((l, i) => [i ? h + 2 : 'DESLACRE', ...l])); assert.deepEqual(le(dupla, mem).ver, certo, 'título repetido: vale a coluna que tem os valores de antes');
+  const sem = le(muda((g) => g.map((l) => l.filter((_, c) => c !== 12))), mem); assert.deepEqual(sem.r.faltam, ['TERMINODESCARGA']); assert.ok(igualMenos(sem.ver, 'TERMINODESCARGA'), 'a que saiu não é trocada por outra e as demais continuam');
+  const nomes = (l, c) => abasDe(l.map(([sheet_id, title, hidden]) => ({ sheet_id, title, hidden })), c), t = nomes([['a', 'KPI'], ['b', 'REC（Copiar4）'], ['c', 'REC']]); assert.equal(t.l[0].sheet_id, 'c'); assert.ok(!t.l.some((x) => x.sheet_id === 'b'), 'cópia nunca'); assert.equal(nomes([['a', 'KPI'], ['c', 'Pátio 2027']], 'c').l[0].sheet_id, 'c', 'mudou o nome, é a mesma aba');
+  const v = nomes([['n', 'REC'], ['c', 'REC DEZ'], ['s', 'RECSANEAR']], 'c'); assert.deepEqual([v.l[0].sheet_id, v.meses.map((x) => x.sheet_id)], ['n', ['c']], 'virou o mês: a nova manda e a antiga entra junto'); assert.ok(ID.test('DKGX88800000001'));
+});
+
+test('plano de docas: título escrito de outro jeito ou com erro, em qualquer linha, continua achado', () => {
+  const { tabela, montar } = require('../servidor/docas.js'), pede = ['GRUPODEEMBARQUE', 'BASEDESTINO'], certo = { bases: { 'BASE X': { g: 'GRUPO 1' } }, grupos: { 'GRUPO 1': { doca: '12' } } };
+  for (const cab of [['DOCA', 'GRUPO DE EMBARQUE', 'BASE DESTINO'], ['Doca nº', 'Grupo embarque', 'Bases de destino'], ['Nº da doca', 'GRUPO DE EMBARQE', 'BASE DESTNO']]) assert.deepEqual(montar(tabela([['PLANO'], [], ...Array.from({ length: 15 }, () => ['']), cab, ['12', 'GRUPO 1', 'BASE X']], pede)), certo, cab.join());
+  assert.equal(tabela([['A', 'B'], ['1', '2']], pede), null);
 });
 
 test('planilha: aba EXPURGO sai com item, motivo e quem decidiu; sem a aba vem null', async () => {

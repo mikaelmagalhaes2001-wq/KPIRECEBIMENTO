@@ -140,12 +140,18 @@
       saida: txt(r.actualDepartureTime) || txt(r.plannedDepartureTime), chegada: chegadaDe(r), previsto: txt(r.plannedArrivalTime), pernas, base, completa, lidoEm: agoraBR() };
   }
 
+  /** a hora que faz as vezes do deslacre na planilha (x = linha dela): o DESLACRE ou, sem ele, a do término ou do check-in de quem já está FINALIZADO */
+  const deslDaPlanilha = (x) => (x ? x.deslacre || (x.fim || x.feito ? x.fim || x.chegada || '' : '') : '');
+  /** põe na viagem o que a planilha diz dela: deslacre, término, check-in e se o STATUS é FINALIZADO. Tudo é posto de novo a cada leitura: mudou lá, muda aqui */
+  const daPlanilha = (t, x) => { x = x || {}; return Object.assign(t, { deslPlan: x.deslacre || '', fimPlan: x.fim || '', chegPlan: x.chegada || '', feitoPlan: !!x.feito }); };
   /** no que CHEGA, sem deslacre do CGE no JMS vale o DESLACRE da planilha (t.deslPlan, posto pela tela; pedido de 23/12/2026). Antes da saída da origem ou no futuro
-      é erro de digitação. Não altera a viagem lida (devolve outra): quando o JMS registrar o deslacre, vale o dele */
+      é erro de digitação. Sem deslacre em lugar nenhum, mas finalizada na planilha (a operação às vezes não abre nem encerra a viagem no JMS; pedido de 28/12/2026), vale a hora do término, do check-in
+      ou da chegada (semDesl: a tela diz que não há deslacre). Não altera a viagem lida (devolve outra): quando o JMS registrar o deslacre, vale o dele */
   function comPlanilha(t, agora) {
-    const d = msBR(t.deslPlan), falta = (p) => p.dir === 'chega' && p.grupos.some((g) => !g.deslacre);
-    if (d === null || d > msBR(agora || agoraBR()) || d < msBR(t.saida) || !t.pernas.some(falta)) return t;
-    return Object.assign({}, t, { pernas: t.pernas.map((p) => (!falta(p) ? p : Object.assign({}, p, { grupos: p.grupos.map((g) => (g.deslacre ? g : Object.assign({}, g, { deslacre: t.deslPlan, deslPlanilha: true }))) }))) });
+    const ate = msBR(agora || agoraBR()), serve = (h) => { const m = msBR(h); return m !== null && m <= ate && !(m < msBR(t.saida)); }, falta = (p) => p.dir === 'chega' && p.grupos.some((g) => !g.deslacre);
+    const d = serve(t.deslPlan) ? t.deslPlan : t.feitoPlan || serve(t.fimPlan) ? [t.fimPlan, t.chegPlan, ...(t.passagem ? [] : [t.chegada, t.previsto])].find(serve) || '' : '';
+    if (!d || !t.pernas.some(falta)) return t; const posto = Object.assign({ deslacre: d, deslPlanilha: true }, d !== t.deslPlan && { semDesl: true });
+    return Object.assign({}, t, { pernas: t.pernas.map((p) => (!falta(p) ? p : Object.assign({}, p, { grupos: p.grupos.map((g) => (g.deslacre ? g : Object.assign({}, g, posto))) }))) });
   }
   /** viagem sem o que foi desconsiderado: null se a própria viagem está na lista; remessa ou saca da lista sai da falta e do planejado. tem(x) diz se x está na lista */
   function semExpurgo(t, tem) {
@@ -156,12 +162,13 @@
     });
     return mudou ? Object.assign({}, t, { pernas }) : t;
   }
-  /** término da descarga que vale: o do JMS, sempre (há deslacre registrado horas depois da descarga: DKGX26122200055 em 23/12/2026) ou, sem ele,
+  /** término da descarga que vale: o do JMS, sempre (há deslacre registrado horas depois da descarga: caso em 23/12/2026) ou, sem ele,
       o da planilha (t.fimPlan, posto pela tela). Ela é digitada: no futuro ou antes do deslacre é erro. O deslacre da comparação é o mais cedo entre o do JMS e o da
-      própria planilha, porque o do JMS às vezes é registrado depois da descarga (DKGX26122200186 em 22/12/2026) */
+      própria planilha, porque o do JMS às vezes é registrado depois da descarga (visto em 22/12/2026).
+      STATUS FINALIZADO encerra mesmo sem hora, ou com hora que não combina: feito = encerrada, e a tela diz que falta a hora (28/12/2026) */
   function terminoDe(t, g, agora) {
     const m = msBR(t.fimPlan), d = Math.min(...[g.deslacre, t.deslPlan].map(msBR).filter((x) => x !== null));
-    return g.fim ? { fim: g.fim } : m !== null && m >= d && m <= msBR(agora) ? { fim: t.fimPlan, planilha: true } : { fim: '' };
+    return g.fim ? { fim: g.fim } : m !== null && m >= d && m <= msBR(agora) ? { fim: t.fimPlan, planilha: true } : t.feitoPlan ? { fim: '', planilha: true, feito: true } : { fim: '' };
   }
   // ---------- conferência remessa a remessa ----------
   const LOTE = 240, DE_NOVO = 30 * 60e3, DE_NOVO_VELHA = 6 * 3600e3;
@@ -218,7 +225,7 @@
     if (p.dir === 'sai') return Object.assign(g.fim ? s('concluido', true) : min >= PRAZO_MIN ? s('vencido', true) : s('prazo', false), { fim: g.fim || '' });   // a planilha é do pátio do CGE: aqui não vale
     const f = terminoDe(t, g, agora); if (t.enc) return Object.assign(s('enc', true), f);
     const fase = min >= PRAZO_MIN ? 'vencido' : min >= AVISO_MIN ? 'alerta' : 'prazo';
-    return Object.assign(f.fim ? s('concluido', true) : s(fase, fase === 'vencido'), f, { fase });
+    return Object.assign(f.fim || f.feito ? s('concluido', true) : s(fase, fase === 'vencido'), f, { fase });
   }
 
   /** uma linha por veículo × destino. pend = sem bipe de descarga; falta = a parte dele que já é "expedido e não chegou" */
@@ -243,7 +250,7 @@
     const carregado = desl ? Math.max(pend, p.carregado - sem) : 0;
     const c = { achadas: 0, outra: 0, registro: 0, semVer: 0 };   // achadas = chegaram sem bipe na viagem; do que não chegou: em outra base, com registro no JMS e ainda não procuradas
     for (const g of com) { c.achadas += (g.achou || []).length; if (situacao(t, p, g, agora).fechado) { const x = contar(g); for (const k in x) c[k] += x[k]; } }
-    return { ...c, desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '', deslPlanilha: com.some((g) => g.deslPlanilha) };
+    return { ...c, desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '', deslPlanilha: com.some((g) => g.deslPlanilha), semDesl: com.some((g) => g.semDesl) };
   }
 
   /** soma de um sentido. carregado, recebido, aberto e falta = só veículos deslacrados; semVeic e transito = ainda sem deslacre */
@@ -300,7 +307,7 @@
     return horasSaida < 96 ? idade >= 15 : idade >= 240;
   }
 
-  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, comPlanilha, paraConferir, apareceu, conferir, comConferencia, contar, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
+  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, daPlanilha, deslDaPlanilha, comPlanilha, paraConferir, apareceu, conferir, comConferencia, contar, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ENC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

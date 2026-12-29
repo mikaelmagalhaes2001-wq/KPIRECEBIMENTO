@@ -45,6 +45,14 @@
     if (!p || !p.sit) return ''; const um = (n, h, q) => `<span><small>${n}</small><b>${q && h ? '≤ ' : ''}${curta(h, agora)}</b></span>`;
     return `<span class="ck ${p.sit}"><span class="ckh">${um(p.f === 'planilha' ? 'Check-in no pátio' : 'Check-in JMS', p.h)}${p.sit === 'longe' ? `<span><small>Techis</small><b>a ${p.km} km</b></span>` : um(p.fReal === 'GPS' ? 'GPS da Techis' : 'Chegada Techis', p.real, p.ate)}</span><em>${breve ? dizCurto(p) : diz(p)}</em></span>`;
   }
-  const API = { TOL, LONGE, cabe, daTechis, vale, controle, pego, diz, dizCurto, dura, curta, selo };
+  /** horário escrito na planilha, do jeito que vier: data do Feishu (número), 28/12/2026 14:30, 28/12/26 14h30, 28-12-2026 às 14:30, 28/12 14:30 (o ano que deixa mais perto de hoje) ou 2026-12-28 14:30 */
+  function dataPlanilha(x) {
+    if (typeof x === 'number') return x > 43831 && x < 73051 ? new Date(Math.round((x - 25569) * 86400) * 1e3).toISOString().slice(0, 19).replace('T', ' ') : '';
+    const s = String(x == null ? '' : x).trim(), p = (n) => String(n).padStart(2, '0'), certa = (a, m, d, h, mi) => { const t = new Date(Date.UTC(+a, m - 1, +d, +h, +mi)); return t.getUTCMonth() === m - 1 && t.getUTCDate() === +d && +h < 24 && +mi < 60 ? `${a}-${p(m)}-${p(d)} ${p(h)}:${p(mi)}:00` : ''; };
+    let m = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T]+(\d{1,2})[:h](\d{2})/.exec(s); if (m) return certa(...m.slice(1)); m = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?(?:\s*,|\s+[aà]s)?\s+(\d{1,2})[:h](\d{2})/i.exec(s); if (!m) return '';
+    if (m[3]) return certa(m[3].length === 2 ? '20' + m[3] : m[3], m[2], m[1], m[4], m[5]);
+    const hoje = Date.now(), ano = new Date(hoje).getUTCFullYear(), l = [ano - 1, ano, ano + 1].map((a) => certa(a, m[2], m[1], m[4], m[5])).filter(Boolean); return l.sort((a, b) => Math.abs(ms(a) - hoje) - Math.abs(ms(b) - hoje))[0] || '';
+  }
+  const API = { dataPlanilha, TOL, LONGE, cabe, daTechis, vale, controle, pego, diz, dizCurto, dura, curta, selo };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.CHEGADA = API;
 })(typeof window !== 'undefined' ? window : globalThis);

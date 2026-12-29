@@ -89,7 +89,7 @@ function criarViagens(relogio = Date.now) {
       const fora = !abertas.has(id) && !feitas.has(id), mexeu = v.fim || (v.seguiu && v.saiuCge) || v.deslacre;   // descarregada: continua até o dia seguinte, para o que ela trouxe não sumir da conta. Chegou há mais de um dia e continua lacrada: ainda está no pátio
       if (fora && (mexeu ? diaOp(mexeu) < somaDia(dia, -1) : v.seguiu || (v.chegou && v.chegou < ontem && v.estado !== EM_VIAGEM))) return;
       const planejada = fora && !v.partiu && !v.chegou; if (planejada && !(v.plan && diaOp(v.plan) === dia)) return;
-      out.set(id, Object.assign(v, fora ? { fora: true } : {}, planejada ? { planejada: true } : {}));
+      out.set(id, Object.assign(v, fora ? { fora: true } : {}, planejada ? { planejada: true } : {}, g && g.det && g.det.shipmentDetail ? {} : { semDetalhe: true }));   // semDetalhe: o fim da descarga só vem no detalhe; sem ele não dá para dizer que falta
     });
     for (const id of [...detalhes.keys()]) if (!rs.has(id) || fechadas.has(id)) detalhes.delete(id);
     return { viagens: out, falhas };

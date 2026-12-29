@@ -3,17 +3,20 @@
    caminho são dele (prazos.js, saidas.js), e quando ele leva a base por outro grupo vale ele. Horário do arquivo não sai daqui.
    Vale a regra corrigida que a operação mandou em 25/12/2026 (plano.js, cifrada); a do Feishu (somente leitura) só completa base que falte nela.
    O endereço fica cifrado com o App Secret, que só existe no servidor; FEISHU_DOCAS (opcional) troca por outro. */
-const { createHash, createDecipheriv, createCipheriv, randomBytes } = require('node:crypto'), zlib = require('node:zlib'), PLANO = require('./plano.js'), { criarAcesso, celula, norm, LETRA, tokenPlanilha } = require('./feishu.js');
+const { createHash, createDecipheriv, createCipheriv, randomBytes } = require('node:crypto'), zlib = require('node:zlib'), PLANO = require('./plano.js'), { criarAcesso, celula, norm, LETRA, tokenPlanilha } = require('./feishu.js'), { longe } = require('./colunas.js');
 const CIFRADO = 'B3rj_HOtPIg4hyuTRASm-nMFGXGFNmA5ezumlX0Di6-vmE9mYH0pax02i2HruVBDGiwnl6MZBw';
 const chaveDe = (s) => createHash('sha256').update('docas ' + s).digest();
 const cifrar = (texto, segredo) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', chaveDe(segredo), iv), t = Buffer.concat([c.update(texto, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), t]).toString('base64url'); };
 function decifrar(cifrado, segredo) { try { const b = Buffer.from(cifrado, 'base64url'), d = createDecipheriv('aes-256-gcm', chaveDe(segredo), b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); } catch (_) { return ''; } }
 
 const limpo = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim(), vazio = (s) => !s || /^(-|noinfo|vazio|#n\/a|a definir)$/i.test(s);
-/** grade -> [{ NOMEDACOLUNA: valor }] a partir da linha de cabeçalho que tem todas as colunas pedidas */
+/** a planilha muda: o título vale escrito de outro jeito ou com uma ou duas letras trocadas (como em colunas.js) */
+const TITULOS = { GRUPODEEMBARQUE: /^GRUPOS?(DE|DO)?EMBARQUES?$/, BASEDESTINO: /^(BASES?(DE|DO)?DESTINOS?|DESTINOS?)$/, DOCA: /^(N|NO|NUMERO)?(DA|DE)?DOCAS?(N|NO|NUMERO)?$/, BASEGERAL: /^BASES?(GERAL|GERAIS)$/, GRUPODEEMBARQUECGE: /^GRUPOS?(DE|DO)?EMBARQUES?(DO|NO)?CGE$/, ORIGEM: /^(BASES?(DE)?)?ORIGEM$/ };
+const titulo = (n) => { if (!n || n in TITULOS) return n; const k = Object.keys(TITULOS); return k.find((x) => TITULOS[x].test(n)) || k.find((x) => x.length >= 10 && longe(n, x, 2) <= 2) || n; };
+/** grade -> [{ NOMEDACOLUNA: valor }] a partir da linha de cabeçalho que tem todas as colunas pedidas, onde ela estiver */
 function tabela(grade, pede) {
-  const i = grade.slice(0, 12).findIndex((l) => { const h = l.map(norm); return pede.every((p) => h.includes(p)); }); if (i < 0) return null;
-  const cab = grade[i].map(norm); return grade.slice(i + 1).map((l) => { const o = {}; cab.forEach((n, k) => { if (n && !(n in o)) o[n] = limpo(l[k]); }); return o; });
+  const i = grade.slice(0, 30).findIndex((l) => { const h = l.map((x) => titulo(norm(x))); return pede.every((p) => h.includes(p)); }); if (i < 0) return null;
+  const cab = grade[i].map((x) => titulo(norm(x))); return grade.slice(i + 1).map((l) => { const o = {}; cab.forEach((n, k) => { if (n && !(n in o)) o[n] = limpo(l[k]); }); return o; });
 }
 const igual = (a, b) => norm(a) === norm(b);
 /** junta as duas abas: { bases: { base: { g, gs?, rot? } }, grupos: { grupo: { doca } } }, na ordem das docas. gs = a base está em mais de um grupo na DOCAS E ROTAS; rot = a ROTAS_PLANEJAMENTO diz outro grupo. A aba DOCAS E ROTAS manda; o que falta nela vem da ROTAS_PLANEJAMENTO (grupo ou, sem ele, a base que atende) */
@@ -49,10 +52,12 @@ function completar(certa, feishu) {
 function criarDocas(cfg) {
   const certa = doArquivo(cfg.secret), sp = tokenPlanilha(cfg.planilha || decifrar(CIFRADO, cfg.secret)); if (!sp) return certa && (async () => certa); const { API, pedir, cabecalho } = criarAcesso(cfg);
   const doFeishu = async () => {
-    const headers = await cabecalho(), meta = await pedir(`${API}/sheets/v3/spreadsheets/${sp}/sheets/query`, { headers }), abas = (meta.data && meta.data.sheets) || [], achar = (n) => abas.find((a) => norm(a.title) === n);
+    const headers = await cabecalho(), meta = await pedir(`${API}/sheets/v3/spreadsheets/${sp}/sheets/query`, { headers }), abas = (meta.data && meta.data.sheets) || [], achar = (n) => abas.find((a) => norm(a.title) === n) || abas.find((a) => !a.hidden && longe(norm(a.title), n, 3) <= 3);
     const ler = async (a) => { if (!a) return []; const g = a.grid_properties || {}, f = `${a.sheet_id}!A1:${LETRA(Math.min(g.column_count || 20, 30) - 1)}${Math.min(g.row_count || 400, 1500)}`, j = await pedir(`${API}/sheets/v2/spreadsheets/${sp}/values/${encodeURIComponent(f)}?valueRenderOption=FormattedValue`, { headers }); return ((j.data && j.data.valueRange && j.data.valueRange.values) || []).map((l) => (l || []).map(celula)); };
-    const d = tabela(await ler(achar('DOCASEROTAS')), ['GRUPODEEMBARQUE', 'BASEDESTINO']); if (!d) throw new Error('não achei os grupos de embarque');
-    const p = montar(d, tabela(await ler(achar('ROTASPLANEJAMENTO')), ['BASEGERAL'])); if (!Object.keys(p.bases).length) throw new Error('os grupos de embarque vieram vazios'); return p;
+    // a aba de nome conhecido; mudou de nome, a primeira visível que tem as mesmas colunas
+    const da = async (nome, pede) => { const a = achar(nome), t = a && tabela(await ler(a), pede); if (t) return t; for (const b of abas.filter((x) => x !== a && !x.hidden).slice(0, 8)) { const y = tabela(await ler(b), pede); if (y) return y; } return null; };
+    const d = await da('DOCASEROTAS', ['GRUPODEEMBARQUE', 'BASEDESTINO']); if (!d) throw new Error('não achei os grupos de embarque');
+    const p = montar(d, await da('ROTASPLANEJAMENTO', ['BASEGERAL', 'GRUPODEEMBARQUECGE'])); if (!Object.keys(p.bases).length) throw new Error('os grupos de embarque vieram vazios'); return p;
   };
   return async () => { let f = null; try { f = await doFeishu(); } catch (e) { if (!certa) throw e; } return completar(certa, f); };
 }

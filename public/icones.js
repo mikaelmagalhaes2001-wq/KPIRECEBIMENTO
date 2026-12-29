@@ -39,6 +39,7 @@
     confere: { f: BOLA, a: 'M8 12.300l2.800 2.700L16 9.500' },
     base: { f: 'M4 20.500V8l8-4.500L20 8v12.500z', p: 'M2.500 20.500h19', a: 'M9.500 20.500V14h5v6.500' },
     lancar: { f: PRANCHETA, p: CLIPE, a: 'M12 10.500v6M9 13.500h6' },
+    pda: { f: 'M8.500 2.800h7A1.700 1.700 0 0 1 17.200 4.500v15a1.700 1.700 0 0 1-1.700 1.700h-7a1.700 1.700 0 0 1-1.700-1.700v-15a1.700 1.700 0 0 1 1.700-1.700z', p: 'M10.700 18.200h2.600', a: 'M12 6.800v4.600M12 14.200v.2' },
     checkin: { f: PRANCHETA, p: CLIPE, a: 'M9.700 11.300l4.600 4.600M14.300 11.300l-4.600 4.600' },
     proibido: { f: BOLA, a: 'M6.200 6.200l11.600 11.600' },
     sinal: { f: 'M13.900 10.500a1.900 1.900 0 1 1-3.800 0 1.900 1.900 0 0 1 3.800 0z', p: 'M12 12.400v8.100M8.500 20.500h7', a: 'M7.700 14.500a6 6 0 0 1 0-8M16.300 6.500a6 6 0 0 1 0 8M4.700 17a10 10 0 0 1 0-13M19.300 4a10 10 0 0 1 0 13' },
@@ -68,7 +69,7 @@
     tirar: { f: BOLA, a: 'M8.200 12h7.600' },
     sobe: { p: 'M6 15l6-6 6 6' }, desce: { p: 'M6 9l6 6 6-6' }, volta: { p: 'M19.500 12H5M11 5.800 4.800 12l6.200 6.200' }, menu: { p: 'M4 7h16M4 17h16M4 12h16' }
   };
-  const SINAL = { '⭐': 'prioridade', '🗓': 'data', '🔔': 'lancar', '⛔': 'proibido', '📡': 'sinal', '📍': 'pino', '🚚': 'adiantado', '⏳': 'descarga', '🏁': 'espera', '⏰': 'atraso', '📵': 'checkin', '📦': 'expedido', '✎': 'corrigir', '⚖': 'diferenca', '≠': 'corrigir' };
+  const SINAL = { '⭐': 'prioridade', '🗓': 'data', '🔔': 'lancar', '⛔': 'proibido', '📡': 'sinal', '📍': 'pino', '🚚': 'adiantado', '⏳': 'descarga', '🏁': 'espera', '⏰': 'atraso', '📵': 'checkin', '📲': 'pda', '📦': 'expedido', '✎': 'corrigir', '⚖': 'diferenca', '≠': 'corrigir' };
   const Icone = (nome) => { const d = D[nome] || D.alerta; return `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${['f', 'p', 'a'].map((k) => (d[k] ? `<path class="${k}" d="${d[k]}"/>` : '')).join('')}</svg>`; };
   /** o desenho do módulo para a aba do navegador: o mesmo do menu, em branco no quadrado vermelho da marca, com traço mais grosso porque aparece com 16 px. Vai pronto em icons/aba-<nome>.svg */
   Icone.aba = (nome) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.5" fill="#D0202E"/><g transform="translate(2.400 2.400) scale(.8)" fill="none" stroke="#fff" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round">${['f', 'p', 'a'].map((k) => (D[nome][k] ? `<path${k === 'f' ? ' fill="#fff" fill-opacity=".25"' : ''} d="${D[nome][k]}"/>` : '')).join('')}</g></svg>`;

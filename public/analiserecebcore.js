@@ -126,19 +126,14 @@
   }
   // ---------- planilha do Feishu ----------
   /** data da planilha: número de série do Excel ou texto. Só hora, sem dia, não serve (não dá para saber de que dia é) */
-  function dataPlanilha(x) {
-    if (typeof x === 'number') { if (!(x > 43831 && x < 73051)) return ''; return new Date(Math.round((x - 25569) * 864e5)).toISOString().slice(0, 19).replace('T', ' '); }
-    const s = txt(x); let m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})/.exec(s);
-    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')} ${m[4].padStart(2, '0')}:${m[5]}:00`;
-    m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/.exec(s); return m ? `${m[1]} ${m[2]}:00` : '';
-  }
-  /** linhas da aba REC (C = ID VIAGEM, N = CHECK-IN, O = DESLACRE, T = TÉRMINO DESCARGA) -> Map id -> { chegada, deslacre, fim }.
+  const dataPlanilha = H.dataPlanilha;
+  /** linhas da aba REC (C = ID VIAGEM, N = CHECK-IN, O = DESLACRE, T = TÉRMINO DESCARGA) -> Map id -> { chegada, deslacre, fim, feito? }. feito = STATUS (A) FINALIZADO, com ou sem a hora do término.
       Linha repetida com o horário vazio não apaga a preenchida */
   function horarios(rec) {
     const m = new Map();
     for (const o of rec || []) {
-      const id = txt(o.C).toUpperCase(), n = { chegada: dataPlanilha(o.N), deslacre: dataPlanilha(o.O), fim: dataPlanilha(o.T) }; if (!id || !(n.chegada || n.deslacre || n.fim)) continue;
-      const x = m.get(id) || {}; m.set(id, { chegada: n.chegada || x.chegada || '', deslacre: n.deslacre || x.deslacre || '', fim: n.fim || x.fim || '' });
+      const id = txt(o.C).toUpperCase(), n = { chegada: dataPlanilha(o.N), deslacre: dataPlanilha(o.O), fim: dataPlanilha(o.T) }, feito = /FINALIZ|CONCLU/i.test(txt(o.A)); if (!id || !(n.chegada || n.deslacre || n.fim || feito)) continue;
+      const x = m.get(id) || {}; m.set(id, Object.assign({ chegada: n.chegada || x.chegada || '', deslacre: n.deslacre || x.deslacre || '', fim: n.fim || x.fim || '' }, feito || x.feito ? { feito: true } : {}));
     }
     return m;
   }

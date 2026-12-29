@@ -5,6 +5,13 @@ const { criarModulos } = require('../servidor/modulos.js'), semmov = require('..
 class Falha extends Error { constructor(s, m) { super(m); this.status = s; } }
 const passa = () => new Promise((ok) => setTimeout(ok, 5)), HOJE = '2026-03-10 09:00:00';
 
+test('bipes do mesmo segundo ficam sempre na mesma ordem, venha como vier do JMS: chega, descarrega, ensaca, carrega, expede, problema', () => {
+  const { emOrdem } = require('../servidor/empate.js'), h = '2026-12-26 08:00:00', b = (scanType, scanDate = h, extra = {}) => ({ scanDate, scanType, inputDept: 'MG CGE', ...extra });
+  const l = [b('Bipe de pacote problemático'), b('bipe de expedição'), b('Digitalização de carregamento'), b('Encomenda inserida em lote'), b('Digitalização de descarga', h, { scanEmp: 'B' }), b('Digitalização de descarga', h, { scanEmp: 'A' }), b('Chegadas ao centro'), b('Digitalização de descarga', '2026-12-26 07:59:59')], certo = [7, 6, 5, 4, 3, 2, 1, 0].map((i) => l[i]);
+  for (let i = 0; i < 40; i++) assert.deepEqual(l.map((x) => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]).sort(emOrdem), certo);
+  const E = require('../servidor/mod/extravios.js'), r = [l[6], l[4]]; assert.deepEqual([r, r.slice().reverse()].map((x) => E.rastrear(x.sort(emOrdem), '').tipo), ['descarga', 'descarga'], 'o último bipe não troca de nome a cada leitura');
+});
+
 test('motor: lê cada dia uma vez, não relê se o JMS não mudou, e a tela inicial não passa na frente', async () => {
   let t = 1e6, marca = 'a', valor = 2; const lidos = [], m = { nome: 'x', periodo: { max: 5, padrao: () => ['2026-03-08', '2026-03-09'] }, marca: async () => marca, ler: async (_, dia) => { lidos.push(dia); return { dia, n: valor }; }, partes: { p: async (_, dia) => { lidos.push('p' + dia); return { ok: 1 }; } }, adiantar: ['p'], precisa: (aba) => (aba === 'p' ? ['p'] : []), montar: ({ dias, aba }) => ({ frase: 'f', cards: [{ t: 'n', v: dias.reduce((s, d) => s + d.abrir().n, 0) }], blocos: aba === 'p' ? dias.map((d) => d.abrir('p').ok) : [] }) };
   const M = criarModulos({ api: null, agora: () => HOJE, relogio: () => t, lista: [m] }, Falha);
