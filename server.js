@@ -6,10 +6,12 @@ if (process.env.RENDER && !process.env.MALLOC_ARENA_MAX && typeof process.execve
   try { process.execve(process.execPath, [process.execPath, '--max-old-space-size=300', '--max-semi-space-size=8', ...process.argv.slice(1)], { ...process.env, ...AJUSTE }); } catch (e) { console.log('Partida sem o ajuste de memória: ' + e.message); }
 }
 const { criarServidor } = require('./servidor/app.js');
+require('./servidor/escapou.js').proteger();
 try { process.loadEnvFile(); } catch (_) { /* sem .env: valem as variáveis da hospedagem */ }
 
 const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: secret, FEISHU_PLANILHA: planilha, TECHIS_USUARIO: usuarioTechis, TECHIS_SENHA: senhaTechis, TV_CHAVE: chaveTv, MAPBOX_TOKEN: mapbox, FEISHU_DOCAS: docas } = process.env, porta = Number(process.env.PORT) || 3000;
 const srv = criarServidor({ appId, secret, planilha, usuarioTechis, senhaTechis, chaveTv, mapbox, docas, aquecer: true, vigiar: true, passar: true, publico: process.env.RENDER_EXTERNAL_URL });
+srv.on('error', (e) => { console.log('Não abriu a porta ' + porta + ': ' + e.code); process.exit(1); });
 // a publicação nova recebe da que está no ar o que ela já leu (servidor/passagem.js); sem ninguém no ar, desiste em segundos
 srv.passar(process.env.RENDER_EXTERNAL_URL).finally(() => srv.listen(porta, () => {
   console.log('KPI Recebimento em http://localhost:' + porta);

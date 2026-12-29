@@ -19,6 +19,12 @@ test('vigia: quem depende de duas espera a primeira volta das duas', async () =>
   await passa(); await passa(); assert.equal(n, 0, 'b ainda está lendo'); pronta = true; await passa(); await passa(); assert.equal(n, 1);
 });
 
+test('erro que ninguém tratou: o processo não cai, e só o lugar no código aparece', () => {
+  const { proteger, escapados } = require('../servidor/escapou.js'), P = new (require('node:events'))(), log = console.log, dito = []; proteger(P); assert.deepEqual(escapados(), {}); console.log = (x) => dito.push(x);
+  try { P.emit('unhandledRejection', Object.assign(new Error('pacote 888000000001'), { stack: 'Error: pacote 888000000001\n    at x (/srv/servidor/curva.js:80:7)' })); P.emit('uncaughtException', null); } finally { console.log = log; }
+  assert.deepEqual(escapados(), { escapados: { n: 2, onde: 'sem lugar' } }); assert.deepEqual(dito, ['Erro não tratado em servidor/curva.js:80', 'Erro não tratado em sem lugar']);
+});
+
 test('vigia: falha não para o resto e fica anotada', async () => {
   let t = 1e6, n = 0; const v = criarVigia([{ nome: 'x', cada: 5e3, volta: async () => { n++; throw new Error('JMS fora do ar'); } }], { pode: () => true, relogio: () => t }); v.olhar(); await respira(); assert.equal(v.ver().x.falhas, 1); assert.match(v.ver().x.erro, /fora do ar/);
   t += 10e3; v.olhar(); await respira(); assert.equal(n, 1); t += 6e3; v.olhar(); await respira(); assert.equal(n, 2, 'tenta de novo depois de 15 s');
