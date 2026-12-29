@@ -57,13 +57,17 @@ const semAcesso = (json) => !!json && json.code === 403;
 const recusou = (status, json, msg) => status === 401 || status === 403 || (json && json.code === 401) || TOKEN_RUIM.test(msg);
 class Falha extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
-/** arquivos de public/ na memória: só existe o que foi achado aqui, então nenhum caminho escapa da pasta */
+/** arquivos de public/ na memória: só existe o que foi achado aqui, então nenhum caminho escapa da pasta.
+    O endereço de cada .js e .css numa página leva a versão do conteúdo (?v=): o aparelho e a rede de entrega guardam o arquivo de vez, e quem abre todo dia só pede a página e os dados. Mudou o arquivo, muda o endereço */
 function carregarArquivos() {
-  const m = new Map();
+  const m = new Map(), selo = (corpo) => createHash('sha256').update(corpo).digest('hex').slice(0, 20);
   for (const e of fs.readdirSync(PUBLICO, { recursive: true, withFileTypes: true })) {
     if (!e.isFile() || !TIPOS[path.extname(e.name)]) continue;
     const arq = path.join(e.parentPath, e.name), corpo = fs.readFileSync(arq), tipo = TIPOS[path.extname(e.name)];
-    m.set('/' + path.relative(PUBLICO, arq).split(path.sep).join('/'), { corpo, tipo, gz: tipo === 'image/png' ? null : zlib.gzipSync(corpo), etag: '"' + createHash('sha256').update(corpo).digest('hex').slice(0, 20) + '"' });
+    m.set('/' + path.relative(PUBLICO, arq).split(path.sep).join('/'), { corpo, tipo, gz: tipo === 'image/png' ? null : zlib.gzipSync(corpo), etag: '"' + selo(corpo) + '"' });
+  }
+  for (const [c, a] of m) if (c.endsWith('.html')) {
+    const x = a.corpo.toString('utf8').replace(/\b(src|href)="([^"?#:]+\.(?:js|css))"/g, (tudo, k, ref) => { const f = m.get(path.posix.resolve(path.posix.dirname(c), ref)); return f ? `${k}="${ref}?v=${f.etag.slice(1, -1)}"` : tudo; }); a.corpo = Buffer.from(x); a.gz = zlib.gzipSync(a.corpo); a.etag = '"' + selo(a.corpo) + '"';
   }
   for (const [c, a] of [...m]) if (c.endsWith('/index.html')) m.set(c.slice(0, -'index.html'.length), a);
   return m;
@@ -187,11 +191,12 @@ function criarServidor(op = {}) {
   }
   /** só tempos e consumo, para saber quanto a hospedagem aguenta: em /saude, sem dado nenhum da operação */
   let cpu = { em: Date.now(), uso: process.cpuUsage(), pc: 0 }; const medida = () => { const t = Date.now(); if (t - cpu.em > 5e3) { const u = process.cpuUsage(cpu.uso); cpu = { em: t, uso: process.cpuUsage(), pc: Math.round((u.user + u.system) / (t - cpu.em)) / 10 }; } const m = process.memoryUsage(); return { ligado: Math.round(process.uptime()), memoria: Math.round(m.rss / 1048576), heap: Math.round(m.heapUsed / 1048576), cpu: cpu.pc, tarefas: Object.fromEntries(Object.entries(vigia.ver()).map(([k, { erro, em, ...x }]) => [k, Object.assign(x, { ha: em ? Math.round((Date.now() - em) / 1000) : null })])) }; };
-  function arquivo(req, res, caminho) {
+  /** v = a versão pedida: só o endereço com a versão certa pode ser guardado de vez. Na troca de servidor, um pode receber o endereço do outro */
+  function arquivo(req, res, caminho, v) {
     const a = arquivos.get(caminho);
     if (!a && arquivos.has(caminho + '/')) return res.writeHead(308, Object.assign({ Location: caminho + '/' }, SEGURANCA)).end();
     if (!a) return res.writeHead(404, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, SEGURANCA)).end('Página não encontrada');
-    const h = Object.assign({ 'Content-Type': a.tipo, 'Cache-Control': /^\/(lib|icons)\//.test(caminho) ? 'public, max-age=604800' : 'no-cache', ETag: a.etag, Vary: 'Accept-Encoding' }, SEGURANCA);
+    const h = Object.assign({ 'Content-Type': a.tipo, 'Cache-Control': v && v === a.etag.slice(1, -1) ? 'public, max-age=31536000, immutable' : /^\/(lib|icons)\//.test(caminho) ? 'public, max-age=604800' : 'no-cache', ETag: a.etag, Vary: 'Accept-Encoding' }, SEGURANCA);
     if (req.headers['if-none-match'] === a.etag) return res.writeHead(304, h).end();
     const gz = a.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || ''); if (gz) h['Content-Encoding'] = 'gzip';
     const corpo = gz ? a.gz : a.corpo; h['Content-Length'] = corpo.length;
@@ -286,7 +291,7 @@ function criarServidor(op = {}) {
         const dados = consulta.corpo ? await lerCorpo(req) : u.searchParams, r = token === SISTEMA ? await cofre.usar((t) => jms(consulta, dados, t, agente), (x) => recusou(x.status, x.json, x.json && x.json.code !== 1 ? String(x.json.msg || '') : '') || semAcesso(x.json), consulta.url) : await jms(consulta, dados, token, agente);
         return responder(req, res, r.status, enxugar(r, consulta.campos));
       }
-      arquivo(req, res, u.pathname);
+      arquivo(req, res, u.pathname, u.searchParams.get('v'));
     } catch (e) {
       if (!(e instanceof Falha)) console.error('erro inesperado:', e && String(e.stack || e.message).split('\n').slice(0, 3).join(' | '));
       if (!res.headersSent) responder(req, res, e instanceof Falha ? e.status : 500, JSON.stringify({ erro: e instanceof Falha ? e.message : 'erro no servidor da página' }));

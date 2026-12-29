@@ -36,7 +36,7 @@ test('a página está no menu e na página principal, usa o visual e o token do 
   const r = await fetch(base + '/' + PASTA), t = await r.text(); assert.equal(r.url, base + '/' + PASTA + '/'); assert.match(t, /Produtividade · CGE/); assert.match(r.headers.get('x-robots-tag'), /noindex/);
   for (const f of ['menu.js', 'index.html']) assert.ok(fs.readFileSync(path.join(PUB, f), 'utf8').includes('/' + PASTA + '/'), f);
   assert.match(fs.readFileSync(path.join(PUB, 'inicio.js'), 'utf8'), /Prontos\.pegar\('prod', 4,/, 'o quadro do Início vem pronto do servidor, também no celular');
-  for (const f of ['/menu.css', '/tokenjms.js', '/icones.js', '/menu.js']) assert.ok(t.includes(`"${f}"`), f); assert.doesNotMatch(t, /type="password"|exceljs/i, 'o token é colado na janela do menu, a mesma de todas as páginas');
+  for (const f of ['/menu.css', '/tokenjms.js', '/icones.js', '/menu.js']) assert.ok(t.includes(`"${f}?v=`), f); assert.doesNotMatch(t, /type="password"|exceljs/i, 'o token é colado na janela do menu, a mesma de todas as páginas');
   const ids = new Set([...t.matchAll(/ id="([^"]+)"/g)].map((x) => x[1])), tela = fs.readFileSync(path.join(PUB, PASTA, 'tela.js'), 'utf8'); for (const x of tela.matchAll(/ id="([\w]+)"/g)) ids.add(x[1]);
   for (const x of tela.matchAll(/\$\('(\w+)'\)/g)) assert.ok(ids.has(x[1]) || /^t[123]$/.test(x[1]), 'a tela procura #' + x[1]);
   const Icone = {}; vm.runInNewContext(fs.readFileSync(path.join(PUB, 'icones.js'), 'utf8'), Object.assign(Icone, { window: Icone, document: { addEventListener() {}, querySelectorAll: () => [] } })); for (const x of (t + tela).matchAll(/data-ico="(\w+)"|\bic\('(\w+)'\)/g)) assert.ok(Icone.Icone.nomes.includes(x[1] || x[2]), 'ícone ' + (x[1] || x[2]));
