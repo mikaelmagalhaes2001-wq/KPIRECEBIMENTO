@@ -43,6 +43,18 @@ test('motor: a tela é montada uma vez só e guardada comprimida; muda de hora s
   t += 60e3; hora = '2026-03-10 09:01:00'; M.volta(); await passa(); await passa(); const b = JSON.parse(M.ver('x').texto); assert.deepEqual([b.lidoEm, b.v, b.tela.blocos, vezes], [hora, v, [7], 1]);
 });
 
+test('motor: a aba de abertura não espera a parte pesada: abre com o que já foi lido inteiro, diz quanto falta e se completa sozinha', async () => {
+  let solta, anda; const m = { nome: 'x', periodo: { vivo: true }, marca: async () => 'a', ler: async () => ({ n: 7 }), partes: { p: (_, __, avisar) => { anda = avisar; avisar(0, 100); return new Promise((ok) => { solta = ok; }); } }, precisa: () => ['p'], parcial: ['', 'geral'], montar: ({ dias, parcial }) => ({ frase: 'f', cards: [{ t: 'n', v: dias[0].abrir().n }], blocos: parcial ? ['lendo', parcial.pct] : [dias[0].abrir('p').ok] }) };
+  const M = criarModulos({ api: null, agora: () => HOJE, relogio: () => 1e6, lista: [m] }, Falha), ve = (o) => { const r = M.ver('x', o); return r.texto ? JSON.parse(r.texto) : r; }; assert.equal(ve().pronta, false, 'sem o dia lido, nada'); await passa(); await passa();
+  const a = ve(); await passa(); assert.deepEqual([a.pronta, a.tela.cards[0].v, a.tela.blocos], [true, 7, ['lendo', 0]]); assert.equal(ve({ aba: 'outra' }).pronta, false, 'as outras abas esperam'); assert.equal(ve({ aba: 'geral', f: { turno: 'T1' } }).pronta, false, 'com filtro também'); assert.equal(ve({ aba: 'geral', quieto: true }).pronta, false);
+  anda(43, 100); assert.deepEqual(ve().tela.blocos, ['lendo', 40]); solta({ ok: 1 }); await passa(); await passa(); const b = ve({ v: a.v }); assert.deepEqual([b.pronta, b.igual, b.tela.blocos], [true, undefined, [1]]);
+});
+
+test('falta de bipe: enquanto lê cada pacote, os números do relatório do JMS já aparecem e são os mesmos do fim', () => {
+  const F = require('../servidor/mod/faltas.js'), dia = '2026-03-08', of = { base: 1000, rec: 20, exp: 5 }, abrir = () => ({ of, l: [], faltam: 0 });
+  for (const [m, n] of [[F.recebimento, 20], [F.expedicao, 5]]) { const x = { dias: [{ dia, abrir: (p) => (p ? { l: [], V: {} } : abrir()) }], aba: '', f: {}, de: dia, ate: dia, agora: HOJE }, a = m.montar({ ...x, parcial: { pct: 35 } }), b = m.montar(x); assert.deepEqual(a.cards, b.cards); assert.deepEqual(a.abas, b.abas); assert.equal(a.cards.find((c) => c.v === n).v, n); assert.match(a.blocos[0].l[1], /Cruzando dados: .*35% lido no JMS/); assert.deepEqual(a.filtros, []); }
+});
+
 test('motor: conferir se mudou não espera a leitura longa dos outros', async () => {
   let t = 1e6, solta, vezes = 0, marca = 'a', lidas = 0; const curto = { nome: 'curto', periodo: { vivo: true }, marca: async () => { vezes++; return marca; }, ler: async () => ++lidas, montar: () => ({ frase: 'f' }) }, longo = { nome: 'longo', periodo: { max: 5, padrao: () => ['2026-03-07', '2026-03-09'] }, marca: async () => 'a', ler: () => new Promise((ok) => { solta = ok; }), montar: () => ({ frase: 'g' }) };
   const M = criarModulos({ api: null, agora: () => HOJE, relogio: () => t, lista: [curto, longo] }, Falha); M.ver('curto'); await passa(); await passa(); assert.equal(vezes, 1); M.ver('longo'); await passa(); assert.equal(M.estado().lendo, 2);
