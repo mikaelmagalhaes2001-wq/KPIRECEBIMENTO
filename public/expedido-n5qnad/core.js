@@ -176,6 +176,11 @@
     }
     return out;
   }
+  /** quem não tinha chegado e acabou de ser bipado na descarga do CGE passa a chegado agora, sem esperar a próxima procura. bipou(remessa, desde) = hora do bipe ou ''. Devolve quantos */
+  function apareceu(t, c, bipou) {
+    let n = 0; for (const p of t.pernas) for (const g of p.grupos) { const m = ehCGE(g.destino) && c.b[norm(g.destino)]; if (m) for (const i of g.itens) { const v = m[i[0]], h = v && v[0] !== 'c' && i[2] ? bipou(i[0], i[2]) : ''; if (h) { m[i[0]] = ['c', h]; n++; } } }
+    if (n) c.n = (c.n || 0) + 1; return n;
+  }
   /** procura tudo, em lotes. o = { viagens (sem a conferência), sabe: Map id -> c, pedir(base, l) -> { remessa: resposta }, gravar(id, c), vale(), avancou(falta) }. Devolve quantos lotes falharam */
   async function conferir(o) {
     const fila = []; let falhas = 0; for (const t of o.viagens) for (const { base, l } of paraConferir(t, o.sabe.get(t.id), Date.now())) for (let i = 0; i < l.length; i += LOTE) fila.push({ id: t.id, base, l: l.slice(i, i + LOTE) });
@@ -295,7 +300,7 @@
     return horasSaida < 96 ? idade >= 15 : idade >= 240;
   }
 
-  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, comPlanilha, paraConferir, conferir, comConferencia, contar, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
+  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, comPlanilha, paraConferir, apareceu, conferir, comConferencia, contar, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ENC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

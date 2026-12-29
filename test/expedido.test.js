@@ -52,6 +52,13 @@ test('o que a viagem mostra sem descarga é procurado no histórico: quem tem ou
   assert.deepEqual(E.paraConferir(t, sabe.get('V1'), Date.now()).length, 0, 'recém-conferida'); assert.equal(E.paraConferir(t, sabe.get('V1'), Date.now() + 7 * 3600e3)[0].l.length, 98); const emDescarga = { ...t, pernas: [{ ...t.pernas[0], grupos: [{ ...t.pernas[0].grupos[0], fim: '', deslacre: E.agoraBR(Date.now() - 3600e3) }] }] }; assert.deepEqual(E.paraConferir(emDescarga, null, Date.now()), [], 'veículo ainda descarregando não é conferido');
 });
 
+test('quem não tinha chegado e acabou de ser bipado na descarga do CGE vira chegado na hora, sem nova procura no JMS', () => {
+  const D = '2026-12-23 ', i = (n) => ['P' + n, '', D + '04:00:00', 'MG CGE', 'X'], t = { id: 'V1', pernas: [{ dir: 'chega', grupos: [{ destino: 'MG CGE', itens: [i(1), i(2), i(3)] }] }, { dir: 'sai', grupos: [{ destino: 'MG CHV', itens: [i(2)] }] }] }, falta = () => ['', '', '', ''];
+  const c = { b: { MGCGE: { P1: ['c', D + '09:00:00'], P2: falta() }, MGCHV: { P2: falta() } }, em: {}, n: 1 }, pedidos = [], bipou = (b, desde) => { pedidos.push([b, desde]); return D + '15:20:00'; };
+  assert.equal(E.apareceu(t, c, bipou), 1); assert.deepEqual(pedidos, [['P2', D + '04:00:00']], 'só quem já foi procurado e não chegou, e só no que vem para cá'); assert.deepEqual([c.b.MGCGE.P2, c.b.MGCHV.P2, c.n], [['c', D + '15:20:00'], falta(), 2]);
+  assert.equal(E.apareceu(t, c, bipou), 0); assert.equal(c.n, 2, 'nada mudou: a tela não refaz a conta'); c.b.MGCGE.P2 = falta(); assert.equal(E.apareceu(t, c, () => ''), 0);
+});
+
 test('a consulta de chegada passa pelo servidor só com token e com pedido bem formado', async () => {
   const pede = async (corpo, token = TOKEN) => { const r = await fetch(base + '/api/chegou', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { authToken: token }) }, body: JSON.stringify(corpo) }); return [r.status, await r.json()]; }, id = '888' + String(Math.floor((Date.now() - 8 * 3600e3) / 5e3)).padStart(11, '0'), um = [[id, '2026-01-01 04:00:00']];
   const [s, { r }] = await pede({ base: 'MG CGE', l: um }); assert.equal(s, 200); assert.equal(r[id][0], 'c'); const corpo = falso.pedidos.at(-1).corpo; assert.deepEqual([corpo.billType, corpo.bilNos], [1, [id]]); assert.equal((await pede({ base: 'XX NADA', l: um }))[1].r[id][0], 'o', 'para outro destino, o mesmo pacote só apareceu em outra base');

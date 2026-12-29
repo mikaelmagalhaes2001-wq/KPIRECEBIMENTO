@@ -89,6 +89,8 @@ function criarRecebidos(bipes, relogio = Date.now, listas = new Map(), primeira 
       const br = R.agoraBR(relogio()), agora = ms(br), hoje = R.diaOp(br), d = abrir(hoje), o = abrir(R.somaDia(hoje, -1)), falta = (x) => inicios(x, agora).filter((t) => !x.blocos.has(t) && agora - t > 60e3).length, de = inicios(d, agora).length + inicios(o, agora).length + 1;
       return { em, lidos: [de - falta(d) - falta(o) - (d.pronto ? 0 : 1), de], dias: Object.fromEntries([d, o].filter((x) => x.pronto).map((x) => [x.dia, resumo(x, x === d ? porContar(d, o) : undefined)])) };
     },
+    /** hora do 1º bipe de descarga deste pacote no CGE depois de `desde`, ontem ou hoje; '' = nenhum. Sai da memória: o Expedido e não chegou sabe na hora que o pacote apareceu */
+    bipou(b, desde) { const n = numero(b); for (const k of [...dias.keys()].sort()) { const d = dias.get(k), x = d.p.get(n); if (x !== undefined && quando(d, x) > desde) return quando(d, x); } return ''; },
     /** pacotes bipados neste dia que já estavam no CGE: a Produtividade os tira da conta dela sem precisar ler o dia anterior */
     /** todos os veículos com bipe de descarga no dia, também os que só trouxeram pacote já recebido antes (a TV não os conta; a lista da Produtividade mostra) */
     veiculos: (dia) => { const d = dias.get(dia); return d ? d.vs.filter(Boolean) : []; },
