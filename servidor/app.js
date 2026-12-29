@@ -144,7 +144,7 @@ function criarServidor(op = {}) {
   }
 
   /** término da descarga de cada viagem no controle de pátio: só completa o que o JMS não tem. A planilha falhou? Vale a última leitura */
-  let fins = null; const lerFins = async () => { if (!lerREC) return new Map(); try { fins = new Map([...horarios((await planilha()).linhas)].filter(([, x]) => x.fim).map(([id, x]) => [id, x.fim])); } catch (e) { if (!fins) throw e; } return fins; };
+  let fins = null; const lerFins = async () => { if (!lerREC) return new Map(); try { fins = new Map([...horarios((await planilha()).linhas)].filter(([, x]) => x.fim || x.feito).map(([id, x]) => [id, x.fim + (x.feito ? '|F' : '')])); } catch (e) { if (!fins) throw e; } return fins; };
 
   /** relatório de bipes: 100 linhas por página e milhares de páginas por dia, então só segue o que a tela usa */
   function enxugar({ json, texto }, campos) {

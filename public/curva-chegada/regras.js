@@ -2,7 +2,7 @@
 /* CURVA DE CHEGADA, as contas. Sem tela e sem rede: a página e os testes usam o mesmo arquivo. Tudo vem do JMS (servidor/curva.js), menos fimP. Horas em texto, no horário de Brasília.
    v = viagem lida: { id, st, o: origem, t: 'D' destino CGE | 'P' só para no CGE | 'S' linha secundária, plan, cheg, desl, fim, fimP, sai, car, fora, dc, b1, prev, certo }
      plan  "Horário planejado de chegada" no CGE            cheg  "Tempo real de chegada"           desl  deslacre        fim  "Hora de término do descarregamento da operação"
-     fimP  TÉRMINO DESCARGA do controle de pátio, só quando o JMS não tem o fim (de 544 viagens recebidas em 30 dias, 373 não tinham: contadas na chegada, 104 caíam no dia errado)
+     fimP  TÉRMINO DESCARGA do controle de pátio, só quando o JMS não tem o fim (de 544 viagens recebidas em 30 dias, 373 não tinham: contadas na chegada, 104 caíam no dia errado). Com '|F' no fim: STATUS FINALIZADO lá
      sai   "Saída" do CGE (só quem segue viagem)            car   bipados no carregamento           fora  descarregados em paradas antes do CGE
      certo carga com destino CGE, contada pacote a pacote, de quem passou por outra base antes de terminar aqui
      dc    bipados na descarga no CGE                       b1    1º bipe de descarga no CGE        prev  carga com destino CGE de quem ainda vai parar aqui */
@@ -19,10 +19,11 @@
     const ch = v.cheg || v.desl || prova, por = v.cheg ? 'jms' : v.desl ? 'deslacre' : ch ? 'bipe' : '', abriu = v.desl > ch ? v.desl : ch;
     /* recebida quando a descarga termina, como na TV: o término da operação no JMS; sem ele, o do controle de pátio (antes do deslacre ou no futuro é erro de digitação) e a saída do CGE de quem segue viagem.
        Sem nenhum continua descarregando. Depois de 4 dias ninguém mais vai lançar: vale o deslacre. O JMS não fecha a linha secundária: nela vale o fim do prazo de 5 h da descarga já bipada */
-    const digitado = v.fimP && ch && v.fimP <= agora && entre(v.desl || ch, v.fimP) >= -TOL_FIM ? v.fimP : '', saiu = v.sai && !(v.desl > v.sai) ? v.sai : '';
-    const rec = v.fim || digitado || saiu || (ch && (v.t === 'S' ? (conc || v.dc > 0) && entre(ch, agora) >= DESCARGA_MIN : (conc || metade) && entre(abriu, agora) >= SEM_FIM_MIN) ? abriu : ''), de = v.desl || (rec ? ch : '') || (prova && ch);
+    const [fimP, fechP] = (v.fimP || '').split('|'), digitado = fimP && ch && fimP <= agora && entre(v.desl || ch, fimP) >= -TOL_FIM ? fimP : '', saiu = v.sai && !(v.desl > v.sai) ? v.sai : '';
+    const semHora = fechP && ch ? abriu : '';   // finalizado no controle de pátio sem a hora do término: já não está no pátio, como na TV; vale o deslacre ou, sem ele, a chegada
+    const rec = v.fim || digitado || saiu || semHora || (ch && (v.t === 'S' ? (conc || v.dc > 0) && entre(ch, agora) >= DESCARGA_MIN : (conc || metade) && entre(abriu, agora) >= SEM_FIM_MIN) ? abriu : ''), de = v.desl || (rec ? ch : '') || (prova && ch);
     const q = v.t === 'P' ? (rec || !v.prev ? v.dc : Math.max(v.prev, v.dc)) : v.certo !== undefined ? carga : carga || (ch ? v.dc : 0);
-    return Object.assign({}, v, { ch, por, de, rec, q, real: rec ? ch || rec : '', fonteFim: !rec ? '' : v.fim ? 'jms' : digitado ? 'patio' : saiu ? 'saida' : 'prazo', estado: rec ? (conc ? 'Concluído' : 'Descarga finalizada') : de ? 'Descarregando' : ch ? 'No pátio' : conc ? 'Concluído' : ESTADOS[v.st] || 'Planejado', desvio: ch && v.plan ? Math.round(entre(v.plan, ch) / 6) / 10 : null });
+    return Object.assign({}, v, { ch, por, de, rec, q, real: rec ? ch || rec : '', fonteFim: !rec ? '' : v.fim ? 'jms' : digitado ? 'patio' : saiu ? 'saida' : semHora ? 'semHora' : 'prazo', estado: rec ? (conc ? 'Concluído' : 'Descarga finalizada') : de ? 'Descarregando' : ch ? 'No pátio' : conc ? 'Concluído' : ESTADOS[v.st] || 'Planejado', desvio: ch && v.plan ? Math.round(entre(v.plan, ch) / 6) / 10 : null });
   }
   const noPeriodo = (s, de, ate) => !!s && dia(s) >= de && dia(s) <= ate, toca = (x, de, ate) => [x.plan, x.ch, x.de, x.rec].some((s) => noPeriodo(s, de, ate));
   /** ficou de antes: já estava no pátio quando o período começou, ou era para ter chegado antes e continua na estrada. Planejada que nunca saiu e não tem pacote não é atraso: é viagem que não aconteceu. Aberta há mais de 7 dias do plano também não: ficou esquecida no JMS */

@@ -146,7 +146,7 @@ Planejado × realizado do CGE, por dia e hora a hora, por origem, embarque, base
 |---|---|
 | Viagens | Gestão de transporte primário (com o CGE como destino ou parada) e secundário (destino CGE), sem as canceladas e sem as que saem daqui |
 | Planejado e chegada | Detalhe da viagem, parada 53102: `plannedArrivalTime` e `actualArrivalTime`; sem chegada, `unlockTime`; em viagem concluída ou secundária sem os dois, o 1º bipe de descarga, se já tem 10% da carga |
-| Recebido | Fim da descarga na operação (`optUnloadEndTime`); sem ele, o TÉRMINO DESCARGA da planilha do pátio; sem os dois, a saída do CGE de quem segue viagem. Sem nenhum, o caminhão continua em descarga (linha secundária, que o JMS não fecha: 5 h do 1º bipe; viagem já concluída no JMS: depois de 4 dias). Nunca antes do deslacre |
+| Recebido | Fim da descarga na operação (`optUnloadEndTime`); sem ele, o TÉRMINO DESCARGA da planilha do pátio; sem os dois, a saída do CGE de quem segue viagem ou, com o STATUS FINALIZADO na planilha, o deslacre. Sem nenhum, o caminhão continua em descarga (linha secundária, que o JMS não fecha: 5 h do 1º bipe; viagem já concluída no JMS: depois de 4 dias). Nunca antes do deslacre |
 | Pacotes | Bipes de carregamento menos os que desceram antes; sem bipe na origem, os de descarga; em quem só para aqui, os descarregados no CGE. Viagem aberta usa o total da lista, porque o resumo do JMS atrasa horas |
 | Embarque, base, SC-SC e SC-DC | Lista de carregamento, pacote a pacote, pela unidade de destino. O embarque da base é o da Ordem de descarga (`/api/tv/grupos`), e SC-SC é o MG CHV |
 | Sacas, em sacas e batido | Digitalização de descarga no CGE: lotes diferentes, pacotes com lote e pacotes sem lote, cada um uma vez |
