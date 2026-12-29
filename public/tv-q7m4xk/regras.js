@@ -77,6 +77,8 @@
     const desl = (j && j.deslacre) || (x && x.desl); if (desl) return { h: desl, f: 'deslacre', ate: true };
     return { h: '', f: '' };
   }
+  /** check-in feito com o caminhão longe (GPS de até 30 min, a mais de 50 km): não chegou. Devolve os km, ou 0. c = chegadaDe */
+  function checkinLonge(c, t, agora) { const d = c.h && c.f !== 'Techis' && t && t.pos && entre(t.pos.em, agora) <= SINAL_VELHO_MIN ? (t.pos.lat === undefined ? t.pos.km : km(t.pos, CGE)) : 0; return d > LONGE_KM ? Math.round(d) : 0; }
   /** check-in e rastreador lado a lado (chegada.js) */
   function controleDe(x, j, t, agora, c) {
     const { saiu, teto } = limites(x, j, t, agora), d = H.daTechis(t && t.chegadas, saiu, teto), p = t && t.pos && t.situacao !== 'fim' ? { em: t.pos.em, km: km(t.pos, CGE) } : null;
@@ -168,8 +170,7 @@
       const s = situar(x, j, b, agora); v.sitP = x ? x.sit : ''; v.fimP = v.fim; v.contada = contada !== null; Object.assign(v, s); v.ini = (j && j.deslacre) || v.ini || (s.sit === 'descg' && b ? (b.doca || b).ini : '');   // a descarga começa no deslacre, como no KPI
       v.saiu = (j && j.saiu) || (t && t.saiu) || ''; v.partiu = v.sit === 'cancel' ? false : v.sit !== 'viaj' && v.sit !== 'outro' && v.sit !== 'problema' ? true : j ? !!j.partiu : t && t.situacao === 'viagem' ? true : v.sit === 'viaj';
       v.prevP = v.prev; v.prevJ = qj; const pronta = qj !== null && (saiu(v) || !v.prevP); v.prev = pronta ? qj : v.prevP; v.prevF = pronta ? 'JMS' : v.prevP ? 'planilha' : ''; v.outra = !v.prev && (d.outras || {})[id] || null; v.exp = (d.naoChegou || {})[id] || null;   // ainda carregando na origem: a contagem do JMS sobe, vale a planilha
-      // check-in feito com o caminhão longe: não chegou (GPS de até 30 min, a mais de 50 km)
-      const recente = t && t.pos && entre(t.pos.em, agora) <= SINAL_VELHO_MIN, longe = recente ? km(t.pos, CGE) : 0, aberta = v.sit === 'viaj' || v.sit === 'outro' || v.sit === 'problema'; v.checkinLonge = aberta && c.h && c.f !== 'Techis' && longe > LONGE_KM ? Math.round(longe) : 0;
+      const recente = t && t.pos && entre(t.pos.em, agora) <= SINAL_VELHO_MIN, longe = recente ? km(t.pos, CGE) : 0, aberta = v.sit === 'viaj' || v.sit === 'outro' || v.sit === 'problema'; v.checkinLonge = aberta ? checkinLonge(c, t, agora) : 0;
       v.chegou = v.checkinLonge ? '' : c.h; v.fonte = v.checkinLonge ? '' : c.f; v.ate = !!c.ate;
       v.naFila = v.sit === 'patio' || (aberta && !!v.chegou && !(j && (j.seguiu || j.fim))); if (v.naFila) v.partiu = true;   // chegou e a planilha ainda diz VIAJANDO ou PLANEJADO (ou nem tem a viagem): está no pátio do mesmo jeito
       if (fora && j.planejada && !v.chegou && !comPlanejadas && !(v.prev > 0)) return;   // só no JMS e ainda na origem: conta desde o primeiro pacote carregado (veículo do dia)
@@ -361,6 +362,6 @@
     return [...m.values()];
   }
 
-  const API = { CEDO_BIPES, cedoDe, partesDe, situar, bipeDesde, DOCA_BIPES, semPda, carga, controleDe, acabou, fimDe, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, previsao, juntar, conta, classe, saiu, pertence, cartoes, aCaminho, agoraNoCge, fila, daCHV, foraDaPlanilha, cruzar, conhecem, durar, alertas };
+  const API = { CEDO_BIPES, cedoDe, partesDe, situar, bipeDesde, DOCA_BIPES, semPda, carga, controleDe, acabou, fimDe, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, checkinLonge, previsao, juntar, conta, classe, saiu, pertence, cartoes, aCaminho, agoraNoCge, fila, daCHV, foraDaPlanilha, cruzar, conhecem, durar, alertas };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.TV = API;
 })(typeof window !== 'undefined' ? window : globalThis);

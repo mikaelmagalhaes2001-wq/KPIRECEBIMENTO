@@ -12,6 +12,14 @@ test('chegada: JMS, depois deslacre, depois o bipe de descarga, e bipe solto nã
   x = ver('E', { st: 4, dc: 60, b1: D + ' 06:00:00' }); assert.deepEqual([x.ch, x.por, x.rec, x.estado], [D + ' 06:00:00', 'bipe', '', 'Descarregando'], 'concluída no JMS não quer dizer descarregada'); assert.equal(ver('F', { st: 4, dc: 5, b1: D + ' 06:00:00' }).ch, '', 'menos de 10% da carga');
 });
 
+test('atraso e adiantamento: o plano do JMS contra a chegada da Techis; o check-in fica guardado ao lado', () => {
+  const v = (cg, mais) => ver('T', Object.assign({ plan: D + ' 08:00:00', cheg: D + ' 07:50:00', cg }, mais)); let x = v([D + ' 08:40:00', 'Techis']); assert.deepEqual([x.ch, x.por, x.cheg, x.desvio, C.noHorarioDe(x), C.semHora(x)], [D + ' 08:40:00', 'techis', D + ' 07:50:00', 0.7, false, false], 'fez o check-in antes de chegar: atrasou');
+  x = v([D + ' 06:00:00', 'Techis'], { cheg: D + ' 08:30:00' }); assert.deepEqual([x.desvio, C.noHorarioDe(x)], [-2, true], 'check-in feito tarde não é atraso'); assert.match(C.situacao(x), /^Chegou no horário ou antes \(Techis\)$/);
+  x = v(['', 'longe', 180]); assert.deepEqual([x.ch, x.estado], ['', 'Em trânsito']); assert.equal(C.situacao(x), 'Check-in feito a 180 km daqui: ainda não chegou'); assert.equal(v(['', '']).ch, '');
+  x = v([D + ' 09:00:00', 'deslacre'], { cheg: '' }); assert.deepEqual([x.por, x.de, x.estado, C.semHora(x)], ['deslacre', D + ' 09:00:00', 'Descarregando', true], 'deslacre lançado só no controle de pátio'); assert.equal(v(undefined, { desl: D + ' 07:00:00' }).ch, D + ' 07:00:00', 'check-in depois do deslacre é impossível');
+  x = v(['', ''], { plan: D + ' 20:00:00', prev: D + ' 21:10:00' }); assert.equal(C.preve(x), 70, 'a Techis prevê: deve atrasar'); assert.deepEqual([C.noDiaDe(x, D, D, AG).sit, C.vaoAtrasar(C.doDia([x], D, D, AG))], ['A caminho, deve atrasar', ' · 1 deve atrasar']); assert.equal(C.preve(v([D + ' 08:40:00', 'Techis'], { prev: D + ' 09:00:00' })), null); assert.equal(C.doDia([v([D + ' 08:40:00', 'Techis'])], D, D, AG).atrasadas.ids, 1);
+});
+
 test('recebida só quando a descarga termina: JMS, depois o controle de pátio, depois a saída; sem nenhum, continua descarregando', () => {
   const r = (m) => { const x = ver('R', Object.assign({ st: 4, cheg: '2026-03-09 22:00:00', desl: D + ' 07:00:00' }, m)); return [x.rec, x.fonteFim, x.estado]; };
   assert.deepEqual(r({ fim: D + ' 09:00:00', fimP: D + ' 09:20:00', sai: D + ' 10:00:00' }), [D + ' 09:00:00', 'jms', 'Concluído']); assert.deepEqual(r({ fimP: D + ' 09:20:00', sai: D + ' 10:00:00' }), [D + ' 09:20:00', 'patio', 'Concluído']); assert.deepEqual(r({ sai: D + ' 10:00:00' }), [D + ' 10:00:00', 'saida', 'Concluído']);
@@ -90,6 +98,15 @@ test('servidor: lê só o que passa pelo CGE, com o total que não atrasa, e nã
   const n = conta['tmsShipment/traceDetail']; await s.viagens(api, { de: D, ate: D, tenho: {} }); assert.equal(conta['tmsShipment/traceDetail'], n, 'segunda pessoa aproveita a leitura');
   const v = await ate(() => s.viagens(api, { de: '2026-03-02', ate: '2026-03-02', tenho: {} }), (r) => r.pronta), f = v.v.find((x) => x.id === 'AB5'); assert.equal(f.firme, 1); const outro = jms(), s2 = criarCurva(() => AG), w = await ate(() => s2.viagens(outro.api, { de: '2026-03-02', ate: '2026-03-02', tenho: { AB5: f.s } }), (r) => r.pronta); assert.deepEqual(w.iguais, ['AB5']); assert.ok(!w.v.some((x) => x.id === 'AB5'));
   const g = await ate(() => s.viagens(api, { de: '2026-03-04', ate: '2026-03-04', guarda: true }), (r) => r.pronta); assert.equal(g.v.find((x) => x.id === 'AB5').firme, 1, 'para o aparelho guardar e não fazer ler de novo');
+});
+
+test('servidor: a chegada é a da TV e do KPI; pergunta à Techis só por quem eles não têm, e sem ela não trava', async () => {
+  const tem = { AB1: { x: null, j: null, t: { chegadas: [D + ' 05:20:00'], fim: true }, saiu: '2026-03-09 20:00:00' }, AB5: { t: null, saiu: '' } }, pedidos = [], rastro = (id) => tem[id] || {}; let cai = false;
+  const op = { rastro, techis: async (ids) => { pedidos.push(...ids); if (cai) throw new Error('a Techis respondeu 500'); return { AB3: { chegadas: [D + ' 08:50:00'], fim: false }, AB5: { chegadas: ['2026-03-02 03:00:00'], fim: true } }; }, fonte: () => ({ em: 5, erro: '' }) }, { api } = jms(), s = criarCurva(() => AG, Date.now, op);
+  const j = await ate(() => s.viagens(api, { de: D, ate: D }), (r) => r.pronta), q = (id) => C.ver(j.v.find((v) => v.id === id), AG); assert.deepEqual([q('AB1').ch, q('AB1').por, q('AB1').cheg], [D + ' 05:20:00', 'techis', D + ' 07:00:00']); assert.deepEqual([q('AB3').ch, q('AB3').por], [D + ' 08:50:00', 'techis']); assert.deepEqual(pedidos, ['AB3'], 'quem a TV ou o KPI já têm não é perguntado'); assert.deepEqual(j.techis, { em: 5, erro: '' }); assert.deepEqual(s.chegada('AB1'), { plan: D + ' 08:00:00', cheg: D + ' 07:00:00' }, 'o prazo oficial segue com a hora do JMS');
+  const v = await ate(() => s.viagens(api, { de: '2026-03-02', ate: '2026-03-02' }), (r) => r.pronta), f = v.v.find((x) => x.id === 'AB5'), w = await ate(() => s.viagens(api, { de: '2026-03-02', ate: '2026-03-02', tenho: { AB5: f.s } }), (r) => r.pronta); assert.deepEqual([w.iguais, w.cgs], [['AB5'], { AB5: ['2026-03-02 03:00:00', 'Techis'] }], 'a que o aparelho guarda também recebe a chegada');
+  cai = true; const s2 = criarCurva(() => AG, Date.now, op), k = await ate(() => s2.viagens(api, { de: D, ate: D }), (r) => r.pronta && r.techis.erro), z = k.v.find((x) => x.id === 'AB3'); assert.deepEqual(z.cg, [D + ' 09:05:00', 'JMS'], 'com a Techis fora do ar vale o check-in'); assert.equal(k.techis.erro, 'a Techis respondeu 500');
+  const novo = criarCurva(() => AG, Date.now, op); for (const x of s.sair()) novo.entrar(x); pedidos.length = 0; cai = false; await ate(() => novo.viagens(api, { de: D, ate: D }), (r) => r.pronta); assert.deepEqual(pedidos, [], 'passa adiante o que a Techis já respondeu');
 });
 
 test('servidor: carga por base e descarga pacote a pacote, cada um uma vez', async () => {

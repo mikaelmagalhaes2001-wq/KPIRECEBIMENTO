@@ -233,7 +233,9 @@ function criarTv(op, Falha) {
   function descarregados() { if (!fontes.jms.em) return []; if (!versao) montar(); const agora = agoraBR(), hoje = R.diaOp(agora), dias = [hoje, R.somaDia(hoje, -1)]; return R.juntar(JSON.parse(texto), agora).filter((v) => ID.test(v.id) && R.acabou(v) && dias.some((d) => R.pertence(v, d, 'DIA', hoje))).map((v) => v.id); }
   /** finalizados no PDA com a descarga ainda em curso: para o Expedido, o que falta deles ainda não é "não chegou" */
   function descendo() { if (!fontes.jms.em) return []; if (!versao) montar(); return R.juntar(JSON.parse(texto), agoraBR()).filter((v) => v.cedo && v.cedo.segue).map((v) => v.id); }
-  return { atualizar: montar, descarregados, descendo, tratar, recomecar, jaEstavam, velhasDe, nomesDoDia, bipou, passagem, vigiar, leituraDeAgora, ordemDeAgora };
+  /** o que se sabe da chegada de uma viagem, para a Curva usar a mesma regra: linha do controle de pátio, viagem do JMS e resposta da Techis (null = a TV não acompanha) */
+  function rastro(id) { const p = dados.prontas.get(id); return { x: dados.planilha.get(id) || null, j: dados.jms.get(id) || null, t: comGps(id) || (p ? { achou: p.achou, situacao: 'fim', chegadas: p.chegadas, pos: null, km: null, eta: '' } : null) }; }
+  return { atualizar: montar, rastro, fonteTechis: () => ({ em: fontes.techis.em, erro: fontes.techis.erro }), descarregados, descendo, tratar, recomecar, jaEstavam, velhasDe, nomesDoDia, bipou, passagem, vigiar, leituraDeAgora, ordemDeAgora };
 }
 
 module.exports = { criarTv };

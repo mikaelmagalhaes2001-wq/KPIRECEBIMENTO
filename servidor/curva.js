@@ -3,15 +3,17 @@
      viagens  lista de viagens primárias que passam pelo CGE e secundárias com destino CGE (blocos de 10 dias pela saída planejada), e de cada uma as paradas e o resumo de bipes
      cargas   para onde vai cada pacote que a viagem traz: totais por base, contados na lista de carregamento
      descargas o que foi bipado na descarga no CGE: sacas (lotes), pacotes em saca, batido e totais por base
+   CHEGADA (29/12/2026: "deve usar o planejamento mais o techis em caso de atraso ou adiantamento"): o plano é o do JMS e a hora em que o caminhão chegou é a da regra única do sistema, com a mesma função da TV (chegadaDe):
+   Techis; sem ela, o check-in do JMS; depois o controle de pátio, o GPS e o deslacre. O que a Techis respondeu já está guardado pela TV e pelo KPI; aqui só se pergunta a ela por quem nenhum dos dois tem.
    O resumo de bipes do JMS atrasa horas numa viagem que ainda está carregando ou descarregando (medido em 26/12/2026: 1.684 no resumo, 2.136 na lista): nas viagens abertas vale o total da lista.
    Um lê, todos aproveitam. Viagem concluída há mais de 5 dias não muda mais: o aparelho que já a tem manda só a assinatura dela, e ela não é lida de novo. */
-const { createHash } = require('node:crypto'), { BASE } = require('../public/analiserecebcore.js'), { txt, num, soma, somaDia } = require('../public/tv-q7m4xk/regras.js'), { periodo, semHtml } = require('./viagens.js'), { cargaPorBase, inteira, pre, SACA } = require('./cargas.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), CONTAS = require('../public/curva-chegada/regras.js');
-const BLOCO = 10, ANTES = 10, FIRME_DIAS = 5, PARALELO = 6, PESADAS = 2, ESPERA = 2500, INTERESSE = 40e3, MAX_PESADAS = 900, MIN = 60e3, CANCELADA = 5, CONCLUIDA = 4;
+const { createHash } = require('node:crypto'), { BASE } = require('../public/analiserecebcore.js'), R = require('../public/tv-q7m4xk/regras.js'), { txt, num, soma, somaDia } = R, { periodo, semHtml } = require('./viagens.js'), { cargaPorBase, inteira, pre, SACA } = require('./cargas.js'), { PRIMARIA, SECUNDARIA } = require('./descargas.js'), CONTAS = require('../public/curva-chegada/regras.js');
+const BLOCO = 10, ANTES = 10, FIRME_DIAS = 5, PARALELO = 6, PESADAS = 2, ESPERA = 2500, INTERESSE = 40e3, MAX_PESADAS = 900, MIN = 60e3, IDS_TECHIS = 20, CANCELADA = 5, CONCLUIDA = 4;
 const VALE_BLOCO = MIN, VALE_BLOCO_VELHO = 30 * MIN, VELHA = 10 * MIN, DESISTE = 3;   // leitura com mais de 10 min não conta como feita: quem abre a página espera a nova
 const DIA = 864e5, nBloco = (d) => Math.floor(Date.parse(d + 'T00:00:00Z') / DIA / BLOCO), diaDe = (n) => new Date(n * DIA).toISOString().slice(0, 10), dormir = (t) => new Promise((ok) => setTimeout(ok, t));
 
 const linha = (r, sec) => {
-  const o = { id: txt(r.shipmentNo).toUpperCase(), sec, st: Number(r.shipmentState), de: txt(r.startCode), para: txt(r.endCode), o: semHtml(r.startName), plan: txt(r.plannedArrivalTime), cheg: txt(r.actualArrivalTime), desl: txt(r.actualUnlockTime) || txt(r.unlockTime) };
+  const o = { id: txt(r.shipmentNo).toUpperCase(), sec, st: Number(r.shipmentState), de: txt(r.startCode), para: txt(r.endCode), o: semHtml(r.startName), plan: txt(r.plannedArrivalTime), cheg: txt(r.actualArrivalTime), desl: txt(r.actualUnlockTime) || txt(r.unlockTime), saiu: txt(r.actualDepartureTime) };
   o.s = createHash('sha256').update(JSON.stringify(['3', o.st, o.plan, o.cheg, o.desl, num(r.scanMainWaybillNum), txt(r.updateTime)])).digest('hex').slice(0, 10); return o;
 };
 const interessa = (r) => r.st !== CANCELADA && r.de !== BASE && (!r.sec || r.para === BASE), ultima = (r) => [r.plan, r.cheg, r.desl].sort().pop() || '';
@@ -49,8 +51,9 @@ async function lerDescarga(api, id, sec) {
 }
 
 const { emPedacos } = require('./passagem.js');
-/** agoraDe() = hora de Brasília em texto. api(consulta, dados) devolve o "data" do JMS e estoura com status 401 se o token não vale */
-function criarCurva(agoraDe, relogio = Date.now) {
+/** agoraDe() = hora de Brasília em texto. api(consulta, dados) devolve o "data" do JMS e estoura com status 401 se o token não vale.
+    rastro(id) = o que a TV e o KPI já sabem da viagem: { x: linha do controle de pátio, j: viagem da TV, t: resposta da Techis, saiu }; techis(ids) = pergunta à Techis; fonte() -> { em, erro } da última leitura dela. Sem rastro (testes), a chegada é a do JMS */
+function criarCurva(agoraDe, relogio = Date.now, { rastro = null, techis = null, fonte = () => ({ em: 0, erro: '' }) } = {}) {
   const blocos = new Map(), lidas = new Map(), fila = new Map(), falhas = new Map(), pesos = new Map(), filaP = new Map(), filaC = new Map(); let api = null, barrado = null;
   const barrou = (e) => { if (e.status === 401) barrado = e; return e.status === 401; };
   /** trabalha uma fila enquanto houver alguém com a página aberta esperando por ela */
@@ -70,6 +73,23 @@ function criarCurva(agoraDe, relogio = Date.now) {
     pesos.delete(x.k); pesos.set(x.k, Object.assign({}, g, { k: x.t, em: relogio() })); for (const k of pesos.keys()) { if (pesos.size <= MAX_PESADAS) break; pesos.delete(k); }
   });
   const umaLinha = async (id) => { for (const b of blocos.values()) { const r = (b.l || []).find((x) => x.id === id); if (r) return r; } throw new Error('viagem fora do período aberto'); };
+  // ---------- chegada ----------
+  const tcs = new Map(); let pedindo = null, tcErro = '', tcDescansa = 0;   // tcs: id -> { em, t }, só de quem a TV e o KPI não têm
+  const achar = (id) => { const m = rastro(id) || {}, g = tcs.get(id); return m.t || !g ? m : Object.assign({}, m, { t: g.t }); };
+  /** pergunta à Techis em segundo plano. Quem ela não respondeu fica como sem hora, e é perguntado de novo dali a pouco */
+  function perguntar(ids) {
+    if (pedindo || !ids.length || relogio() < tcDescansa) return;
+    pedindo = (async () => { for (let i = 0; i < ids.length; i += IDS_TECHIS) { const l = ids.slice(i, i + IDS_TECHIS), o = await techis(l); for (const id of l) { const x = o[id] || {}; tcs.delete(id); tcs.set(id, { em: relogio(), t: { chegadas: x.chegadas || [], fim: !!x.fim, pos: x.pos || null } }); } } tcErro = ''; })()
+      .catch((e) => { tcErro = String((e && e.message) || e); tcDescansa = relogio() + MIN; }).finally(() => { pedindo = null; });
+    for (const id of tcs.keys()) { if (tcs.size <= 2500) break; tcs.delete(id); }
+  }
+  const velhaT = (g, f) => relogio() - g.em > (g.t.chegadas.length ? (g.t.fim ? 360 : 10) : f ? 60 : 1) * MIN;
+  /** [hora, fonte, km] da chegada de v; ['', 'longe', km] = fez o check-in e o rastreador o mostra na estrada; ['', ''] = ninguém diz que chegou. prev = previsão rastreada de quem ainda vem */
+  function chegou(v, saiu, agora) {
+    const m = achar(v.id), j = Object.assign({}, m.j, { saiu: m.saiu || saiu || '', deslacre: v.desl, chegou: v.cheg, plan: v.plan, fim: v.fim }), t = m.t || null, c = R.chegadaDe(m.x || null, j, t, agora);
+    const longe = !v.dc && /^(viaj|outro|problema)$/.test(R.situar(m.x || null, j, null, agora).sit) ? R.checkinLonge(c, t, agora) : 0; if (longe) return { cg: ['', 'longe', longe] };
+    const e = !c.h && m.j ? R.previsao(v, j, t, agora) : null; return Object.assign({ cg: [c.h, c.f] }, e && R.rastreada(e) && !e.vencida && { prev: e.h });
+  }
   const desistiu = (k) => { const g = falhas.get(k); if (g && g.n >= DESISTE && relogio() - g.em > 5 * MIN) falhas.delete(k); return (falhas.get(k) || { n: 0 }).n >= DESISTE; };
 
   function garantir(tipo, n, hoje) {
@@ -88,14 +108,21 @@ function criarCurva(agoraDe, relogio = Date.now) {
     const feitas = bl.filter(pronto).length, base = { agora, de, ate, listas: [feitas, bl.length], erro: (bl.find((b) => b.erro && !pronto(b)) || {}).erro || '' }; if (feitas < bl.length) return Object.assign(base, { pronta: false, lidas: [0, 0] });
     const rs = new Map(); for (const b of bl) for (const r of b.l) rs.set(r.id, r);
     const l = [...rs.values()].filter((r) => !(ultima(r) < somaDia(de, -FIRME_DIAS) && r.st === CONCLUIDA && ultima(r))).sort((a, b) => (a.plan < b.plan ? 1 : -1)), iguais = [], alvo = [];   // concluída bem antes do período: nada dela cai aqui
-    for (const r of l) if (firme(r, agora) && tenho[r.id] === r.s) iguais.push(r.id); else alvo.push(r);
+    for (const r of l) if (firme(r, agora) && tenho[r.id] === r.s && (r.para === BASE || lidas.has(r.id))) iguais.push(r.id); else alvo.push(r);
     const boa = (r) => { const g = lidas.get(r.id); return !!g && ((g.s === r.s && firme(r, agora)) || relogio() - g.em < VELHA + validade(r, g.v, agora)); };   // mudou no JMS: relê já, e até lá vale a leitura de instantes atrás
     for (const r of alvo) { const g = lidas.get(r.id); if (desistiu(r.id) || (g && g.s === r.s && relogio() - g.em < validade(r, g.v, agora))) continue; const f = fila.get(r.id) || { k: r.id }; f.r = r; f.ate = relogio() + INTERESSE; fila.set(r.id, f); }
     andar(); const falta = () => alvo.filter((r) => !boa(r) && !desistiu(r.id)).length; while (falta() && !barrado && Date.now() - t0 < ESPERA) await dormir(80); cair();
     const n = falta(), sem = alvo.filter((r) => !boa(r) && desistiu(r.id)).map((r) => r.id); if (n) return Object.assign(base, { pronta: false, lidas: [alvo.length - n - sem.length, alvo.length], erro: [...falhas.values()].filter((x) => x.n < DESISTE).map((x) => x.msg).pop() || '' });
-    const em = Math.min(...bl.filter((b) => b.novo).map((b) => b.em), relogio()), vs = []; for (const r of alvo) { const g = lidas.get(r.id), f = firme(r, agora); if (!g || !boa(r)) continue; if (!g.v) { if (f && guarda) vs.push({ id: r.id, s: r.s, firme: 1, nada: 1, plan: ultima(r) }); continue; } const { l: _, rota: __, falta, ...v } = g.v; if (falta) { const k = 'q:' + r.id, y = filaC.get(k) || filaC.set(k, { k, id: r.id }).get(k); y.ate = relogio() + INTERESSE; } if (!v.fim && fins.has(r.id)) v.fimP = fins.get(r.id); if (!CONTAS.doPeriodo(CONTAS.ver(v, agora), de, ate) && !(f && guarda)) continue; vs.push(f && !falta ? Object.assign(v, { firme: 1 }) : v); } andarC();
+    // a chegada na Techis de quem já saiu da origem e mexe no período (com um dia de folga: ela pode mudar o dia). Com a Techis fora do ar a página não espera: vale o check-in, e a tela diz
+    const cgs = {}, nua = (r) => { const g = lidas.get(r.id); return g ? g.v : { id: r.id, st: r.st, t: r.sec ? 'S' : 'D', plan: r.plan, cheg: r.cheg, desl: r.desl, fim: '', sai: '', car: 0, fora: 0, dc: 0, b1: '' }; };
+    if (rastro && techis) {
+      const querem = l.filter((r) => { const v = !r.sec && nua(r); return v && (r.st >= 3 || v.cheg || v.desl || v.dc) && CONTAS.doPeriodo(CONTAS.ver(v, agora), somaDia(de, -1), somaDia(ate, 1)); }).map((r) => [r.id, firme(r, agora)]).filter(([id]) => !(rastro(id) || {}).t), semT = () => querem.filter(([id]) => !tcs.has(id)).length;
+      if (querem.length) { perguntar(querem.filter(([id, f]) => !tcs.has(id) || velhaT(tcs.get(id), f)).map((x) => x[0])); while (semT() && pedindo && Date.now() - t0 < ESPERA) await dormir(80); if (semT() && pedindo) return Object.assign(base, { pronta: false, lidas: [alvo.length, alvo.length], techis: { feito: querem.length - semT(), de: querem.length, erro: '' } }); }
+    }
+    const ig = new Set(iguais); if (rastro) for (const r of l) if (ig.has(r.id)) { const v = nua(r); if (v) cgs[r.id] = chegou(v, r.saiu, agora).cg; }
+    const em = Math.min(...bl.filter((b) => b.novo).map((b) => b.em), relogio()), vs = []; for (const r of alvo) { const g = lidas.get(r.id), f = firme(r, agora); if (!g || !boa(r)) continue; if (!g.v) { if (f && guarda) vs.push({ id: r.id, s: r.s, firme: 1, nada: 1, plan: ultima(r) }); continue; } const { l: _, rota: __, falta, ...v } = g.v; if (falta) { const k = 'q:' + r.id, y = filaC.get(k) || filaC.set(k, { k, id: r.id }).get(k); y.ate = relogio() + INTERESSE; } if (!v.fim && fins.has(r.id)) v.fimP = fins.get(r.id); if (rastro) Object.assign(v, chegou(v, r.saiu, agora)); if (!CONTAS.doPeriodo(CONTAS.ver(v, agora), de, ate) && !(f && guarda)) continue; vs.push(f && !falta ? Object.assign(v, { firme: 1 }) : v); } andarC();
     for (const id of lidas.keys()) { if (lidas.size <= 2500) break; lidas.delete(id); }
-    return Object.assign(base, { pronta: true, em, lidas: [alvo.length, alvo.length], v: vs, iguais, fins: Object.fromEntries(iguais.filter((id) => fins.has(id)).map((id) => [id, fins.get(id)])), sem });
+    return Object.assign(base, { pronta: true, em, lidas: [alvo.length, alvo.length], v: vs, iguais, cgs, techis: rastro && !techis ? { em: 0, erro: 'Techis desligada no servidor' } : tcErro ? { em: fonte().em, erro: tcErro } : fonte(), fins: Object.fromEntries(iguais.filter((id) => fins.has(id)).map((id) => [id, fins.get(id)])), sem });
   }
 
   /** c e d = [[id, assinatura]]: cargas e descargas que faltam na página. Volta o que já dá, em até 2,5 s; o resto segue sendo lido enquanto alguém perguntar */
@@ -106,11 +133,11 @@ function criarCurva(agoraDe, relogio = Date.now) {
     const o = { c: {}, d: {}, faltam: falta(), sem: quer.filter((x) => !boa(x) && desistiu(x.k)).map((x) => x.k) }; for (const x of quer) if (boa(x)) { const { em: _, k: __, ...g } = pesos.get(x.k); o[x.tipo][x.id] = Object.assign(g, { k: x.t }); } return o;
   }
   return { viagens, detalhes,
-    /** a chegada planejada e a real de uma viagem que veio para o CGE, como o JMS a tem, ou null (expedir.js) */
+    /** a chegada planejada e a real de uma viagem que veio para o CGE, como o JMS a tem, ou null (expedir.js): o prazo oficial do JMS é contado com a hora dele, e não com a da Techis */
     chegada(id) { const g = lidas.get(id); return (g && g.v && { plan: g.v.plan, cheg: g.v.cheg }) || null; },
     /* passagem.js: listas do JMS, viagens lidas e pesos */
-    *sair() { for (const [k, b] of blocos) if (b.l) yield { bloco: [k, { em: b.em, l: b.l, p: null, erro: '' }] }; for (const l of emPedacos(lidas, 200)) yield { lidas: l }; for (const l of emPedacos(pesos, 200)) yield { pesos: l }; },
-    entrar(x) { if (x.bloco) blocos.set(...x.bloco); for (const [k, v] of x.lidas || []) lidas.set(k, v); for (const [k, v] of x.pesos || []) pesos.set(k, v); } };
+    *sair() { for (const [k, b] of blocos) if (b.l) yield { bloco: [k, { em: b.em, l: b.l, p: null, erro: '' }] }; for (const l of emPedacos(lidas, 200)) yield { lidas: l }; for (const l of emPedacos(pesos, 200)) yield { pesos: l }; if (tcs.size) yield { tcs }; },
+    entrar(x) { if (x.bloco) blocos.set(...x.bloco); for (const [k, v] of x.lidas || []) lidas.set(k, v); for (const [k, v] of x.pesos || []) pesos.set(k, v); for (const [k, v] of x.tcs || []) tcs.set(k, v); } };
 }
 
 module.exports = { criarCurva, lerViagem, lerDescarga, linha, firme };

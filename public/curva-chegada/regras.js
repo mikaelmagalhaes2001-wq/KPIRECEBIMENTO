@@ -1,8 +1,11 @@
 'use strict';
-/* CURVA DE CHEGADA, as contas. Sem tela e sem rede: a página e os testes usam o mesmo arquivo. Tudo vem do JMS (servidor/curva.js), menos fimP. Horas em texto, no horário de Brasília.
+/* CURVA DE CHEGADA, as contas. Sem tela e sem rede: a página e os testes usam o mesmo arquivo. O plano e os pacotes vêm do JMS (servidor/curva.js); a chegada, da Techis e, sem ela, do JMS (cg). Horas em texto, no horário de Brasília.
    O dia é o da operação: das 22:00 da véspera às 21:59, com os turnos T3, T1 e T2 (dia.js); hora a hora, a primeira coluna é a das 22h.
+   ATRASO E ADIANTAMENTO (29/12/2026: "deve usar o planejamento mais o techis em caso de atraso ou adiantamento"): plano do JMS contra a chegada que vale no sistema inteiro.
    v = viagem lida: { id, st, o: origem, t: 'D' destino CGE | 'P' só para no CGE | 'S' linha secundária, plan, cheg, desl, fim, fimP, sai, car, fora, dc, b1, certo }
-     plan  "Horário planejado de chegada" no CGE            cheg  "Tempo real de chegada"           desl  deslacre        fim  "Hora de término do descarregamento da operação"
+     cg    [hora, fonte, km] da chegada pela regra única (chegadaDe, em tv-q7m4xk/regras.js): Techis, JMS (check-in), planilha (controle de pátio), GPS ou deslacre; 'longe' = fez o check-in a km daqui e ainda não chegou; ['', ''] = não chegou
+     prev  hora em que a Techis prevê a chegada de quem ainda vem
+     plan  "Horário planejado de chegada" no CGE            cheg  "Tempo real de chegada" (check-in) desl  deslacre        fim  "Hora de término do descarregamento da operação"
      fimP  TÉRMINO DESCARGA do controle de pátio, só quando o JMS não tem o fim (de 544 viagens recebidas em 30 dias, 373 não tinham: contadas na chegada, 104 caíam no dia errado). Com '|F' no fim: STATUS FINALIZADO lá
      sai   "Saída" do CGE (só quem segue viagem)            car   bipados no carregamento           fora  descarregados em paradas antes do CGE
      certo carga com destino CGE, contada pacote a pacote, de quem passou por outra base antes de terminar aqui e de quem para aqui e segue viagem
@@ -14,15 +17,24 @@
   /** posição do turno em TURNOS */
   const turno = (s) => TURNOS.indexOf(D.turno(s));
 
+  const DE_ONDE = { Techis: 'techis', JMS: 'jms', planilha: 'patio', GPS: 'gps', deslacre: 'deslacre' };
+  /** contada sem a hora da chegada: pelo deslacre ou pelo 1º bipe */
+  const semHora = (x) => !x.ch || x.por === 'deslacre' || x.por === 'bipe';
+  /** minutos entre o plano e a previsão da Techis de quem ainda vem (positivo = deve atrasar), ou null */
+  const preve = (x) => (!x.ch && x.prev && x.plan ? Math.round(entre(x.plan, x.prev)) : null);
+  const TOL_PREV = 3;
+  /** no prazo pelo plano, mas a Techis prevê a chegada depois dele: em palavras, para o cartão ('' = nenhuma). r = doDia */
+  const vaoAtrasar = (r) => { const n = r.noPrazo.viagens.filter((x) => preve(x) > TOL_PREV).length; return n ? ` · ${n} ${n === 1 ? 'deve' : 'devem'} atrasar` : ''; };
   /** as datas e o volume que valem em cada viagem, numa regra só */
   function ver(v, agora) {
     const conc = v.st === CONCLUIDO, carga = v.certo !== undefined ? v.certo : Math.max(0, v.car - v.fora), metade = carga > 0 && v.dc >= METADE * carga, prova = v.b1 && v.dc > 0 && v.dc >= PROVA * (carga || v.dc) && (conc || v.t === 'S' || metade) ? v.b1 : '';   // bipe solto no CGE em viagem que nem saiu da origem não é chegada; metade da carga descarregada aqui é, mesmo que o JMS siga dizendo "em trânsito"
-    const ch = v.cheg || v.desl || prova, por = v.cheg ? 'jms' : v.desl ? 'deslacre' : ch ? 'bipe' : '', abriu = v.desl > ch ? v.desl : ch;
+    const h = v.cg ? v.cg[0] : v.cheg && !(v.desl && entre(v.desl, v.cheg) > 1) ? v.cheg : '';   // sem cg (Techis desligada): o check-in, que depois do deslacre é impossível
+    const ch = h || v.desl || prova, por = h ? (v.cg ? DE_ONDE[v.cg[1]] || 'jms' : 'jms') : v.desl ? 'deslacre' : ch ? 'bipe' : '', abriu = v.desl > ch ? v.desl : ch;
     /* recebida quando a descarga termina, como na TV: o término da operação no JMS; sem ele, o do controle de pátio (antes do deslacre ou no futuro é erro de digitação) e a saída do CGE de quem segue viagem.
        Sem nenhum continua descarregando. Depois de 4 dias ninguém mais vai lançar: vale o deslacre. O JMS não fecha a linha secundária: nela vale o fim do prazo de 5 h da descarga já bipada */
     const [fimP, fechP] = (v.fimP || '').split('|'), digitado = fimP && ch && fimP <= agora && entre(v.desl || ch, fimP) >= -TOL_FIM ? fimP : '', saiu = v.sai && !(v.desl > v.sai) ? v.sai : '';
     const semHora = fechP && ch ? abriu : '';   // finalizado no controle de pátio sem a hora do término: já não está no pátio, como na TV; vale o deslacre ou, sem ele, a chegada
-    const rec = v.fim || digitado || saiu || semHora || (ch && (v.t === 'S' ? (conc || v.dc > 0) && entre(ch, agora) >= DESCARGA_MIN : (conc || metade) && entre(abriu, agora) >= SEM_FIM_MIN) ? abriu : ''), de = v.desl || (rec ? ch : '') || (prova && ch);
+    const rec = v.fim || digitado || saiu || semHora || (ch && (v.t === 'S' ? (conc || v.dc > 0) && entre(ch, agora) >= DESCARGA_MIN : (conc || metade) && entre(abriu, agora) >= SEM_FIM_MIN) ? abriu : ''), de = v.desl || (rec || por === 'deslacre' ? ch : '') || (prova && ch);
     const q = v.t === 'P' ? v.certo || v.dc : v.certo !== undefined ? carga : carga || (ch ? v.dc : 0);
     return Object.assign({}, v, { ch, por, de, rec, q, real: rec ? ch || rec : '', fonteFim: !rec ? '' : v.fim ? 'jms' : digitado ? 'patio' : saiu ? 'saida' : semHora ? 'semHora' : 'prazo', estado: rec ? (conc ? 'Concluído' : 'Descarga finalizada') : de ? 'Descarregando' : ch ? 'No pátio' : conc ? 'Concluído' : ESTADOS[v.st] || 'Planejado', desvio: ch && v.plan ? Math.round(entre(v.plan, ch) / 6) / 10 : null });
   }
@@ -57,7 +69,7 @@
     const itens = [['planejado', 'plan'], ['chegada', 'ch'], ['deslacrado', 'de'], ['recebido', 'rec']].map(([k, c]) => {
       const m = l.filter((x) => (diaria ? noPeriodo(x[c], de, ate) : noPeriodo(x.plan, de, ate) && x[c])), t = [0, 0, 0]; for (const x of m) t[turno(x[c])] += peso(x); return { k, viagens: m, ids: diaria ? m.length : m.length, q: soma(m, peso), turnos: t };
     });
-    const [p, c, d, r] = itens.map((x) => x.q), plan = itens[0].viagens, sem = itens[3].viagens.filter((x) => !x.cheg), div = (a, b) => (b ? a / b : null);
+    const [p, c, d, r] = itens.map((x) => x.q), plan = itens[0].viagens, sem = itens[3].viagens.filter(semHora), div = (a, b) => (b ? a / b : null);
     return { itens, gap: { planejamento: [c - p, div(c, p)], docagem: [d - c, div(d, c)], recebimento: [r - c, div(r, c)], volume: r - p, aderencia: div(r, p) }, noHorario: plan.filter(noHorario).length, planejadas: plan.length, semChegada: { ids: sem.length, q: soma(sem, peso) } };
   }
 
@@ -78,7 +90,7 @@
   function noDiaDe(x, de, ate, agora) {
     const z = fecha(ate) < agora ? fecha(ate) : agora, veio = x.ch || x.rec, ja = !!veio && veio <= z, fim = x.rec && x.rec >= veio ? x.rec : x.rec && veio, saiu = x.st >= 3 || x.q > 0, d = x.plan ? dia(x.plan) : '';
     const plano = !d ? 'Sem plano no JMS' : d < de ? 'De dia anterior' : d > ate ? 'De dia seguinte' : 'Do dia', min = !x.plan ? null : ja ? Math.round(entre(x.plan, veio)) : x.plan < z ? Math.round(entre(x.plan, z)) : null;
-    if (!ja) return { plano, min, sit: x.plan && x.plan < z ? (saiu ? 'Atrasada, não chegou' : 'Atrasada, não saiu da origem') : saiu ? 'A caminho, no prazo' : 'Ainda não saiu da origem', tom: x.plan && x.plan < z ? 'mau' : 'vai' };
+    if (!ja) return { plano, min, sit: x.plan && x.plan < z ? (saiu ? 'Atrasada, não chegou' : 'Atrasada, não saiu da origem') : saiu ? (preve(x) > TOL_PREV ? 'A caminho, deve atrasar' : 'A caminho, no prazo') : 'Ainda não saiu da origem', tom: (x.plan && x.plan < z) || preve(x) > TOL_PREV ? 'mau' : 'vai' };
     return fim && fim <= z ? { plano, min, sit: 'Descarregada', tom: 'ok' } : { plano, min, sit: x.de && x.de <= z ? (x.st === CONCLUIDO ? 'Sem fim da descarga' : 'Descarregando') : 'No pátio, lacrada', tom: 'des' };
   }
 
@@ -128,7 +140,7 @@
     const m = new Map(), pega = (o) => m.get(o) || m.set(o, { o, vp: 0, pp: 0, vr: 0, pr: 0, pd: 0, sacas: 0, ens: 0, bat: 0, ss: 0, sd: 0, un: 0, ler: 0, ids: 0 }).get(o);
     for (const x of l) {
       const p = noPeriodo(x.plan, de, ate), c = noPeriodo(x.ch, de, ate); if (!p && !c) continue; const a = pega(x.o || '—');
-      if (p) { a.vp++; a.pp += x.q; if (noPeriodo(x.real, de, ate)) { a.vr++; a.pr += x.q; if (!x.cheg) a.pd += x.q; } }
+      if (p) { a.vp++; a.pp += x.q; if (noPeriodo(x.real, de, ate)) { a.vr++; a.pr += x.q; if (semHora(x)) a.pd += x.q; } }
       if (c && x.dc) { a.ids++; const d = desc.get(x.id); if (!d) { a.ler++; continue; } a.sacas += d.sacas; a.ens += d.ens; a.bat += d.bat; for (const [b, n] of Object.entries(d.d)) { const f = fluxo(grupo(b)); a.un += n; if (f === 'SC-SC') a.ss += n; else if (f === 'SC-DC') a.sd += n; } }
     }
     const linhas = [...m.values()].sort((a, b) => b.pp - a.pp || b.pr - a.pr || (a.o < b.o ? -1 : 1)), total = linhas.reduce((t, a) => { for (const k in t) if (typeof t[k] === 'number') t[k] += a[k]; return t; }, Object.assign(pega('TOTAL'), { o: 'TOTAL' })); m.delete('TOTAL'); return { linhas, total };
@@ -140,14 +152,14 @@
     for (const y of r) y.pct = t ? y.q / t : 0; return { linhas: r, total: t };
   }
   function situacao(x, fora) {
-    const p = x.por === 'deslacre' ? ' (pelo deslacre)' : x.por === 'bipe' ? ' (pelo 1º bipe de descarga)' : ''; return (!x.ch ? (x.st === CONCLUIDO ? 'Concluída sem horário no JMS' : 'Ainda não chegou') : !x.plan ? 'Chegou, sem plano no JMS' : (noHorario(x) ? 'Chegou no horário ou antes' : 'Chegou atrasada') + p) + (fora && x.plan ? ' · planejada para fora do período' : '');
+    const p = { techis: ' (Techis)', patio: ' (controle de pátio)', gps: ' (GPS da Techis)', deslacre: ' (pelo deslacre)', bipe: ' (pelo 1º bipe de descarga)' }[x.por] || ''; return (!x.ch ? (x.st === CONCLUIDO ? 'Concluída sem horário no JMS' : x.cg && x.cg[1] === 'longe' ? `Check-in feito a ${x.cg[2]} km daqui: ainda não chegou` : 'Ainda não chegou') : !x.plan ? 'Chegou, sem plano no JMS' : (noHorario(x) ? 'Chegou no horário ou antes' : 'Chegou atrasada') + p) + (fora && x.plan ? ' · planejada para fora do período' : '');
   }
 
   /** um dia por linha: realizado = viagens que chegaram no próprio dia */
   function porDia(l, de, ate) {
     const m = new Map(dias(de, ate).map((d) => [d, { d, vp: 0, pp: 0, vr: 0, pr: 0, vf: 0, pf: 0, ant: 0, pos: 0, tot: 0, desl: 0, hora: 0 }]));
     for (const x of l) {
-      const p = x.plan && m.get(dia(x.plan)), r = x.real && m.get(dia(x.real)); if (p) { p.vp++; p.pp += x.q; if (noHorario(x)) p.hora++; } if (!r) continue; r.tot += x.q; if (!x.cheg) r.desl += x.q;
+      const p = x.plan && m.get(dia(x.plan)), r = x.real && m.get(dia(x.real)); if (p) { p.vp++; p.pp += x.q; if (noHorario(x)) p.hora++; } if (!r) continue; r.tot += x.q; if (semHora(x)) r.desl += x.q;
       if (r === p || !x.plan) { r.vr++; r.pr += x.q; } else { r.vf++; r.pf += x.q; if (dia(x.plan) < r.d) r.ant += x.q; else r.pos += x.q; }
     }
     return [...m.values()];
@@ -157,5 +169,5 @@
   function semanas(ini, fim) { const l = []; let f = fim; while (new Date(f + 'T00:00:00Z').getUTCDay() !== 0) f = somaDia(f, 1); for (; f >= ini; f = somaDia(f, -7)) l.push([somaDia(f, -6) < ini ? ini : somaDia(f, -6), f]); return l; }
   function meses(ini, fim) { const l = []; for (let m = fim.slice(0, 7); m >= ini.slice(0, 7);) { const a = m + '-01', b = somaDia(somaDia(a, 31).slice(0, 7) + '-01', -1); l.push([a < ini ? ini : a, b, m]); m = somaDia(a, -1).slice(0, 7); } return l; }
 
-  return { foraDaConta, deFora, ver, toca, pendente, doPeriodo, doDia, noDiaDe, noHorarioDe: noHorario, curva, acumulado, cartoes, agrupador, fluxo, repartir, divisor, pesoDe, porFluxo, veiculo, embarques, origens, lista, situacao, porDia, semanas, meses, dias, dia, somaDia, entre, turno, HORAS, coluna, noPeriodo, ESTADOS, FLUXOS, TURNOS, SEM };
+  return { foraDaConta, deFora, ver, semHora, preve, vaoAtrasar, toca, pendente, doPeriodo, doDia, noDiaDe, noHorarioDe: noHorario, curva, acumulado, cartoes, agrupador, fluxo, repartir, divisor, pesoDe, porFluxo, veiculo, embarques, origens, lista, situacao, porDia, semanas, meses, dias, dia, somaDia, entre, turno, HORAS, coluna, noPeriodo, ESTADOS, FLUXOS, TURNOS, SEM };
 });

@@ -75,6 +75,8 @@ function criarKpi(op) {
     },
     *sair() { if (!hojeEm) return; for (const bauX of bau.sair()) yield { bau: bauX }; yield { lido, meses, tch, hojeEm, faltas, listou, tcErro, tcEm, inteiro, semana, tentou, serie }; },   // passagem.js
     entrar(x) { if (x.bau) return bau.entrar(x.bau); for (const [k, v] of x.lido) lido.set(k, v); for (const [k, v] of x.tch) tch.set(k, v); Object.assign(meses, x.meses); ({ hojeEm, faltas, listou, tcErro, tcEm, inteiro, semana, tentou, serie } = x); },
+    /** a hora de saída da origem e a resposta da Techis de uma viagem, para a Curva usar a mesma chegada */
+    rastro(id) { const v = V(id), t = bau.ler('t:' + id); return { saiu: (v && v.saida) || '', t: t ? { chegadas: t.chegadas, fim: t.fim, pos: t.pos || null } : null }; },
     pronta: () => hojeEm > 0, estado: () => `${hojeEm}|${bau.ultima()}|${JSON.stringify(meses).length}|${inteiro}|${semana}`
   };
 }

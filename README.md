@@ -145,17 +145,19 @@ O que cada veículo do dia traz para cada **grupo de embarque** e para cada **ba
 
 ## Curva de chegada
 
-Planejado × realizado do CGE, por dia e hora a hora, por origem, embarque, base de entrega e viagem. Tudo é lido sozinho do JMS, do histórico de 62 dias até 3 dias à frente; ninguém digita nem cola nada. Lê de novo a cada 30 segundos.
+Planejado × realizado do CGE, por dia e hora a hora, por origem, embarque, base de entrega e viagem. O plano e os pacotes são lidos sozinhos do JMS e a chegada, da Techis, do histórico de 62 dias até 3 dias à frente; ninguém digita nem cola nada. Lê de novo a cada 30 segundos.
 
 | Dado | De onde vem no JMS |
 |---|---|
 | Viagens | Gestão de transporte primário (com o CGE como destino ou parada) e secundário (destino CGE), sem as canceladas e sem as que saem daqui |
-| Planejado e chegada | Detalhe da viagem, parada 53102: `plannedArrivalTime` e `actualArrivalTime`; sem chegada, `unlockTime`; em viagem concluída ou secundária sem os dois, o 1º bipe de descarga, se já tem 10% da carga |
+| Planejado | Detalhe da viagem, parada 53102: `plannedArrivalTime` |
+| Chegada | A regra única do sistema, com a mesma função da TV (`chegadaDe`): Techis; sem ela, o check-in do JMS (`actualArrivalTime`), o controle de pátio, o GPS e o deslacre (`unlockTime`); em viagem concluída ou secundária sem os dois, o 1º bipe de descarga, se já tem 10% da carga |
 | Recebido | Fim da descarga na operação (`optUnloadEndTime`); sem ele, o TÉRMINO DESCARGA da planilha do pátio; sem os dois, a saída do CGE de quem segue viagem ou, com o STATUS FINALIZADO na planilha, o deslacre. Sem nenhum, o caminhão continua em descarga (linha secundária, que o JMS não fecha: 5 h do 1º bipe; viagem já concluída no JMS: depois de 4 dias). Nunca antes do deslacre |
 | Pacotes | Bipes de carregamento menos os que desceram antes; sem bipe na origem, os de descarga; em quem só para aqui, os descarregados no CGE. Viagem aberta usa o total da lista, porque o resumo do JMS atrasa horas |
 | Embarque, base, SC-SC e SC-DC | Lista de carregamento, pacote a pacote, pela unidade de destino. O embarque da base é o da Composição do recebimento (`/api/tv/grupos`), e SC-SC é o MG CHV |
 | Sacas, em sacas e batido | Digitalização de descarga no CGE: lotes diferentes, pacotes com lote e pacotes sem lote, cada um uma vez |
 
+- **Atraso e adiantamento:** o plano do JMS contra essa chegada; de quem ainda vem, contra a previsão da Techis. O check-in do JMS aparece numa coluna ao lado. O servidor usa o que a TV e o KPI já leram da Techis e só pergunta a ela por quem nenhum dos dois tem; com ela fora do ar vale o check-in, e a tela avisa. O Prazo SC-SC e a Expedição seguem com a hora do JMS, que é a do cálculo oficial.
 - **Contas:** só em `public/curva-chegada/regras.js`, o mesmo arquivo da página, do quadro no Início e dos testes. O dia é o da operação; hora a hora, a primeira coluna é a das 22h.
 - **Leitura:** `servidor/curva.js`. Um lê e todos aproveitam. Viagem concluída também é relida, porque a operação corrige horário depois: a cada 4 minutos no servidor e, a de mais de 5 dias, que fica guardada no aparelho, a cada 6 horas. A carga pacote a pacote é pesada: até 45 viagens a página lê sozinha; acima disso mostra o tempo e um botão. Do servidor só saem totais por base.
 - **Faltou:** viagem ou carga que o JMS não entrega é dita na tela, com o ID, e fica fora da conta. Nada é estimado.
