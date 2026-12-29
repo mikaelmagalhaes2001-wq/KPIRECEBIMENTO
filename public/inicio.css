@@ -14,7 +14,7 @@ header img{width:88px}header>div{flex:1 1 240px}h1{font-size:20px;line-height:1.
 .bt{height:38px;padding:0 16px;border:0;border-radius:9px;background:var(--ink);color:#fff;font-weight:700}
 #modulos{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;margin-top:14px}
 .m{position:relative;display:flex;flex-direction:column;grid-column:span 3;min-width:0;padding:16px 18px;border:1px solid var(--rule);border-radius:16px;background:#fff}
-.m.at,.m.prod{grid-column:1/-1}.m.mapa,.m.fila,.m.ord,.m.mod{grid-column:span 2}.m.mod .ns{grid-template-columns:repeat(2,minmax(0,1fr))}.m:not(.at):hover{border-color:#868E96}
+.m.tv{grid-row:span 3}.m.at,.m.prod{grid-column:1/-1}.m.mapa,.m.fila,.m.ord,.m.mod{grid-column:span 2}.m.mod .ns{grid-template-columns:repeat(2,minmax(0,1fr))}.m:not(.at):hover{border-color:#868E96}
 h2{display:flex;align-items:center;gap:9px;margin-bottom:12px;font-size:15.500px;font-weight:650}h2 .ico{width:20px;height:20px}h2 a{color:inherit;text-decoration:none}h2 a::before{content:"";position:absolute;inset:0;border-radius:16px}h2 a::after{content:"›";margin-left:8px;color:var(--red);font-size:22px;line-height:0}
 .ir{position:absolute;z-index:1;top:11px;right:14px;height:32px;padding:0 12px;border:1px solid var(--rule);border-radius:9px;color:var(--ink);font-size:13px;font-weight:600;text-decoration:none}.ir:hover{border-color:#868E96;background:#F7F9FB}
 h2 a:focus-visible{outline:0}h2 a:focus-visible::before{outline:3px solid #1D4ED8;outline-offset:2px}h2 b{padding:1px 10px;border-radius:999px;background:var(--bad);color:#fff;font-size:14px}
@@ -39,7 +39,7 @@ h2 a:focus-visible{outline:0}h2 a:focus-visible::before{outline:3px solid #1D4ED
 @media (max-width:1250px){.m.mapa,.m.fila{grid-column:span 3}.m.ord{grid-column:1/-1}}
 @media (max-width:899px){
   body{padding:10px 10px 24px}header{padding:12px 14px;border-radius:14px}header img{width:76px}header>div{flex:1 1 150px}h1{font-size:18px}#fontes{order:3;flex:1 1 100%;gap:6px}#fontes li{flex:1 1 auto;justify-content:center;padding:6px 10px}
-  #atualizar,.bt{height:44px}#modulos{grid-template-columns:minmax(0,1fr);gap:10px;margin-top:10px}.al+.bt{position:static;align-self:center;height:44px;padding:0 16px;font-size:inherit}.m,.m.mapa,.m.fila,.m.ord,.m.mod{grid-column:auto}.m{padding:14px}
+  #atualizar,.bt{height:44px}#modulos{grid-template-columns:minmax(0,1fr);gap:10px;margin-top:10px}.al+.bt{position:static;align-self:center;height:44px;padding:0 16px;font-size:inherit}.m,.m.mapa,.m.fila,.m.ord,.m.mod{grid-column:auto}.m.tv{grid-row:auto}.m{padding:14px}
   .m .ir{position:static;align-self:flex-start;margin:-4px 0 12px;height:40px}.vv{columns:auto}.ns,.ns.q{grid-template-columns:repeat(2,minmax(0,1fr))}.ns.g b{font-size:28px}.ns b{font-size:24px}
 }
 /* atrasadas de dias anteriores: cada viagem com as mesmas três linhas, nome à esquerda e quantidade à direita */
