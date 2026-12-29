@@ -30,6 +30,14 @@ test('TV: nenhum segredo nem documento de motorista chega à tela, e a chave nã
   for (const p of ['public', 'servidor', 'test']) for (const n of fs.readdirSync(path.join(RAIZ, p), { recursive: true }).filter((n) => /\.(html|js|css)$/.test(n) && !n.startsWith('lib'))) assert.doesNotMatch(fs.readFileSync(path.join(RAIZ, p, n), 'utf8'), /pk\.eyJ|cli_[a-z0-9]{12,}/, n);
 });
 
+test('TV: um caminhão novo ainda sem contagem não fecha a tela de quem chega: vale a última leitura inteira, e ele entra quando for contado', async () => {
+  let passou = 0; const s = await abrir({ relogio: () => Date.now() + passou }), antes = await s.ate((e) => e.leitura.completa), v = s.falso.viagens[8], naTela = (e) => e.dados.bipes[v.id]; assert.equal(naTela(antes), undefined, 'a caminho');
+  s.falso.estado.semBipes = true; const ha = (m) => R.soma(R.agoraBR(), -m); Object.assign(v, { st: 'RECEBENDO', checkinH: ha(30), deslH: ha(20), iniH: ha(15), bip: 300 }); passou += 32e3;
+  const aberta = async () => (await s.tv('estado?v=' + antes.versao)).j; let e = null; for (let i = 0; i < 80 && !(e && !e.leitura.completa); i++) { e = await aberta(); await new Promise((ok) => setTimeout(ok, 50)); } assert.equal(e.leitura.completa, false, 'o caminhão novo ainda não foi contado'); assert.ok(e.versao !== antes.versao);
+  const chega = (await s.tv('estado')).j; assert.equal(chega.leitura.completa, true, 'quem chega não espera por ele'); assert.match(chega.leitura.lidoEm, /^\d{4}-/); assert.ok(chega.leitura.passos.every((p) => p.feito >= p.de)); assert.notEqual(chega.versao, e.versao); assert.equal(naTela(chega), undefined); assert.ok(chega.dados.planilha.find((x) => x.id === v.id).status !== 'RECEBENDO', 'nada pela metade: ele aparece como estava na última leitura inteira');
+  s.falso.estado.semBipes = false; passou += 35e3; const depois = await s.ate((x) => x.leitura.completa && naTela(x)); assert.ok(naTela(depois).q >= 300);
+});
+
 test('TV: depois de um tempo sem ninguém na página, quem abre espera a renovação em vez de ver o número antigo', async () => {
   let passou = 0; const s = await abrir({ relogio: () => Date.now() + passou }); assert.ok((await s.ate((e) => e.leitura.completa)).leitura.completa);
   passou += 2 * 60e3; assert.equal((await s.tv('estado')).j.leitura.completa, true, 'dois minutos: ainda vale');

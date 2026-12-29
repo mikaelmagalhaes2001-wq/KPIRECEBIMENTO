@@ -6,7 +6,7 @@
    PISO = processado (sorter, saca, DWS 1 a 8 ou rejeito manual) e sem carregamento depois disso, da remessa nem da saca dela, em três dias, mais o que o backlog oficial do JMS mostra de antes.
    O que está parado há mais de 12 h é conferido no histórico de todas as bases (bipes.js, fichas): sai do piso o que já apareceu em outra base. */
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), zlib = require('node:zlib'), { numero } = require('./descargas.js'), { criarConta, criarContaSC, ehSC } = require('./expedir.js'), O = require('../public/ordem-descarga/regras.js');
-const FUSO = 3 * 3600e3, HORA = 3600e3, BLOCO = 600e3, DIA = 864e5, TIPOS = ['d', 'c', 'e'], ADIANTA = 20 * 60e3, FECHA = 65 * 60e3, FRESCO = 2 * 60e3, FAIXAS = [6, 12, 24, 48], CARGA = 'Digitalização de carregamento', CGE = 'MG CGE', VALE_LISTA = 45e3;
+const FUSO = 3 * 3600e3, HORA = 3600e3, BLOCO = 600e3, DIA = 864e5, TIPOS = ['d', 'c', 'e'], ADIANTA = 20 * 60e3, FECHA = 65 * 60e3, FRESCO = 5 * 60e3, FAIXAS = [6, 12, 24, 48], CARGA = 'Digitalização de carregamento', CGE = 'MG CGE', VALE_LISTA = 45e3;
 const texto = (t) => new Date(t - FUSO).toISOString().slice(0, 19).replace('T', ' '), msDe = (s) => Date.parse(s.slice(0, 19).replace(' ', 'T') + 'Z') + FUSO, respirar = () => new Promise((ok) => setImmediate(ok));
 
 /** as contas da página, com a hora de Brasília em qualquer servidor (a hospedagem roda em UTC) */
@@ -101,7 +101,8 @@ function criarProducao(op) {
 
   /** passa para a tabela os blocos novos ou que mudaram. Devolve true se algo mudou */
   async function sincronizar(x, agora) {
-    let mudou = false, n = 0; const ver = () => { const l = []; x.faltam = 0; x.falta = {}; x.blocos = 0; for (let t = x.ini; t < Math.min(x.fim, agora); t += BLOCO) for (const tipo of TIPOS) { x.blocos++; const g = op.bipes.guardado(tipo, texto(t)); if (!g) { if (agora - t > FRESCO && !x.sig.has(tipo + t)) { x.faltam++; const h = x.ini + Math.floor((t - x.ini) / HORA) * HORA; x.falta[h] = (x.falta[h] || 0) + 1; } continue; } const sig = [g.total, g.exato, g.gz.length].join(); if (x.sig.get(tipo + t) !== sig) l.push([tipo, t, g, sig]); } return l; };
+    // bloco que começou há menos de 5 min e ainda não veio: não fecha a tela, e a hora da conta (x.ate) é a do começo dele
+    let mudou = false, n = 0; const ver = () => { const l = []; x.faltam = 0; x.falta = {}; x.blocos = 0; x.ate = agora; for (let t = x.ini; t < Math.min(x.fim, agora); t += BLOCO) for (const tipo of TIPOS) { x.blocos++; const g = op.bipes.guardado(tipo, texto(t)); if (!g) { if (agora - t <= FRESCO) x.ate = Math.min(x.ate, t); else if (!x.sig.has(tipo + t)) { x.faltam++; const h = x.ini + Math.floor((t - x.ini) / HORA) * HORA; x.falta[h] = (x.falta[h] || 0) + 1; } continue; } const sig = [g.total, g.exato, g.gz.length].join() + (g.sd && g.sd.length ? '|' + g.sd.length : ''); if (x.sig.get(tipo + t) !== sig) l.push([tipo, t, g, sig]); } return l; };
     let l = ver(); if (x.faltam && x.dia !== C.diaAtualOp()) return false;   // dia anterior só é montado com tudo lido: senão ficaria aberto na memória à toa
     if ((l.length || (!x.sig.size && !x.cheg)) && !x.T) { x.T = new Tabela(x.ini, C); if (x.sig.size) { x.sig.clear(); l = ver(); } }   // dia já fechado e um bloco dele foi relido: a tabela é montada de novo
     for (const [tipo, t, g, sig] of l) { x.T.aplicar(tipo, t, JSON.parse(zlib.gunzipSync(g.gz).toString())); x.sig.set(tipo + t, sig); mudou = true; if (++n % 3 === 0) await respirar(); }
@@ -120,7 +121,7 @@ function criarProducao(op) {
 
   function contar(x, agora) {
     const antes = antesDe(x), hoje = x.fim > agora, fechado = !x.faltam && agora > x.fim + FECHA && TIPOS.every((k) => { for (let t = x.ini; t < x.fim; t += BLOCO) { const g = op.bipes.guardado(k, texto(t)); if (g && g.exato && !g.final) return false; } return true; }), base = resumir(x.T, C, Math.min(x.fim, agora), antes); x.base = base;
-    x.d = { v: C.VERSAO, falta: x.falta, dia: x.dia, at: agora, completo: fechado, turnosKey: C.chaveTurnos(), aoVivo: hoje, jms: { erro: '', faltam: x.faltam, blocos: x.blocos, inexatos: base.inexatos, regra: C.REGRA } };
+    x.d = { v: C.VERSAO, falta: x.falta, dia: x.dia, at: x.ate, completo: fechado, turnosKey: C.chaveTurnos(), aoVivo: hoje, jms: { erro: '', faltam: x.faltam, blocos: x.blocos, inexatos: base.inexatos, regra: C.REGRA } };
     if (!hoje && !x.faltam) { const l = []; for (let r = 0; r < x.T.n; r++) { const q = x.T.piso(r); if (q) l.push({ n: x.T.chave[r], x: linhaDe(x.T, r, q, antes) }); } x.linhas = l; }
     carregadas(x); embarcados(x, agora); if (fechado) { x.cheg = x.T.chegadas(); x.T = null; }   // dia fechado: fica o resultado, a tabela sai da memória
   }

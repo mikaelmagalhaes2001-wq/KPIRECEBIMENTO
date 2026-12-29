@@ -23,7 +23,7 @@ const SEGURANCA = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex'
 };
 // nada além do que as telas usam. corpo: consulta que o JMS recebe por POST (continua sendo só leitura); campos: só o que a tela usa de cada linha
-const REMESSAS = ['billCode', 'packageCode', 'scanTime', 'nextStation', 'destsite'];
+const REMESSAS = ['billCode', 'packageCode', 'scanTime', 'nextStation', 'destsite', 'scanUser'];
 const CONSULTAS = new Map(Object.entries({
   'tmsShipment/page': { url: '/transportation/tmsShipment/page', rota: 'monitoringSearch' },
   'tmsShipment/traceDetail': { url: '/transportation/tmsShipment/traceDetail', rota: 'monitoringSearch' },
@@ -114,6 +114,7 @@ function criarServidor(op = {}) {
     { nome: 'tv', cada: 5e3, volta: async () => tv.vigiar() },
     { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: somaDia(h, -29), ate: h, fins: await lerFins() })).pronta; } },   // os 30 dias que a página abre
     { nome: 'kpi', cada: RITMO, pesada: true, volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: ['kpi', 'tv'], volta: async () => { const ok = await exp.volta(); tv.atualizar(); return ok; } },
+    { nome: 'agora', cada: 15e3, depoisDe: 'tv', volta: () => bipes.agora(doSistema) },   // o bloco de bipes que enche agora: não espera a vez das pesadas
     { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: ['kpi', 'tv'], volta: () => bipes.manter(doSistema) },
     { nome: 'semana', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.semana() }, { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'semana', volta: () => kpi.mes() },
     { nome: 'piso', cada: 60e3, depoisDe: TELAS, volta: () => bipes.anteriores(doSistema) }, { nome: 'contas', cada: RITMO, depoisDe: 'produtividade', volta: () => producao.volta() },   // a Produtividade e o piso, contados aqui
@@ -238,7 +239,7 @@ function criarServidor(op = {}) {
       }
       if (u.pathname.startsWith('/api/m/')) {   // a tela pronta de um módulo de indicadores (sempre com a leitura do sistema, a mesma para todos)
         await entrar(); vigia.olhar(); const q = u.searchParams, f = {}; for (const [k, v] of q) if (/^f\.[a-z]{1,12}$/.test(k) && v.length <= 80) f[k.slice(2)] = v;
-        const r = modulos.ver(u.pathname.slice(7), { de: q.get('de') || '', ate: q.get('ate') || '', aba: (q.get('aba') || '').slice(0, 20), f, v: q.get('v') || '', resumo: q.has('resumo') }); return responder(req, res, 200, r.texto !== undefined ? r : JSON.stringify(r));
+        const r = modulos.ver(u.pathname.slice(7), { de: q.get('de') || '', ate: q.get('ate') || '', aba: (q.get('aba') || '').slice(0, 20), f, v: q.get('v') || '', resumo: q.has('resumo'), quieto: q.has('adianta') }); return responder(req, res, 200, r.texto !== undefined ? r : JSON.stringify(r));
       }
       if (u.pathname === '/api/consulta') {   // Consulta em massa (POST só porque a lista é grande)
         await entrar(); return responder(req, res, 200, JSON.stringify(await emMassa((await lerCorpo(req)).ids)));

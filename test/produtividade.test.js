@@ -198,6 +198,15 @@ test('bipes: quando a soma muda, só o trecho que mudou é relido, e o bloco fic
   poe(300, 1600); agora = INI + 1700e3; n = cheias = 0; const c = abre(await ler(C)); assert.deepEqual(linha(c), linha(abre(await ler(novo())))); assert.ok(cheias > 0);
 });
 
+test('bipes: o pacote que o JMS registrou sem destino é relido uma vez depois que o bloco acaba, mesmo com a soma igual', async () => {
+  const { criarBipes } = require('../servidor/bipes.js'), abre = (g) => JSON.parse(require('node:zlib').gunzipSync(g.gz)); let agora = Date.parse('2026-01-10T10:12:00Z'), n = 0, chegou = false; const texto = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), H = (s) => texto(Date.parse('2026-01-10T10:00:00Z') + s * 1000);
+  const linhas = Array.from({ length: 900 }, (_, i) => ({ billNo: '888000' + (100000 + i), scanDate: H(i % 600), dispatchNetworkName: 'BHM-MG' })); linhas.push({ billNo: 'BR1', scanDate: H(33) }, { ...linhas[50] }); const vagas = [linhas[7], linhas[655], linhas[50]];
+  const api = async (_, d) => { n++; const l = linhas.filter((x) => x.scanDate >= d.startDates && x.scanDate <= d.endDates).map((x) => (!chegou && vagas.includes(x) ? { ...x, dispatchNetworkName: '' } : x)); return { total: l.length, records: l.slice((d.current - 1) * d.size, d.current * d.size) }; };
+  const B = criarBipes(() => texto(agora), () => agora, 1), ler = () => B.ler(api, 'e', '2026-01-10 10:00:00'), sem = (g) => { const j = abre(g); return j.b.filter((b, i) => !j.t[j.d[i]]).sort(); };
+  assert.equal(sem(await ler()).length, 4); chegou = true; agora += 5 * 60e3; n = 0; await ler(); assert.equal(n, 1, 'ainda cedo: só a soma'); agora += 5 * 60e3; n = 0; const g = await ler(); assert.deepEqual(sem(g), ['BR1'], 'a saca não tem destino mesmo'); assert.ok(n <= 4, n + ' pedidos'); assert.equal(g.total, 902); assert.equal(g.exato, true); assert.equal(new Set(abre(g).b).size, 901);
+  agora += 5 * 60e3; n = 0; await ler(); assert.equal(n, 1, 'uma vez só');
+});
+
 test('ficha da remessa: onde ela está, quando chegou, o último processamento e por onde saiu, tirados do histórico inteiro', () => {
   const { ficha } = require('../servidor/bipes.js'), b = (scanDate, scanType, inputDept, mais) => ({ scanDate, scanType, inputDept, scanEmp: 'joao', ...mais }), D = 'Digitalização de descarga', C = 'Digitalização de carregamento', P = 'bipe de pacote problemático', CGE = 'MG CGE';
   const vida = [b('2026-01-09 08:00:00', C, 'SP BRE'), b('2026-01-10 01:00:00', 'Chegadas ao centro', CGE), b('2026-01-10 01:00:00', D, CGE, { transferCode: 'V1', upOrNextStation: 'SP BRE' }), b('2026-01-10 02:00:00', D, CGE, { scanEmp: 'EQUIPAMENTO CGE' }), b('2026-01-10 03:00:00', 'Encomenda inserida em lote', CGE, { belongNo: 'BR1' })];
@@ -210,14 +219,14 @@ test('ficha da remessa: onde ela está, quando chegou, o último processamento e
 
 test('leitura de um segundo com mais de 100 bipes: página de outro tamanho muda a ordem; o que o JMS esconder de vez vem da lista do veículo', async () => {
   const { criarBipes } = require('../servidor/bipes.js'), zlib = require('node:zlib'), quando = '2026-01-10 10:01:00', linhas = Array.from({ length: 158 }, (_, i) => ({ billNo: 'S' + i, scanDate: quando, scanEmp: 'x', transferCode: i % 2 ? 'SETR1' : 'DKGX1', upOrNextStation: 'BHM', belongNo: 'BR1', dispatchNetworkName: 'A' })), pedidos = [];
-  let fora = false, esconde = false; const lista = (c, d) => { pedidos.push([c, d.shipmentNo]); if (fora) throw Object.assign(new Error('fora'), { status: 502 }); return linhas.filter((x) => x.transferCode === d.shipmentNo).map((x) => ({ billCode: x.billNo, scanTime: x.scanDate, packageCode: 'BR1', destsite: 'a', nextStation: 'BHM' })).concat({ billCode: 'OUTRA', scanTime: '2026-01-10 10:02:00' }); };
+  let fora = false, esconde = false; const lista = (c, d) => { pedidos.push([c, d.shipmentNo]); if (fora) throw Object.assign(new Error('fora'), { status: 502 }); return linhas.filter((x) => x.transferCode === d.shipmentNo).map((x) => ({ billCode: x.billNo, scanTime: x.scanDate, packageCode: 'BR1', destsite: 'a', nextStation: 'BHM', scanUser: 'quem' + x.billNo })).concat({ billCode: 'OUTRA', scanTime: '2026-01-10 10:02:00' }); };
   const api = async (c, d) => {
     if (/loading/.test(c)) { const l = lista(c, d); return { total: l.length, records: l }; } if (!(d.startDates <= quando && quando <= d.endDates)) return { total: 0, records: [] };
     const l = esconde ? linhas.map((_, i) => linhas[i % 105]) : linhas.map((x, i) => [(i * 7919 + d.current * 31 * d.size) % 163, x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);   // cada página vem de uma ordem, sempre a mesma para a mesma pergunta
     return { total: l.length, records: l.slice((d.current - 1) * d.size, d.current * d.size) };
   };
   const ler = async () => JSON.parse(zlib.gunzipSync((await criarBipes(() => '2026-01-10 12:00:00', Date.now, 1).ler(api, 'c', '2026-01-10 10:00:00')).gz)); const a = await ler(); assert.equal(new Set(a.b).size, 158); assert.equal(a.exato, true); assert.equal(pedidos.length, 0, 'a lista do veículo só é pedida quando as páginas não bastam');
-  esconde = true; const b = await ler(); assert.equal(new Set(b.b).size, 158); assert.equal(b.exato, true); assert.ok(!b.b.includes('OUTRA')); assert.deepEqual(pedidos.map((x) => x.join(' ')).sort(), ['tmsBranchTrackingDetail/loading/scan/page SETR1', 'trackingDeatil/loading/scan/page DKGX1']); const k = b.b.indexOf('S157'); assert.deepEqual([b.t[b.e[k]], b.t[b.c[k]], b.t[b.v[k]], b.t[b.p[k]]], ['X', 'BR1', 'SETR1', 'BHM']);
+  esconde = true; const b = await ler(); assert.equal(new Set(b.b).size, 158); assert.equal(b.exato, true); assert.ok(!b.b.includes('OUTRA')); assert.deepEqual(pedidos.map((x) => x.join(' ')).sort(), ['tmsBranchTrackingDetail/loading/scan/page SETR1', 'trackingDeatil/loading/scan/page DKGX1']); const k = b.b.indexOf('S157'); assert.deepEqual([b.t[b.e[k]], b.t[b.c[k]], b.t[b.v[k]], b.t[b.p[k]]], ['QUEMS157', 'BR1', 'SETR1', 'BHM'], 'quem bipou vem da lista do veículo, não da linha vizinha');
   fora = true; assert.equal((await ler()).exato, false, 'sem a lista, o bloco fica marcado para ser lido de novo');
 });
 
@@ -315,12 +324,14 @@ test('bipes: o servidor deixa lido o dia operacional inteiro, em pedaços, e dep
 });
 
 test('bipes: o dia ao vivo passa na frente dos dias anteriores e dos históricos na fila do JMS', async () => {
-  const { criarBipes } = require('../servidor/bipes.js'), agora = Date.parse('2026-01-10T01:05:00Z'), texto = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' '), B = criarBipes(() => texto(agora), () => agora, 1), ordem = [], presos = [], respira = () => new Promise((ok) => setImmediate(ok));
-  const api = (_, c) => { ordem.push(c.bilNos.length ? 'histórico' : c.startDates < '2026-01-09 22' ? 'antigo' : 'vivo'); return new Promise((ok) => presos.push(() => ok({ total: 0, records: [] }))); };
+  const { criarBipes } = require('../servidor/bipes.js'), agora = Date.parse('2026-01-10T01:05:00Z'), texto = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' '), B = criarBipes(() => texto(agora), () => agora, 1), ordem = [], fatias = [], presos = [], respira = () => new Promise((ok) => setImmediate(ok));
+  const api = (_, c) => { fatias.push(c.startDates); ordem.push(c.bilNos.length ? 'histórico' : c.startDates < '2026-01-09 22' ? 'antigo' : 'vivo'); return new Promise((ok) => presos.push(() => ok({ total: 0, records: [] }))); };
   const hist = B.fichas(api, async () => Array.from({ length: 240 }, (_, i) => [String(888000000000 + i), ''])); await respira(); assert.equal(ordem.length, 12, 'os lugares cheios, 36 esperando'); const velhos = B.anteriores(api), viva = B.ler(api, 'd', '2026-01-10 01:00:00'); await respira(); assert.equal(ordem.length, 12);
   presos.shift()(); await respira(); assert.equal(ordem[12], 'vivo', 'o último a pedir é o primeiro a entrar'); while (presos.length) { presos.shift()(); await respira(); } await Promise.all([hist, velhos, viva]); assert.deepEqual(['histórico', 'antigo', 'vivo'].map((x) => ordem.filter((y) => y === x).length), [48, 24, 1]);
-  ordem.length = 0; const procura = B.chegou(api, 'MG CGE', Array.from({ length: 720 }, (_, i) => [String(888000000000 + i), '2026-01-09 10:00:00']), true); await respira(); const cheia = ordem.length; assert.ok(cheia >= 3 && cheia < 30, 'a procura não ocupa tudo'); const outra = B.ler(api, 'c', '2026-01-10 01:00:00'); await respira();
+  ordem.length = fatias.length = 0; const procura = B.chegou(api, 'MG CGE', Array.from({ length: 720 }, (_, i) => [String(888000000000 + i), '2026-01-09 10:00:00']), true); await respira(); const cheia = ordem.length; assert.ok(cheia >= 3 && cheia < 30, 'a procura não ocupa tudo'); const outra = B.ler(api, 'c', '2026-01-10 01:00:00'); await respira();
   presos.shift()(); await respira(); assert.equal(ordem[cheia], 'vivo', 'o bloco de agora não espera a procura do servidor acabar'); for (let i = 0; i < 400 && presos.length; i++) { while (presos.length) presos.shift()(); await respira(); } await Promise.all([procura, outra]);
+  const C = criarBipes(() => texto(agora), () => agora, 1); ordem.length = fatias.length = 0; const h = C.fichas(api, async () => Array.from({ length: 60 }, (_, i) => [String(888000000000 + i), ''])); await respira(); const relidas = ['23:00', '23:10'].map((x) => C.ler(api, 'd', '2026-01-09 ' + x + ':00')), ja = C.agora(api); await respira(); assert.equal(ordem.length, 12); while (presos.length) { presos.shift()(); await respira(); } await Promise.all([h, ...relidas, ja]);
+  assert.deepEqual(fatias.slice(12).map((x) => x.slice(11, 16)), ['01:00', '01:00', '01:00', '23:00', '23:10'], 'o que enche agora passa na frente das releituras pedidas antes');
 });
 
 test('bipes: quando alguém abre uma página, a leitura de trás para por 10 s, a do dia ao vivo segue, e ela nunca fica mais de metade do tempo parada', async () => {
