@@ -164,8 +164,8 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     },
     guardado: (tipo, de) => blocos.get(tipo + de), fichaCrua: (b) => fichas.get(b),
     andamento(antes = 0) { const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), ini = (d0 <= agora ? d0 : d0 - 864e5) - antes * 864e5; let n = 0, tem = 0; for (let t = ini; t < agora; t += BLOCO) for (const tipo of ['d', 'c', 'e']) { n++; if (blocos.has(tipo + hora(t))) tem++; } return [tem, n]; },
-    /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js) */
-    chegou: (api, base, lista) => conferir((tipo, l, p) => pedirPagina(api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
+    /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js). porTras = a procura do próprio servidor: são centenas de pedidos, e o bloco de bipes de agora ficou 5 min atrás deles (29/12/2026) */
+    chegou: (api, base, lista, porTras) => conferir((tipo, l, p) => pedirPagina(porTras ? semPressa(api) : api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
     /** muitos blocos numa resposta só, do que já está na memória (28/12/2026: um aparelho novo fazia 1.095 pedidos). pede = [[tipo, início, total que a página já tem ou -1]]. Cada um sai como sairia sozinho em ler();
         Bloco lido inteiro mais de 3 min depois de acabar sai da memória: o servidor o confere a cada 5 min, e o bipe chega ao JMS em até 2 min (7.166 bipes de 27/12/2026: o mais atrasado, 2,1 min).
         null = não está aqui ou ainda pode ter mudado: a página pede esse sozinho, e aí o JMS é perguntado */

@@ -307,6 +307,8 @@ test('bipes: o dia ao vivo passa na frente dos dias anteriores e dos históricos
   const api = (_, c) => { ordem.push(c.bilNos.length ? 'histórico' : c.startDates < '2026-01-09 22' ? 'antigo' : 'vivo'); return new Promise((ok) => presos.push(() => ok({ total: 0, records: [] }))); };
   const hist = B.fichas(api, async () => Array.from({ length: 240 }, (_, i) => [String(888000000000 + i), ''])); await respira(); assert.equal(ordem.length, 12, 'os lugares cheios, 36 esperando'); const velhos = B.anteriores(api), viva = B.ler(api, 'd', '2026-01-10 01:00:00'); await respira(); assert.equal(ordem.length, 12);
   presos.shift()(); await respira(); assert.equal(ordem[12], 'vivo', 'o último a pedir é o primeiro a entrar'); while (presos.length) { presos.shift()(); await respira(); } await Promise.all([hist, velhos, viva]); assert.deepEqual(['histórico', 'antigo', 'vivo'].map((x) => ordem.filter((y) => y === x).length), [48, 24, 1]);
+  ordem.length = 0; const procura = B.chegou(api, 'MG CGE', Array.from({ length: 720 }, (_, i) => [String(888000000000 + i), '2026-01-09 10:00:00']), true); await respira(); const cheia = ordem.length; assert.ok(cheia >= 3 && cheia < 30, 'a procura não ocupa tudo'); const outra = B.ler(api, 'c', '2026-01-10 01:00:00'); await respira();
+  presos.shift()(); await respira(); assert.equal(ordem[cheia], 'vivo', 'o bloco de agora não espera a procura do servidor acabar'); for (let i = 0; i < 400 && presos.length; i++) { while (presos.length) presos.shift()(); await respira(); } await Promise.all([procura, outra]);
 });
 
 test('bipes em lote: o bloco que acabou há mais de 3 min sai da memória, o que ainda enche é perguntado', async () => {

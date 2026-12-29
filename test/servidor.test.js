@@ -85,6 +85,15 @@ test('planilha: uma leitura do Feishu serve a vários pedidos seguidos', async (
   assert.equal(leituras(), antes + 1);
 });
 
+test('planilha: quem abre recebe a última leitura na hora e a nova vem por trás; velha demais, espera', async (t) => {
+  let segura = false, adianta = 0; const presos = [], relogio = Date.now, respira = (ms) => new Promise((ok) => setTimeout(ok, ms)); t.mock.method(Date, 'now', () => relogio() + adianta);
+  const meio = require('node:http').createServer(async (q, r) => { const c = []; for await (const x of q) c.push(x); if (segura) await new Promise((ok) => presos.push(ok)); const v = await fetch(falso.url + q.url, { method: q.method, headers: { 'Content-Type': 'application/json', ...(q.headers.authorization && { authorization: q.headers.authorization }) }, ...(c.length && { body: Buffer.concat(c) }) }); r.writeHead(v.status, { 'Content-Type': 'application/json' }); r.end(await v.text()); });
+  await new Promise((ok) => meio.listen(0, '127.0.0.1', ok)); abertos.push(meio);
+  const b = await abrir(cfg({ feishu: 'http://127.0.0.1:' + meio.address().port })), le = () => pega(b + '/api/planilha', TOKEN); assert.equal((await le()).j.linhas.length, 60);
+  segura = true; adianta = 30e3; assert.equal((await le()).j.linhas.length, 60, 'o Feishu nem respondeu ainda'); await respira(50); assert.equal(presos.length, 1, 'mas a leitura nova já foi pedida');
+  adianta = 95e3; let veio = false; const espera = le().then((r) => { veio = true; return r; }); await respira(80); assert.equal(veio, false, 'passou de 90 s: não mostra como se fosse de agora'); segura = false; for (const f of presos) f(); assert.equal((await espera).j.linhas.length, 60);
+});
+
 test('planilha: segredo errado vira aviso; sem configuração a página segue só com o JMS', async () => {
   const e = await pega(await abrir(cfg({ secret: 'errado' })) + '/api/planilha', TOKEN); assert.equal(e.status, 502); assert.match(e.j.erro, /Secret errado.*tem 6 caracteres, o certo são 32/); assert.doesNotMatch(e.j.erro, /errado-|segredo-de-teste/);
   const s = await pega(await abrir(cfg({ secret: '' })) + '/api/planilha', TOKEN); assert.deepEqual(s.j, { configurada: false, linhas: [] });

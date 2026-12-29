@@ -81,13 +81,13 @@
   /** pacote desconsiderado só neste aparelho muda a conta: aí precisa das listas inteiras */
   const soMeus = () => [...X.todos().values()].some((x) => x.fonte === 'aparelho' && x.tipo === 'pacote');
   async function lerExp() {
-    const D = S.exp, cal = E.agoraBR().slice(0, 10), h = hojeExp(); let s = soMeus() ? null : await window.Prontos.leve(); if (s && s.v) { D.v = s.v; D.sabe = new Map(); D.leve = true; }
+    const D = S.exp, cal = E.agoraBR().slice(0, 10), h = hojeExp(), plano = S.plan.pedido; let s = soMeus() ? null : await window.Prontos.leve(); if (s && s.v) { D.v = s.v; D.sabe = new Map(); D.leve = true; }
     if (!s) { if (D.leve || !D.guardou) { D.leve = false; D.guardou = true; await guardadosExp().catch(() => {}); } s = await window.Prontos.exp(D); }
     if (s && s.espera) { D.listou = s.j.listou; D.lidas = s.j.lidas; [D.falta, D.totRem] = s.j.confere; D.so = true; desenhar(); return; } D.so = false;
     if (s) { D.listou = true; D.lidas = [1, 1]; D.falta = 0; D.procura = s.j.confere[0]; D.ids = s.j.ids; D.erro = s.j.faltas ? plural(s.j.faltas, 'veículo não lido', 'veículos não lidos') + '; tento de novo' : ''; D.em = s.j.em; D.conferiu = Date.now(); desenhar(); return; }
     D.lendo = 'lendo a lista de veículos…'; desenhar();
     try {
-      await G.gravar({ lendoEm: Date.now() }); const lista = await E.listar(jmsExp, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(S.plan.mapa && S.plan.mapa.get(v.id.toUpperCase()));
+      await G.gravar({ lendoEm: Date.now() }); await plano; const lista = await E.listar(jmsExp, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(S.plan.mapa && S.plan.mapa.get(v.id.toUpperCase()));
       const peso = new Map(lista.map((v) => [v.id, E.prioridade(v, h, h, h)])), fila = lista.filter((v) => { const p = peso.get(v.id), t = D.v.get(v.id); return p !== null && p < 3 && E.precisaReler(t && comPlanilha(t), v); }).sort((a, b) => peso.get(a.id) - peso.get(b.id)), total = fila.length; let n = 0; D.ids = lista.map((v) => v.id); D.listou = true; D.lidas = [0, total];
       const falhas = await emFila(fila, 3, async (v) => {
         const t = await E.ler(jmsExp, v, D.v.get(v.id)); D.v.set(v.id, t); for (const x of E.linhas([comPlanilha(t)])) if (x.sit.fase === 'vencido' && !D.prazo[x.chave]) D.prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens };   // o que faltava quando o prazo venceu
@@ -244,7 +244,7 @@
     quadrosQual();
   }
   function quadrosQual() {
-    for (const n of QUAL) { const g = qual[n] || {}, d = g.d; por(corpo(n), !temToken() ? semToken() : d && d.pronta ? `<div class="ns">${d.cards.slice(0, 4).map((c) => num(valor(c), esc(c.t), esc(c.s || ''), c.tom === 'mau' ? 'ruim' : '')).join('')}</div>${pe({ em: Date.parse(d.lidoEm.replace(' ', 'T') + '-03:00'), erro: '' }, esc(d.frase))}` : nada(g.erro ? 'Não leu: ' + esc(g.erro) : `Cruzando dados${d && d.de > 1 ? `: ${d.feito} de ${d.de} dias` : ''}…`)); }
+    for (const n of QUAL) { const g = qual[n] || {}, d = g.d; por(corpo(n), !temToken() ? semToken() : d && d.pronta ? `<div class="ns">${d.cards.slice(0, 4).map((c) => num(valor(c), esc(c.t), esc(c.s || ''), c.tom === 'mau' ? 'ruim' : '')).join('')}</div>${pe({ em: Date.parse(d.lidoEm.replace(' ', 'T') + '-03:00'), erro: '' }, esc(d.frase))}` : nada(g.erro ? 'Não leu: ' + esc(g.erro) : `Cruzando dados${d && d.de > 1 ? `: ${d.feito} de ${d.de} ${d.passos ? 'etapas' : 'dias'}` : ''}…`)); }
   }
 
   // ---------- ciclo ----------
@@ -252,9 +252,9 @@
   const descansou = (o) => !o.tentou || Date.now() - o.tentou > MIN;
   async function ler() {
     if (!temToken()) return; if (!S.guardado) { S.guardado = true; await Promise.all([guardadasKpi().catch(() => {}), G.uma('enc').then((e) => { S.exp.enc = e || {}; }).catch(() => {})]); }
-    if (forcar || Date.now() - S.plan.em > DEPOIS.plan) await lerPlanilha(); desenhar();
+    desenhar(); S.plan.pedido = forcar || Date.now() - S.plan.em > DEPOIS.plan ? lerPlanilha().then(desenhar) : null;   // junto com o resto: só a leitura feita por este aparelho espera por ela
     // página recém-aberta (sem a Techis ou sem a conferência nesta memória): lê já, mesmo que outra tenha lido há menos de 2 minutos
-    await Promise.all([
+    await Promise.all([S.plan.pedido,
       (forcar || S.kpi.so || ((Date.now() - S.kpi.em > DEPOIS.kpi || !S.kpi.techis.em) && descansou(S.kpi))) && sozinho('kpi', lerKpi),
       (forcar || S.exp.so || ((!S.exp.conferiu || (Date.now() - S.exp.em > DEPOIS.exp && Date.now() - S.exp.lendoEm > 2 * MIN)) && descansou(S.exp))) && sozinho('exp', lerExp)
     ]);
