@@ -76,7 +76,7 @@ function criarExp(op) {
   const com = (t, m) => E.comPlanilha(E.daPlanilha(Object.assign({}, t, { enc: 0 }), m.get(t.id.toUpperCase())), br());
   return {
     async volta() {
-      const cal = br().slice(0, 10), h = E.diaOp(br()), daTv = new Set(op.daTv ? op.daTv() : []), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(m.get(v.id.toUpperCase()));
+      if (!em && procura) return false; const cal = br().slice(0, 10), h = E.diaOp(br()), daTv = new Set(op.daTv ? op.daTv() : []), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(m.get(v.id.toUpperCase()));
       const peso = new Map(lista.map((v) => [v.id, E.prioridade(v, h, h, h) ?? (daTv.has(v.id) ? 3 : null)])), fila = lista.filter((v) => { const t = V(v.id); return peso.get(v.id) !== null && E.precisaReler(t && com(t, m), v, br()); }).sort((a, b) => peso.get(a.id) - peso.get(b.id)), primeiras = fila.filter((v) => peso.get(v.id) < 3).length; ids = lista.map((v) => v.id);
       if (!em) { listou = true; lidas = [0, Math.max(1, primeiras)]; }
       const vivos = new Set(ids); for (const k of bau.chaves()) if (!vivos.has(k.slice(2))) { bau.tirar(k); sabe.delete(k.slice(2)); } for (const k in prazo) if (!vivos.has(k.split('|')[0]) && prazo[k].em < E.somaDia(cal, -8)) delete prazo[k];
@@ -85,12 +85,13 @@ function criarExp(op) {
       // a TV conta o veículo no dia do fim da descarga e aqui é no do deslacre: quem atravessa a virada também é conferido, depois dos de hoje, para a TV mostrar o mesmo número
       const outras = ids.filter((id) => daTv.has(id)).map(V).filter(Boolean).map((t) => com(t, m)).map((t) => Object.assign(t, { pernas: t.pernas.filter((p) => p.dir === 'chega') }));
       if (op.bipou) for (const t of [...viagens, ...outras]) { const c = sabe.get(t.id); if (c && E.apareceu(t, c, op.bipou)) bau.por('c:' + t.id, c); }
-      const conferir = (l) => E.conferir({ relogio: agora, viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [Math.max(0, Math.max(confere[1], n) - n), Math.max(confere[1], n)]; } });
+      const conferir = (l) => E.conferir({ relogio: agora, viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [n, Math.max(confere[1], n)]; } });   // [quantas faltam procurar, de quantas], como as telas leem
       const paraTv = () => { const r = {}; for (const x of outras) { const t = E.comConferencia(x, sabe.get(x.id)), c = t.pernas.length && E.conta(t, t.pernas[0], br()); if (c && !c.aberto && !c.sem) r[t.id] = [c.falta - c.semVer, c.achadas, c.semVer]; } tv = r; };
-      // a procura de cada pacote pode levar minutos (veículo que fecha com milhares sem bipe): só a primeira segura a volta. Depois ela anda por trás, e a lista de veículos e o KPI seguem no ritmo deles
+      // a procura de cada pacote pode levar minutos (veículo que fecha com milhares sem bipe) e anda por trás: a lista de veículos, o KPI e os bipes de hoje seguem no ritmo deles. Numa partida do zero eram 10 mil, e tudo esperava (29/12/2026).
+      // Até a primeira acabar, nada é entregue
       const procurar = async () => { try { const a = await conferir(viagens); if (!em) em = agora(); confere = [0, 0]; ruins = a + await conferir(outras); paraTv(); } finally { confere = [0, 0]; } };
-      if (!em) { await procurar(); em = agora(); } else { em = agora(); paraTv(); if (!procura) procura = procurar().catch(() => { ruins = 1; }).finally(() => { procura = null; }); }
-      faltas = falhas + ruins; return !faltas;
+      if (em) { em = agora(); paraTv(); } if (!procura) procura = procurar().catch(() => { ruins = 1; }).finally(() => { procura = null; });
+      faltas = falhas + ruins; if (!em) { await Promise.race([procura, new Promise((ok) => setImmediate(ok))]); if (!em) return false; } return !faltas;
     },
     /** dos veículos que a TV conta: { ID: [expedidos e não chegaram, chegaram por outro bipe, ainda sem resposta do JMS] }. Quem não está aqui ainda não foi conferido */
     paraTv: () => tv,

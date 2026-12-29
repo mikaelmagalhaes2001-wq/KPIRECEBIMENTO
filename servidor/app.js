@@ -110,7 +110,7 @@ function criarServidor(op = {}) {
     { nome: 'tv', cada: 5e3, volta: async () => tv.vigiar() },
     { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: somaDia(h, -29), ate: h, fins: await lerFins() })).pronta; } },   // os 30 dias que a página abre
     { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: async () => { const ok = await exp.volta(); tv.atualizar(); return ok; } },
-    { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: 'expedido', volta: () => bipes.manter(doSistema) },
+    { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: () => bipes.manter(doSistema) },
     { nome: 'semana', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.semana() }, { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'semana', volta: () => kpi.mes() },
     { nome: 'piso', cada: 60e3, depoisDe: TELAS, volta: () => bipes.anteriores(doSistema) }, { nome: 'contas', cada: RITMO, depoisDe: 'produtividade', volta: () => producao.volta() },   // a Produtividade e o piso, contados aqui
     { nome: 'fichas', cada: 60e3, depoisDe: ['piso', 'contas'], volta: () => (producao.medida().dias < 3 ? false : bipes.fichas(doSistema, () => producao.paraConferir(async () => (await backlog(doSistema)).b))) },
@@ -126,7 +126,7 @@ function criarServidor(op = {}) {
     kpi: { ...doTipo(kpi, 'kpi ' + AN.VERSAO), serve: ['6dd41692356000ee', '957a5a2f973c01f4', '61e11222166cb661', '384957897eaf6894', '0d2f299d3f48d71e', '20867cf728591581'] },
     exp: { ...doTipo(exp, 'exp ' + EN.VERSAO), serve: ['8f19253a66ebdb22', '4ad2d49995f9f3b4', '5392a55521e4ecad', '712bb2fabfb0ee0b', 'a3da0a28ecd5ef51', '2f7513dd2349321e'] },
     ...Object.fromEntries(Object.entries(tv.passagem.deles).map(([n, m]) => [n, doTipo(m, so(S + n + '.js'))])), tv: { ...doTipo(tv.passagem, selo(S + 'tv.js')), fim: tv.passagem.fim }, curva: doTipo(curva, selo(S + 'curva.js')), modulos: { selo: '1', sair: () => modulos.sair(seloDoModulo), entrar: (x) => modulos.entrar(x, seloDoModulo) }
-  } }), DEPENDE = { tv: 'tv', curva: 'curva', kpi: 'kpi', semana: 'kpi', meses: 'kpi', expedido: 'exp', produtividade: 'bipes', piso: 'bipes', modulos: 'modulos' }; let recebida = null;
+  } }), DEPENDE = { tv: 'tv', curva: 'curva', kpi: 'kpi', semana: 'kpi', meses: 'kpi', expedido: 'exp', produtividade: 'bipes', piso: 'bipes', modulos: 'modulos' }, INTEIRA = { kpi: kpi.pronta, semana: kpi.pronta, meses: kpi.pronta, expedido: exp.pronta, produtividade: () => { const [tem, n] = bipes.andamento(); return tem >= n - 6; } }; let recebida = null;   // INTEIRA: o servidor anterior podia estar ainda na primeira leitura, e aí esta também é a primeira
   const nasceu = Date.now(); let rec = { em: 0, pedido: null }, boa = null;   // boa: a última leitura que deu certo. Uma falha passageira não pode reabrir o que a planilha já tinha encerrado
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
 
@@ -202,7 +202,7 @@ function criarServidor(op = {}) {
   const ESPERA_LER = op.esperaLer ?? 3 * 60e3;
   /** antes de atender: traz do servidor que está no ar o que ele já leu, e só então começa a ler */
   async function passar(url) {
-    recebida = await passagem.receber(url).catch((e) => { console.log('Passagem: ' + e.message); return null; }); if (recebida) { vigia.jaLidas(Object.keys(DEPENDE).filter((t) => recebida.partes.includes(DEPENDE[t]))); if (recebida.partes.includes('bipes')) await producao.volta().then(() => vigia.jaLidas(['contas'])).catch((e) => console.log('Contas: ' + e.message)); console.log(`Passagem: ${recebida.partes.length} partes, ${Math.round(recebida.bytes / 2 ** 20)} MB em ${recebida.ms} ms`); } ligar();
+    recebida = await passagem.receber(url).catch((e) => { console.log('Passagem: ' + e.message); return null; }); if (recebida) { vigia.jaLidas(Object.keys(DEPENDE).filter((t) => recebida.partes.includes(DEPENDE[t]) && (!INTEIRA[t] || INTEIRA[t]()))); if (recebida.partes.includes('bipes')) await producao.volta().then(() => vigia.jaLidas(['contas'])).catch((e) => console.log('Contas: ' + e.message)); console.log(`Passagem: ${recebida.partes.length} partes, ${Math.round(recebida.bytes / 2 ** 20)} MB em ${recebida.ms} ms`); } ligar();
     // regra que mudou nesta versão é lida de novo: enquanto o servidor antigo ainda atende, espera a primeira volta do que abre as telas
     for (const t0 = Date.now(); recebida && recebida.partes.includes('cofre') && op.vigiar && Date.now() - t0 < ESPERA_LER && !['curva', 'kpi', 'expedido', 'produtividade', 'contas'].every((n) => vigia.lidas().includes(n));) await new Promise((ok) => setTimeout(ok, 250)); return recebida;
   }
