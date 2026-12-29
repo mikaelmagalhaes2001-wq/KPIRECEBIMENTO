@@ -27,7 +27,7 @@
   const agoraBR = (t) => new Date((t === undefined ? Date.now() : t) - 3 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
   const somaDia = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
   /** minutos inteiros entre dois horários (o que aparece na tela é o mesmo número que decide dentro/fora) */
-  const minutos = (a, b) => { const x = ms(a), y = ms(b); return x === null || y === null ? null : Math.trunc((y - x) / 60000); };
+  const minutos = (a, b) => { const x = ms(a), y = ms(b); return x === null || y === null ? null : Math.floor(y / 60000) - Math.floor(x / 60000); };
 
   /** sit: ok | fora | inv (horários fora de ordem no JMS) | sem (falta horário) | med (medido, sem limite) */
   function saida(v) {

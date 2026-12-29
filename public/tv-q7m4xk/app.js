@@ -75,12 +75,12 @@
     const nota = contando ? 'contando a carga no JMS…' : `${ja ? `já ${ja === 1 ? 'entrou' : 'entraram'} <b>${n(ja)}</b> · faltam <b>${n(c.pendente)}</b>` : ''}${nc ? ` · ${nc === 1 ? 'expedido e não chegou' : 'expedidos e não chegaram'} <b class="nc">${n(nc)}</b>` : ''}${c.conferindo ? ` · conferindo no JMS <b>${n(c.conferindo)}</b>` : ''}${c.semQtd.length ? ` · ${Icone('alerta')} ${c.semQtd.length} sem quantidade` : ''}${est.fontes.cargas.erro && !est.fontes.cargas.em ? ' · pela planilha: a carga não foi lida no JMS' : ''}`.replace(/^ · /, '');
     const fonte = c.unico ? (c.fora ? `<button type="button" class="ver" data-fora><b>${n(c.fora)}</b> fora do previsto: ${c.deFora.slice(0, 2).map((x) => `${esc(deOnde(x))} <b>${fmtN(x.q)}</b>`).join(' · ')}${c.deFora.length > 2 ? '…' : ''}</button>` : 'todos do previsto') : (c.peloJms && c.pelaPlanilha ? `bipes do JMS em ${c.peloJms}, planilha em ${c.pelaPlanilha}` : c.peloJms ? 'só dos caminhões acompanhados, pelos bipes do JMS' : c.pelaPlanilha ? 'pela QTD RECEBIDA da planilha' : '');
     por($('kpis'), [
-      cartao('vol', dia === hoje ? 'Previsão do dia' : 'Previsão de ' + dm(dia), n(c.previsto), 'pacotes', nota),
+      cartao('vol', dia === hoje ? 'Previsão do dia' : 'Previsão de ' + dm(dia), n(c.previsto), `pacotes em <b>${n(c.doDia.length)}</b> ${c.doDia.length === 1 ? 'caminhão' : 'caminhões'}`, nota),
       `<div class="k receb"><h3>Recebendo · ${lida ? doca.length : '—'}</h3>${doca.length ? `<div class="rtab n${Math.min(doca.length, 7)}">${mostra.map(linha).join('')}${doca.length > mostra.length ? `<div class="rlin mais"><strong>+ ${doca.length - mostra.length} caminhões</strong></div>` : ''}</div>` : '<p>nenhum caminhão deslacrado</p>'}</div>`,
       cartao('patio', 'Esperando no pátio', n(fila.reduce((s, v) => s + v.prev, 0)), `pacotes em <b>${n(fila.length)}</b> ${fila.length === 1 ? 'caminhão' : 'caminhões'}`, antigo ? `o primeiro espera há <b>${ha(antigo)}</b>` : ''),
       cartao('prox', 'Próximo a chegar', px ? hm(px.eta.h) : '—', px ? `<b>${esc(nome(px))}</b>` : 'sem previsão pela frente', px ? `${px.eta.h.slice(0, 10) === agora.slice(0, 10) ? '' : dm(px.eta.h) + ' · '}<b>${esc(px.id)}</b> · ${px.eta.min <= 1 ? 'agora' : 'em ' + span(px.eta.min)} (${esc(px.eta.f === 'distância' ? 'pela distância' : px.eta.f)})` : ''),
       cartao('desc', dia === hoje ? 'Recebido hoje' : 'Recebido em ' + dm(dia), n(c.recebido), `<b>${n(c.feitos.length)}</b> ${c.feitos.length === 1 ? 'pronto' : 'prontos'} · <b>${c.previsto ? Math.floor(c.pct) + '%' : '—'}</b> do previsto`, `<span class="barra"><i style="width:${Math.min(100, c.pct)}%"></i></span>${fonte || '&nbsp;'}`),
-      cartao('pend', 'Pendente de descarga', n(c.pendente), `pacotes em <b>${n(c.pendentes)}</b> ${c.pendentes === 1 ? 'caminhão' : 'caminhões'}`, `doca <b>${n(c.descg.length)}</b> · pátio <b>${n(c.fila.length)}</b> · vindo <b>${n(c.vindo.length)}</b>`),
+      cartao('pend', 'Pendente de descarga', n(c.pendente), `pacotes em <b>${n(c.pendentes)}</b> ${c.pendentes === 1 ? 'caminhão' : 'caminhões'}`, `doca <b>${n(c.descg.length)}</b> · pátio <b>${n(c.fila.length)}</b> · vindo <b>${n(c.vindo.length)}</b>${c.origem.length ? ` · na origem <b>${n(c.origem.length)}</b>` : ''}`),
     ].join(''));
     if (!celular()) for (const el of $('kpis').querySelectorAll('.n')) { el.style.fontSize = ''; if (el.scrollWidth > el.clientWidth + 1) el.style.fontSize = Math.floor(parseFloat(getComputedStyle(el).fontSize) * el.clientWidth / el.scrollWidth) + 'px'; }
   }
@@ -120,7 +120,7 @@
   // ---------- recebido por turno ----------
   function turnos() {
     const el = $('horas'), W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
-    const L = [['DIA', W < 420 ? 'Dia' : 'Dia todo', ''], ...Dia.TURNOS.map(([k, a, z]) => [k, k, a + ' às ' + z])], v = L.map(([k]) => R.cartoes(l, dia, k, hoje, C.recebidos())), mx = Math.max(1, ...v.flatMap((x) => [x.previsto, x.recebido]));
+    const L = [['DIA', W < 420 ? 'Dia' : 'Dia todo', ''], ...Dia.TURNOS.map(([k, a, z]) => [k, k, a + (W < 480 ? '–' : ' às ') + z])], v = L.map(([k]) => R.cartoes(l, dia, k, hoje, C.recebidos())), mx = Math.max(1, ...v.flatMap((x) => [x.previsto, x.recebido]));
     const topo = 52, pe = 50, alt = H - topo - pe, base = topo + alt, vao = 18, passo = (W - vao) / 4, g = passo * 0.86, w = g / 2 - 3, tam = Math.max(12, Math.min(26, w / 2.9));
     const t = (x, y, s, cls, anc, st) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="${cls}" text-anchor="${anc || 'middle'}"${st ? ` style="${st}"` : ''}>${s}</text>`, r = (x, y, a, b, cor) => `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${a.toFixed(1)}" height="${b.toFixed(1)}" rx="3" fill="${cor}"/>`;
     let s = r(4, 5, 12, 12, 'var(--previsto)') + t(22, 16, 'previsto', 'leg', 'start') + r(110, 5, 12, 12, 'var(--ok)') + t(128, 16, 'recebido', 'leg', 'start') + (W > 480 ? t(206, 16, '% = do previsto, o que já entrou', 'leg', 'start') : '');
@@ -272,6 +272,7 @@
   let trava = null; const acesa = async () => { if (!navigator.wakeLock || document.hidden || (trava && !trava.released)) return; try { trava = await navigator.wakeLock.request('screen'); } catch (_) { /* sem permissão: segue */ } };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { acesa(); perguntar(); } });
   for (const [onde, e] of [[window, 'resize'], [document, 'fullscreenchange']]) onde.addEventListener(e, () => { encaixar(); if (est) desenhar(); });   // em tela cheia o menu some e o painel ocupa o lugar dele
-  let seg = 0; setInterval(() => { const h = C.agora(); $('clock').textContent = h.slice(11, 19); if (++seg % 2 === 0 && est && !$('palco').hidden) desenhar(); if (seg % 3 === 0) somNoBotao(); }, 1000);
+  const hora = () => { $('clock').textContent = C.agora().slice(11, 19); }; hora();   // já na abertura: esperava o 1º segundo com --:--:--
+  let seg = 0; setInterval(() => { hora(); if (++seg % 2 === 0 && est && !$('palco').hidden) desenhar(); if (seg % 3 === 0) somNoBotao(); }, 1000);
   setInterval(perguntar, DE_NOVO); acesa(); V.ligar(); perguntar();
 })();

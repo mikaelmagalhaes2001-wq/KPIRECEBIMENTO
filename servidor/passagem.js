@@ -3,9 +3,9 @@
    Agora o servidor novo, antes de atender, pede ao que ainda está no ar tudo o que ele já leu, e continua dali. O antigo só sai quando o novo começa a atender, então quem está com a página aberta não percebe.
    Só abre para quem tem o mesmo App Secret: o pedido leva a hora assinada (HMAC) e vale 2 minutos, e cada pedaço vai cifrado (AES-256-GCM) com chave tirada dele. Vai em pedaços pequenos, para não faltar memória em nenhum dos dois.
    Cada parte leva o selo do código que a produziu (sha256 dos arquivos): se a regra mudou na versão nova, aquela parte é descartada e lida de novo; as outras valem.
-   Se não há ninguém no ar (o servidor dormia ou caiu), desiste em meio minuto e começa do zero, como antes. (Eram 8 s: em 29/12/2026 o antigo, no limite de processador, levou 9 s para dizer que estava no ar, e 40 min de leitura se perderam.) */
+   Se não há ninguém no ar (o servidor dormia ou caiu), tenta três vezes, em pouco mais de um minuto, e começa do zero, como antes. Cada falha custa uns 40 min de leitura (duas em 29/12/2026): o motivo de cada tentativa fica em /saude. */
 const v8 = require('node:v8'), fs = require('node:fs'), path = require('node:path'), { createHash, createHmac, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } = require('node:crypto');
-const VALE = 2 * 60e3, ROTA = '/api/passagem', MAX_QUADRO = 64 * 1024 * 1024, TOQUE = 30e3, PRAZO = 100e3, RAIZ = path.join(__dirname, '..');
+const VALE = 2 * 60e3, ROTA = '/api/passagem', MAX_QUADRO = 64 * 1024 * 1024, TOQUE = 25e3, VEZES = 3, PRAZO = 100e3, RAIZ = path.join(__dirname, '..');
 
 /** selo de um arquivo com tudo o que ele usa do projeto; so = apenas os arquivos dados; prova = texto que também entra na conta (o resultado de uma regra que mora num arquivo que muda por outros motivos) */
 function selo(arqs, { so = false, prova = '' } = {}) {
@@ -17,7 +17,7 @@ const solto = (b) => { const c = Buffer.allocUnsafeSlow(b.length); Buffer.from(b
 
 /** serve = selos antigos que continuam valendo, quando só mudou o jeito de assinar.
     partes = { nome: { selo, serve?, sair(): iterável de pedaços, entrar(pedaço): pode ser assíncrona, fim?(): a parte veio inteira } } */
-function criarPassagem({ segredo, partes, relogio = Date.now }) {
+function criarPassagem({ segredo, partes, relogio = Date.now, pausa = 2e3 }) {
   const chave = segredo ? createHash('sha256').update('passagem entre servidores ' + segredo).digest() : null, assina = (h) => createHmac('sha256', chave).update('pedido ' + h).digest('hex');
   const fechar = (x) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', chave, iv), t = c.update(v8.serialize(x)); c.final(); const n = Buffer.alloc(4); n.writeUInt32LE(t.length); return Buffer.concat([n, iv, c.getAuthTag(), t]); };
   function pode(req) { const [h, a] = String(req.headers['x-passagem'] || '').split('.'), d = Number(h); if (!chave || !(Math.abs(relogio() - d) < VALE) || !/^[0-9a-f]{64}$/.test(a || '')) return false; return timingSafeEqual(Buffer.from(a), Buffer.from(assina(h))); }
@@ -27,12 +27,16 @@ function criarPassagem({ segredo, partes, relogio = Date.now }) {
     const manda = async (x) => { if (res.destroyed) throw new Error('o servidor novo desistiu'); if (!res.write(fechar(x))) await new Promise((ok) => { const f = () => { res.off('drain', f); res.off('close', f); ok(); }; res.on('drain', f); res.on('close', f); }); await new Promise((ok) => setImmediate(ok)); };   // entre um pedaço e outro, as telas passam
     try { for (const [n, p] of Object.entries(partes)) { for (const x of p.sair()) await manda([n, p.selo, x]); await manda([n, p.selo, null]); } await manda(['fim']); } catch (e) { console.log('Passagem interrompida: ' + e.message); } res.end(); return true;
   }
-  /** pede ao servidor que está no ar. Devolve { partes: [nomes que vieram], bytes, ms } ou null */
+  /** pede ao servidor que está no ar. Devolve { partes: [nomes que vieram], bytes, ms, tentou? }; partes vazia = não veio nada, e tentou diz por quê, tentativa a tentativa */
   async function receber(url) {
-    if (!chave || !url) return null; const t0 = Date.now(), veio = [], ruins = new Set(), cabe = (ms) => AbortSignal.timeout(ms); let bytes = 0;
-    try { const r = await fetch(url + '/saude', { signal: cabe(TOQUE) }); if (!r.ok) return null; await r.arrayBuffer(); } catch (_) { return null; }   // ninguém no ar
+    if (!chave || !url) return null; const t0 = Date.now(), veio = [], ruins = new Set(), tentou = [], cabe = (ms) => AbortSignal.timeout(ms), porque = (e) => String((e && ((e.cause && e.cause.code) || e.code || e.name)) || 'erro').slice(0, 40); let bytes = 0, r = null;
+    for (let i = 0; i < VEZES && !r; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, pausa)); let onde = 'saude';   // no ar? E, se está, os dados
+      try { const s = await fetch(url + '/saude', { signal: cabe(TOQUE) }); await s.arrayBuffer(); if (!s.ok) throw { code: 'HTTP ' + s.status }; onde = 'dados'; const h = String(relogio()), x = await fetch(url + ROTA, { headers: { 'x-passagem': h + '.' + assina(h) }, signal: cabe(PRAZO) }); if (!x.ok) { await x.arrayBuffer(); throw { code: 'HTTP ' + x.status }; } r = x; }
+      catch (e) { tentou.push(onde + ': ' + porque(e)); }
+    }
+    if (!r) return { partes: veio, bytes, ms: Date.now() - t0, tentou };
     try {
-      const h = String(relogio()), r = await fetch(url + ROTA, { headers: { 'x-passagem': h + '.' + assina(h) }, signal: cabe(PRAZO) }); if (!r.ok) { await r.arrayBuffer(); return null; }
       let l = [], tem = 0; const junta = () => { if (l.length > 1) l = [Buffer.concat(l)]; return l[0] || Buffer.alloc(0); };
       for await (const c of r.body) {
         l.push(Buffer.from(c.buffer, c.byteOffset, c.length)); tem += c.length; bytes += c.length;
@@ -43,8 +47,8 @@ function criarPassagem({ segredo, partes, relogio = Date.now }) {
           try { if (x !== null) await p.entrar(x); else { if (p.fim) await p.fim(); veio.push(nome); } } catch (e) { ruins.add(nome); console.log(`Passagem: a parte ${nome} não entrou (${e.message}) e será lida de novo`); }
         }
       }
-    } catch (e) { console.log('Passagem incompleta: ' + e.message); }
-    return { partes: veio, bytes, ms: Date.now() - t0 };
+    } catch (e) { tentou.push('no meio: ' + porque(e)); console.log('Passagem incompleta: ' + e.message); }
+    return { partes: veio, bytes, ms: Date.now() - t0, ...(tentou.length && { tentou }) };
   }
   return { entregar, receber };
 }

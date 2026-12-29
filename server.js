@@ -12,7 +12,7 @@ try { process.loadEnvFile(); } catch (_) { /* sem .env: valem as variáveis da h
 const { FEISHU_APP_ID: appId, FEISHU_APP_SECRET: secret, FEISHU_PLANILHA: planilha, TECHIS_USUARIO: usuarioTechis, TECHIS_SENHA: senhaTechis, TV_CHAVE: chaveTv, MAPBOX_TOKEN: mapbox, FEISHU_DOCAS: docas } = process.env, porta = Number(process.env.PORT) || 3000;
 const srv = criarServidor({ appId, secret, planilha, usuarioTechis, senhaTechis, chaveTv, mapbox, docas, aquecer: true, vigiar: true, passar: true, publico: process.env.RENDER_EXTERNAL_URL });
 srv.on('error', (e) => { console.log('Não abriu a porta ' + porta + ': ' + e.code); process.exit(1); });
-// a publicação nova recebe da que está no ar o que ela já leu (servidor/passagem.js); sem ninguém no ar, desiste em meio minuto
+// a publicação nova recebe da que está no ar o que ela já leu (servidor/passagem.js); sem ninguém no ar, desiste em pouco mais de um minuto
 srv.passar(process.env.RENDER_EXTERNAL_URL).finally(() => srv.listen(porta, () => {
   console.log('KPI Recebimento em http://localhost:' + porta);
   if (!appId || !secret || !planilha) console.log('Planilha do Feishu desligada: faltam FEISHU_APP_ID, FEISHU_APP_SECRET ou FEISHU_PLANILHA. A página usa só o JMS.');

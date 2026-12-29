@@ -115,7 +115,7 @@ function criarTv(op, Falha) {
   /** carga dos veículos do dia, na ordem em que interessa: no pátio, na doca, quem chega antes, quem já terminou, quem ainda carrega na origem, quem vem outro dia e os finalizados de ontem.
       Os de ontem (a TV volta um dia) vêm por último e não seguram a tela */
   function alvosCargas() {
-    const agora = agoraBR(), hoje = R.diaOp(agora), peso = (v) => { const d = O.doDia(v, hoje), e = O.estagio(v); return !d ? (e === 'feito' && (R.fimDe(v) ? R.diaOp(R.fimDe(v)) === R.somaDia(hoje, -1) : v.naJms && !(v.bipes && v.bipes.q)) ? 7 : 0) : d === 'depois' ? (e === 'caminho' ? 6 : 0) : { patio: 1, doca: 2, caminho: 3, feito: 4, previsto: 5 }[e]; };
+    const agora = agoraBR(), hoje = R.diaOp(agora), peso = (v) => { const d = O.doDia(v, hoje), e = O.estagio(v); return !d ? (e === 'feito' && (R.pertence(v, R.somaDia(hoje, -1), 'DIA', hoje) || (!R.fimDe(v) && v.naJms && !(v.bipes && v.bipes.q))) ? 7 : 0) : d === 'depois' ? (e === 'caminho' ? (v.fora ? 7 : 6) : 0) : { patio: 1, doca: 2, caminho: 3, feito: 4, previsto: 5 }[e]; };
     return R.juntar(JSON.parse(texto), agora, null, true).filter((v) => ID.test(v.id) && (v.naJms || v.partiu) && peso(v) && (O.estagio(v) !== 'previsto' || (dados.jms.get(v.id) || {}).qtd > 0)).map((v) => ({ v, p: peso(v) })).sort((a, b) => a.p - b.p || (a.v.esperada || '9').localeCompare(b.v.esperada || '9'));
   }
   async function lerCargas() {

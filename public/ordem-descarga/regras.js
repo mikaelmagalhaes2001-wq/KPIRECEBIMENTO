@@ -137,17 +137,11 @@
   }
 
   // ---------- quem é do dia ----------
-  const estagio = (v) => (R.acabou(v) ? 'feito' : v.sit === 'descg' ? 'doca' : v.naFila ? 'patio' : v.partiu || v.encerrada ? 'caminho' : 'previsto');
+  const estagio = (v) => (R.acabou(v) ? 'feito' : v.sit === 'descg' ? 'doca' : v.naFila ? 'patio' : R.saiu(v) ? 'caminho' : 'previsto');
   /** chegada planejada: a do JMS; a do controle de pátio só para quem o JMS não tem (TV.juntar) */
   const planoDe = (v) => v.plan || '';
-  /** 'plano' = planejado para hoje | 'adiantado' = planejado para depois e já chegou | 'atrasado' = de dia anterior, ainda por terminar | 'aqui' = está na base (ou terminou hoje), sem plano
-      | 'depois' = a caminho, planejado para outro dia | '' = não é do dia */
-  function doDia(v, hoje) {
-    if (v.cancelada || v.sit === 'cancel') return ''; const d = [planoDe(v)].filter(Boolean).map(R.diaOp), aqui = R.acabou(v) ? !!R.fimDe(v) && R.diaOp(R.fimDe(v)) === hoje : v.naFila || v.sit === 'descg';
-    if (d.includes(hoje)) return 'plano'; if (aqui) return !d.length ? 'aqui' : d[0] > hoje ? 'adiantado' : 'atrasado'; if (R.acabou(v)) return '';
-    if (!d.length) return v.partiu ? 'depois' : ''; if (d[0] > hoje) return v.partiu ? 'depois' : ''; if (d[0] < somaDia(hoje, -ATRASO_DIAS)) return '';
-    return !v.partiu && !v.encerrada ? '' : R.rastreada(v.eta) && !v.eta.vencida && R.diaOp(v.eta.h) > hoje ? 'depois' : 'atrasado';
-  }
+  /** quem é do dia: a mesma conta da TV (R.classe), para os dois mostrarem os mesmos veículos */
+  const doDia = R.classe;
 
   // ---------- horário ideal ----------
   /** js = saídas que servem à base; chega = chegada planejada; pronta = quando a carga está (ou estará) aqui. { j, t: horário ideal, fecha, s: 'ok' | 'risco' (já não chega 60 min antes) | 'perdeu' (já saiu, ou passou 3 h da hora sem sair), prox, vai: a saída em que ela ainda vai, alvo: a hora dela } */
@@ -177,13 +171,13 @@
   }
 
   /** tudo de uma vez. lista = TV.juntar(..., true); o = dados da ordem; opcoes = { por, mais }. mais = mostra também quem vem outro dia e as viagens sem carga que só o JMS tem.
-      Devolve { p, M, js, rota, docas, hoje, patio, doca, caminho, previsto, feito, todos, conta, outros, vazias } */
+      outros = na estrada com carga de outro dia; vazias = programadas para hoje, na origem e sem carga; antes = planejadas para hoje e descarregadas antes das 22h. Devolve { p, M, js, rota, docas, hoje, patio, doca, caminho, previsto, feito, todos, conta, outros, vazias, antes } */
   function calcular(lista, o, agora, opcoes, marcadas) {
     const p = Object.assign({}, PADRAO, opcoes), M = malha(o || {}), js = janelas(o || {}, agora, M), rota = roteador(o || {}, js, M), hoje = R.diaOp(agora), c = { rota, cargas: (o && o.cargas) || {}, agora, hoje }; if (!ORDENS.includes(p.por)) p.por = PADRAO.por;
-    const vs = lista.map((v) => [v, doDia(v, hoje)]).filter((x) => x[1]), oca = (v) => v.fora && estagio(v) === 'previsto' && !(v.prev > 0), outros = vs.filter((x) => x[1] === 'depois').map((x) => x[0]), vazias = vs.filter((x) => x[1] !== 'depois' && oca(x[0])).map((x) => x[0]);
-    const l = vs.filter(([v, d]) => p.mais || (d !== 'depois' && !oca(v))).map(([v]) => avaliar(v, c)), de = (e) => l.filter((t) => t.est === e), vem = (a, b) => (a.v.esperada || '9').localeCompare(b.v.esperada || '9') || a.v.id.localeCompare(b.v.id), n = (d) => l.filter((t) => t.dia === d).length;
+    const vs = lista.map((v) => [v, doDia(v, hoje)]).filter((x) => x[1]), so = (d) => vs.filter((x) => x[1] === d).map((x) => x[0]), outros = so('depois'), vazias = so('vazia'), antes = so('antes'), FORA = { depois: 1, vazia: 1, antes: 1 };
+    const l = vs.filter(([, d]) => p.mais || !FORA[d]).map(([v]) => avaliar(v, c)), de = (e) => l.filter((t) => t.est === e), vem = (a, b) => (a.v.esperada || '9').localeCompare(b.v.esperada || '9') || a.v.id.localeCompare(b.v.id), n = (d) => l.filter((t) => t.dia === d).length;
     return { p, M, js, rota, docas: (o && o.docas) || null, hoje, patio: ordenar(de('patio'), p, marcadas), doca: ordenar(de('doca'), p, []), caminho: de('caminho').sort(vem), previsto: de('previsto').sort((a, b) => (a.plano || '9').localeCompare(b.plano || '9') || a.v.id.localeCompare(b.v.id)), feito: de('feito').sort((a, b) => (b.v.fim || '').localeCompare(a.v.fim || '') || a.v.id.localeCompare(b.v.id)),
-      todos: l, conta: { plano: n('plano'), adiantado: n('adiantado'), atrasado: n('atrasado'), aqui: n('aqui'), depois: n('depois') }, outros, vazias };
+      todos: l, conta: { plano: n('plano'), adiantado: n('adiantado'), atrasado: n('atrasado'), aqui: n('aqui'), depois: n('depois') }, outros, vazias, antes };
   }
 
   // ---------- por grupo e por base ----------

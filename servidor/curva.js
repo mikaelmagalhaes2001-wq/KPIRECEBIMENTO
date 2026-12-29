@@ -12,7 +12,7 @@ const DIA = 864e5, nBloco = (d) => Math.floor(Date.parse(d + 'T00:00:00Z') / DIA
 
 const linha = (r, sec) => {
   const o = { id: txt(r.shipmentNo).toUpperCase(), sec, st: Number(r.shipmentState), de: txt(r.startCode), para: txt(r.endCode), o: semHtml(r.startName), plan: txt(r.plannedArrivalTime), cheg: txt(r.actualArrivalTime), desl: txt(r.actualUnlockTime) || txt(r.unlockTime) };
-  o.s = createHash('sha256').update(JSON.stringify(['2', o.st, o.plan, o.cheg, o.desl, num(r.scanMainWaybillNum), txt(r.updateTime)])).digest('hex').slice(0, 10); return o;
+  o.s = createHash('sha256').update(JSON.stringify(['3', o.st, o.plan, o.cheg, o.desl, num(r.scanMainWaybillNum), txt(r.updateTime)])).digest('hex').slice(0, 10); return o;
 };
 const interessa = (r) => r.st !== CANCELADA && r.de !== BASE && (!r.sec || r.para === BASE), ultima = (r) => [r.plan, r.cheg, r.desl].sort().pop() || '';
 const firme = (r, agora) => r.st === CONCLUIDA && !!ultima(r) && ultima(r) < soma(agora, -FIRME_DIAS * 1440);
@@ -35,8 +35,7 @@ async function lerViagem(api, r, agora) {
     if (chegou || v.dc) for (const p of r.sec ? [PRIMARIA, SECUNDARIA] : [PRIMARIA]) v.dc = Math.max(v.dc, await total(p, BASE));
   }
   const s = (m) => [...m.values()].reduce((a, b) => a + b, 0); v.car = s(car); v.fora = s(fora); v.l = [...car].map(([k, n]) => ['1', k, n]).concat([...fora].map(([k, n]) => ['2', k, n])).sort((a, b) => (a.join() < b.join() ? -1 : 1)); v.k = createHash('sha256').update(JSON.stringify(!r.sec && antes.length > 1 ? [v.l, v.dc] : v.l)).digest('hex').slice(0, 10); v.rota = antes;
-  if (passa && !v.fim && !v.sai && !firme(r, agora) && v.car) v.prev = (await pesada(() => cargaPorBase(api, { id: r.id, rota: antes, direto: false }, v.l))).q;   // ainda não descarregou: o que ela traz com destino CGE
-  if (!passa && !r.sec && antes.length > 1 && v.car) { if (firme(r, agora)) v.falta = 1; else v.certo = (await contarCerto(api, v)).q; }   // parou no caminho: pacote a pacote, sem o que era das outras paradas. Nas firmes isso vem depois, em segundo plano
+  if ((passa || (!r.sec && antes.length > 1)) && v.car) { if (firme(r, agora)) v.falta = 1; else v.certo = (await contarCerto(api, v)).q; }   // para no CGE e segue, ou parou no caminho: pacote a pacote, sem o que é das outras paradas. Nas firmes isso vem depois, em segundo plano
   return v;
 }
 

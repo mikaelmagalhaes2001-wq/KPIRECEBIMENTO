@@ -71,7 +71,7 @@
   }
   /** quem não está na tela, e por quê */
   function deFora() {
-    const o = r.outros.length, z = r.vazias.length; if (!o && !z) return ''; const l = [o && `${carros(o)} a caminho com chegada planejada para outro dia`, z && `${plural(z, 'viagem', 'viagens')} de hoje que só o JMS tem, ainda na origem e sem carga`].filter(Boolean);
+    const o = r.outros.length, z = r.vazias.length, a = r.antes.length; if (!o && !z && !a) return ''; const l = [o && `${carros(o)} a caminho com chegada planejada para outro dia`, a && `${plural(a, 'veículo planejado', 'veículos planejados')} para hoje que já ${a === 1 ? 'tinha sido descarregado' : 'tinham sido descarregados'} antes das 22h (${r.antes.slice(0, 4).map((v) => esc(v.id)).join(', ')}${a > 4 ? '…' : ''})`, z && `${plural(z, 'viagem programada', 'viagens programadas')} para hoje, ainda na origem e sem carga`].filter(Boolean);
     return `<p class="leg fora">${P.mais ? 'Mostrando também' : 'Fora desta lista:'} ${eLista(l)}. <button class="bt" data-mais>${P.mais ? 'Esconder' : 'Mostrar'}</button></p>`;
   }
   function telaGrade(base) {

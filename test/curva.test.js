@@ -26,7 +26,7 @@ test('linha secundária: chega no 1º bipe e fecha 5 h depois, porque o JMS não
 
 test('pacotes: carga menos o que desceu antes; sem bipe na origem, o que foi descarregado; parada conta o que desceu aqui', () => {
   assert.equal(ver('A', { fora: 30 }).q, 70); assert.equal(ver('B', { car: 0, dc: 45, cheg: D + ' 08:00:00' }).q, 45); assert.equal(ver('C', { car: 0, dc: 45 }).q, 0, 'não chegou e ninguém bipou na origem');
-  assert.equal(ver('P', { t: 'P', prev: 60, dc: 10, cheg: D + ' 08:00:00' }).q, 60, 'descarregando: vale o que ela traz para cá'); assert.equal(ver('Q', { t: 'P', prev: 60, dc: 55, cheg: D + ' 08:00:00', sai: D + ' 09:00:00' }).q, 55, 'seguiu viagem: vale o que desceu');
+  assert.equal(ver('P', { t: 'P', certo: 60, dc: 10, cheg: D + ' 08:00:00' }).q, 60, 'para aqui e segue: vale o que ela traz para cá'); assert.equal(ver('Q', { t: 'P', certo: 60, dc: 55, cheg: D + ' 08:00:00', sai: D + ' 09:00:00' }).q, 60, 'e continua valendo depois de descarregar, como na TV'); assert.equal(ver('Q', { t: 'P', dc: 55, cheg: D + ' 08:00:00', sai: D + ' 09:00:00' }).q, 55, 'ainda não contada: o que desceu');
 });
 
 const L = () => [ver('A', { cheg: D + ' 07:50:00', desl: D + ' 08:10:00', fim: D + ' 10:20:00' }), ver('B', { plan: D + ' 14:00:00', car: 200 }), ver('X', { plan: '2026-03-09 21:00:00', desl: D + ' 01:30:00', fim: D + ' 03:00:00', car: 50, o: 'BB SC' }), ver('Y', { plan: '2026-03-11 02:00:00', cheg: D + ' 17:00:00', desl: D + ' 17:10:00', fimP: D + ' 17:50:00', st: 4, car: 30, o: 'BB SC' })];
