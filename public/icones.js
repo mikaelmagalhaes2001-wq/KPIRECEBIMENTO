@@ -71,7 +71,7 @@
     tirar: { f: BOLA, a: 'M8.200 12h7.600' },
     sobe: { p: 'M6 15l6-6 6 6' }, desce: { p: 'M6 9l6 6 6-6' }, volta: { p: 'M19.500 12H5M11 5.800 4.800 12l6.200 6.200' }, menu: { p: 'M4 7h16M4 17h16M4 12h16' }
   };
-  const SINAL = { '⭐': 'prioridade', '🗓': 'data', '🔔': 'lancar', '⛔': 'proibido', '📡': 'sinal', '📍': 'pino', '🚚': 'adiantado', '⏳': 'descarga', '🏁': 'espera', '⏰': 'atraso', '📵': 'checkin', '📲': 'pda', '📦': 'expedido', '✎': 'corrigir', '⚖': 'diferenca', '≠': 'corrigir' };
+  const SINAL = { '⭐': 'prioridade', '🗓': 'data', '🔔': 'lancar', '⛔': 'proibido', '📡': 'sinal', '📍': 'pino', '🚚': 'adiantado', '⏳': 'descarga', '🏁': 'espera', '⏰': 'atraso', '📵': 'checkin', '📲': 'pda', '🔁': 'pda', '📦': 'expedido', '✎': 'corrigir', '⚖': 'diferenca', '≠': 'corrigir' };
   const Icone = (nome) => { const d = D[nome] || D.alerta; return `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${['f', 'p', 'a'].map((k) => (d[k] ? `<path class="${k}" d="${d[k]}"/>` : '')).join('')}</svg>`; };
   /** o desenho do módulo para a aba do navegador: o mesmo do menu, em branco no quadrado vermelho da marca, com traço mais grosso porque aparece com 16 px. Vai pronto em icons/aba-<nome>.svg */
   Icone.aba = (nome) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="5.5" fill="#D0202E"/><g transform="translate(2.400 2.400) scale(.8)" fill="none" stroke="#fff" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round">${['f', 'p', 'a'].map((k) => (D[nome][k] ? `<path${k === 'f' ? ' fill="#fff" fill-opacity=".25"' : ''} d="${D[nome][k]}"/>` : '')).join('')}</g></svg>`;

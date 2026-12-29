@@ -29,9 +29,10 @@ test('lê principais e secundárias e fecha a conta de cada veículo: planejado 
   assert.deepEqual(conta('DKGXTESTE16'), [['chega', 0, 0, 0, 'transito']]); const so = casos.find((c) => c.id === 'DKGXTESTE16'); t.DKGXTESTE16 = E.comPlanilha({ ...t.DKGXTESTE16, deslPlan: so.deslPlanilha, fimPlan: so.fimPlanilha }); assert.deepEqual(conta('DKGXTESTE16'), [['chega', 130, 0, 10, 'concluido']]);
   assert.deepEqual(conta('DKGXTESTE12'), [['chega', 260, 0, 15, 'concluido']], 'concluída continua concluída depois das 5 h'); assert.deepEqual(conta('DKGXTESTE13'), [['chega', 100, 0, 20, 'concluido']], 'término antes do deslacre registrado: já terminou');
   assert.deepEqual(conta('DKGXTESTE14'), [['sai', 140, 0, 11, 'concluido']], 'saída principal: término na parada do destino'); assert.deepEqual(conta('SRTRTESTE15'), [['sai', 170, 0, 14, 'vencido']], 'saída secundária: 5 h do deslacre no destino');
-  // o término é procurado até aparecer, mesmo depois das 5 h; achado, não pede as paradas de novo
+  // o término é procurado até aparecer, mesmo depois das 5 h; achado, é conferido por um dia, porque a operação finaliza de novo quando finalizou cedo; depois disso, não
   const paradas = async (id, antiga) => { const n = falso.pedidos.length, x = await E.ler(api, l.find((v) => v.id === id), antiga); return [falso.pedidos.slice(n).filter((p) => p.caminho.endsWith('/traceDetail')).length, x.pernas[0].grupos[0].fim]; };
-  assert.deepEqual(await paradas('DKGXTESTE3', t.DKGXTESTE3), [1, '']); const [n, fim] = await paradas('DKGXTESTE12', t.DKGXTESTE12); assert.equal(n, 0); assert.ok(fim);
+  assert.deepEqual(await paradas('DKGXTESTE3', t.DKGXTESTE3), [1, '']); const [n, fim] = await paradas('DKGXTESTE12', t.DKGXTESTE12); assert.equal(n, 1); assert.ok(fim);
+  const velha = structuredClone(t.DKGXTESTE12); velha.pernas[0].grupos[0].fim = E.somaDia(hoje, -2) + ' 10:00:00'; assert.deepEqual(await paradas('DKGXTESTE12', velha), [0, E.somaDia(hoje, -2) + ' 10:00:00']);
 });
 
 test('o que a viagem mostra sem descarga é procurado no histórico: quem tem outro bipe no destino chegou; quem não tem, não chegou, e a tela diz onde apareceu', async () => {

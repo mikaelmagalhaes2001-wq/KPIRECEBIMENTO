@@ -32,7 +32,7 @@ function criarTv(op, Falha) {
     for (const id of lancadas.keys()) if (!nova.has(id)) lancadas.delete(id); dados.planilha = nova; fontes.planilha.aviso = lida.aviso || '';
   }
   /** os bipes de cada caminhão, com os pacotes dele que foram bipados sem o ID (recebidos.js) */
-  const bipesDe = (dias = recebidos ? recebidos.ver().dias : {}) => { const l = casar(descargas.todas(), dias), agora = agoraBR(); for (const id of Object.keys(l)) { const j = dados.jms.get(id) || null; if (l[id].q >= R.DOCA_BIPES && !(j && (j.deslacre || j.fim))) l[id] = Object.assign({}, l[id], { doca: descargas.doca(id, R.bipeDesde(dados.planilha.get(id) || null, j, comGps(id), agora), R.DOCA_BIPES) }); } return l; };
+  const bipesDe = (dias = recebidos ? recebidos.ver().dias : {}) => { const l = casar(descargas.todas(), dias), agora = agoraBR(); for (const id of Object.keys(l)) { const j = dados.jms.get(id) || null; if (j && j.fim) { const d = descargas.depois(id, j.fim, agora); if (d[0] >= R.CEDO_BIPES) l[id] = Object.assign({}, l[id], { dep: d }); } if (l[id].q >= R.DOCA_BIPES && !(j && (j.deslacre || j.fim))) l[id] = Object.assign({}, l[id], { doca: descargas.doca(id, R.bipeDesde(dados.planilha.get(id) || null, j, comGps(id), agora), R.DOCA_BIPES) }); } return l; };
   const comGps = (id) => { const v = dados.techis.get(id) || null; return v && dentro.has(id) ? Object.assign({ dentro: dentro.get(id) }, v) : v; };
   /** em que pé está cada caminhão que interessa, pelo JMS e, no que ele não tem, pela planilha: Map id -> { x, j, s } */
   function situacoes() {
@@ -115,7 +115,7 @@ function criarTv(op, Falha) {
   /** carga dos veículos do dia, na ordem em que interessa: no pátio, na doca, quem chega antes, quem já terminou, quem ainda carrega na origem, quem vem outro dia e os finalizados de ontem.
       Os de ontem (a TV volta um dia) vêm por último e não seguram a tela */
   function alvosCargas() {
-    const agora = agoraBR(), hoje = R.diaOp(agora), peso = (v) => { const d = O.doDia(v, hoje), e = O.estagio(v); return !d ? (e === 'feito' && R.fimDe(v) && R.diaOp(R.fimDe(v)) === R.somaDia(hoje, -1) ? 7 : 0) : d === 'depois' ? (e === 'caminho' ? 6 : 0) : { patio: 1, doca: 2, caminho: 3, feito: 4, previsto: 5 }[e]; };
+    const agora = agoraBR(), hoje = R.diaOp(agora), peso = (v) => { const d = O.doDia(v, hoje), e = O.estagio(v); return !d ? (e === 'feito' && (R.fimDe(v) ? R.diaOp(R.fimDe(v)) === R.somaDia(hoje, -1) : v.naJms && !(v.bipes && v.bipes.q)) ? 7 : 0) : d === 'depois' ? (e === 'caminho' ? 6 : 0) : { patio: 1, doca: 2, caminho: 3, feito: 4, previsto: 5 }[e]; };
     return R.juntar(JSON.parse(texto), agora, null, true).filter((v) => ID.test(v.id) && (v.naJms || v.partiu) && peso(v) && (O.estagio(v) !== 'previsto' || (dados.jms.get(v.id) || {}).qtd > 0)).map((v) => ({ v, p: peso(v) })).sort((a, b) => a.p - b.p || (a.v.esperada || '9').localeCompare(b.v.esperada || '9'));
   }
   async function lerCargas() {
@@ -231,7 +231,9 @@ function criarTv(op, Falha) {
   const bipou = (b, desde) => (recebidos ? recebidos.bipou(b, desde) : '');
   /** os descarregados que a TV conta hoje e ontem: o Expedido confere cada um deles, e a TV mostra o número dele (naoChegou) */
   function descarregados() { if (!fontes.jms.em) return []; if (!versao) montar(); const agora = agoraBR(), hoje = R.diaOp(agora), dias = [hoje, R.somaDia(hoje, -1)]; return R.juntar(JSON.parse(texto), agora).filter((v) => ID.test(v.id) && R.acabou(v) && dias.some((d) => R.pertence(v, d, 'DIA', hoje))).map((v) => v.id); }
-  return { atualizar: montar, descarregados, tratar, recomecar, jaEstavam, velhasDe, nomesDoDia, bipou, passagem, vigiar, leituraDeAgora, ordemDeAgora };
+  /** finalizados no PDA com a descarga ainda em curso: para o Expedido, o que falta deles ainda não é "não chegou" */
+  function descendo() { if (!fontes.jms.em) return []; if (!versao) montar(); return R.juntar(JSON.parse(texto), agoraBR()).filter((v) => v.cedo && v.cedo.segue).map((v) => v.id); }
+  return { atualizar: montar, descarregados, descendo, tratar, recomecar, jaEstavam, velhasDe, nomesDoDia, bipou, passagem, vigiar, leituraDeAgora, ordemDeAgora };
 }
 
 module.exports = { criarTv };

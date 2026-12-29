@@ -10,14 +10,16 @@ const { solto, emPedacos } = require('./passagem.js');
 async function emFila(l, n, f) { let i = 0, falhas = 0; await Promise.all(Array.from({ length: Math.min(n, l.length) }, async () => { while (i < l.length) { const x = l[i++]; try { await f(x); } catch (e) { if (e.status === 401) { i = l.length; throw e; } falhas++; } } })); return falhas; }
 
 /** o que as páginas guardam, com a hora em que cada coisa mudou. pesado = cada coisa já fica comprimida (pedacos.js) */
+/** as listas de remessas do Expedido são 150 mil linhas, e saca, hora, próxima parada e destino se repetem: 600 mil textos, só 20 mil diferentes (29/12/2026). Cada um fica na memória uma vez só, por viagem */
+function semRepetir(v) { if (v && Array.isArray(v.pernas)) { const m = new Map(), um = (t) => { const a = m.get(t); if (a !== undefined) return a; m.set(t, t); return t; }; for (const p of v.pernas) for (const g of p.grupos || []) for (const i of g.itens || []) for (let c = 1; c < i.length; c++) if (typeof i[c] === 'string') i[c] = um(i[c]); } return v; }
 function criarBau(relogio, pesado = false) {
   const m = new Map(), idas = new Map(); let ult = 0; const hora = () => (ult = Math.max(relogio(), ult + 1));   // sempre crescente: duas gravações no mesmo instante não se confundem
   return {
-    tem: (k) => m.has(k), ler: (k) => (m.get(k) || {}).v, por(k, v) { const t = JSON.stringify(v), s = createHash('sha1').update(t).digest('base64'), a = m.get(k); if (a && a.s === s) return false; m.set(k, { v, s, em: hora(), z: pesado ? parte(`[${JSON.stringify(k)},${t}]`) : null }); idas.delete(k); return true; },
+    tem: (k) => m.has(k), ler: (k) => (m.get(k) || {}).v, por(k, v) { const t = JSON.stringify(v), s = createHash('sha1').update(t).digest('base64'), a = m.get(k); if (a && a.s === s) return false; m.set(k, { v: pesado ? semRepetir(v) : v, s, em: hora(), z: pesado ? parte(`[${JSON.stringify(k)},${t}]`) : null }); idas.delete(k); return true; },
     ultima: () => ult, tirar(k) { if (m.delete(k)) idas.set(k, hora()); }, chaves: () => [...m.keys()],
     /* passagem.js: tudo o que está guardado, com a hora de cada mudança: a página aberta continua recebendo só o que mudar */
     *sair() { yield { ult, idas }; for (const l of emPedacos(m, 60)) yield { m: l }; },
-    entrar(x) { if (x.idas) { ult = x.ult; for (const [k, h] of x.idas) idas.set(k, h); } for (const [k, g] of x.m || []) { if (g.z) g.z.z = solto(g.z.z); m.set(k, g); } },
+    entrar(x) { if (x.idas) { ult = x.ult; for (const [k, h] of x.idas) idas.set(k, h); } for (const [k, g] of x.m || []) { if (g.z) g.z.z = solto(g.z.z); if (pesado) semRepetir(g.v); m.set(k, g); } },
     /** as partes comprimidas do que mudou depois de desde, com as vírgulas */
     partes(desde) { const l = []; for (const x of m.values()) if (x.em > desde) { if (l.length) l.push(VIRGULA); l.push(x.z); } return l; },
     /** { agora, m: [[chave, valor]], fora: [chaves] } do que mudou depois de desde, já em texto */
@@ -77,18 +79,19 @@ function criarKpi(op) {
   };
 }
 
-/** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, daTv()? -> IDs dos veículos que a TV conta como descarregados, relogio? } */
+/** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, daTv()? -> IDs dos veículos que a TV conta como descarregados, descendo()? -> IDs dos finalizados no PDA com a descarga em curso, relogio? } */
 function criarExp(op) {
   const agora = op.relogio || Date.now, bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {}, serie = agora().toString(36), curto = { k: '', l: '' }, procura = null, ruins = 0;
   const br = () => E.agoraBR(agora()), api = (c, rota, { q, corpo } = {}) => op.api(c, corpo || q), V = (id) => bau.ler('v:' + id);
   const com = (t, m) => E.comPlanilha(E.daPlanilha(Object.assign({}, t, { enc: 0 }), m.get(t.id.toUpperCase())), br());
   return {
     async volta() {
-      if (!em && procura) return false; const cal = br().slice(0, 10), h = E.diaOp(br()), daTv = new Set(op.daTv ? op.daTv() : []), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(m.get(v.id.toUpperCase()));
+      if (!em && procura) return false; const cal = br().slice(0, 10), h = E.diaOp(br()), daTv = new Set(op.daTv ? op.daTv() : []), desce = new Set(op.descendo ? op.descendo() : []), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(m.get(v.id.toUpperCase()));
       const peso = new Map(lista.map((v) => [v.id, E.prioridade(v, h, h, h) ?? (daTv.has(v.id) ? 3 : null)])), fila = lista.filter((v) => { const t = V(v.id); return peso.get(v.id) !== null && E.precisaReler(t && com(t, m), v, br()); }).sort((a, b) => peso.get(a.id) - peso.get(b.id)), primeiras = fila.filter((v) => peso.get(v.id) < 3).length; ids = lista.map((v) => v.id);
       if (!em) { listou = true; lidas = [0, Math.max(1, primeiras)]; }
       const vivos = new Set(ids); for (const k of bau.chaves()) if (!vivos.has(k.slice(2))) { bau.tirar(k); sabe.delete(k.slice(2)); } for (const k in prazo) if (!vivos.has(k.split('|')[0]) && prazo[k].em < E.somaDia(cal, -8)) delete prazo[k];
-      const falhas = await emFila(fila, 3, async (v) => { const t = await E.ler(api, v, V(v.id)); bau.por('v:' + v.id, t); for (const x of E.linhas([com(t, m)], br())) if (x.sit.fase === 'vencido' && !prazo[x.chave]) prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens }; if (peso.get(v.id) < 3 && !em) lidas[0]++; });
+      const falhas = await emFila(fila, 3, async (v) => { const t = await E.ler(api, v, V(v.id), br()); if (desce.has(v.id)) t.descendo = true; bau.por('v:' + v.id, t); for (const x of E.linhas([com(t, m)], br())) if (x.sit.fase === 'vencido' && !prazo[x.chave]) prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens }; if (peso.get(v.id) < 3 && !em) lidas[0]++; });
+      for (const id of ids) { const t = V(id); if (t && !!t.descendo !== desce.has(id)) { const { descendo, ...r } = t; bau.por('v:' + id, desce.has(id) ? { ...r, descendo: true } : r); } }   // finalizada no PDA com os bipes ainda entrando
       const viagens = ids.map(V).filter(Boolean).map((t) => com(t, m)).map((t) => E.recorte(t, h, h, h)).filter(Boolean);
       // a TV conta o veículo no dia do fim da descarga e aqui é no do deslacre: quem atravessa a virada também é conferido, depois dos de hoje, para a TV mostrar o mesmo número
       const outras = ids.filter((id) => daTv.has(id)).map(V).filter(Boolean).map((t) => com(t, m)).map((t) => Object.assign(t, { pernas: t.pernas.filter((p) => p.dir === 'chega') }));

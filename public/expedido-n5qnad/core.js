@@ -11,7 +11,7 @@
 (function (root) {
   const BASE = '53102';
   const VERSAO = 7;   // muda quando a regra muda: o que foi lido com a regra antiga é relido
-  const PRAZO_MIN = 300, AVISO_MIN = 270, CANCELADA = 5;
+  const FIM_MUDA = 24 * 3600e3, PRAZO_MIN = 300, AVISO_MIN = 270, CANCELADA = 5;
   const txt = (v) => (v == null || v === 'null' ? '' : String(v).trim());
   const num = (v) => Number(v) || 0;
   const norm = (s) => txt(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -49,7 +49,8 @@
   const chegadaDe = (r) => txt(r.actualArrivalTime) || txt(r.appTrackArrivalTime) || txt(r.appArrivalTime);
 
   /** lê uma viagem: resumo de carga/descarga e a lista "carregado sem descarga" de cada origem */
-  async function ler(api, v, antiga) {
+  async function ler(api, v, antiga, agora) {
+    agora = agora || agoraBR();
     const r = v.r, pre = v.sec ? 'tmsBranchTrackingDetail/' : 'trackingDeatil/', rotaLista = v.sec ? 'brancTaskTrackSearchLoading' : 'monitoringSearchLoading';
     const resumo = await api(pre + 'loading/scan/list', 'monitoringSearchView', { q: { shipmentNo: v.id } });
     const linhas = Array.isArray(resumo) ? resumo : [];
@@ -83,9 +84,9 @@
     /** término da descarga de um destino. Só está nas paradas: um pedido a mais, até ele aparecer, e só para quem tem remessa sem bipe */
     const termino = async (dir, dest, desl, itens, parada) => {
       const ja = (((antiga && antiga.pernas) || []).find((p) => p.dir === dir) || { grupos: [] }).grupos.find((g) => norm(g.destino) === norm(dest));
-      if (ja && ja.fim) return ja.fim;
+      if (ja && ja.fim && !(msBR(agora) - msBR(ja.fim) < FIM_MUDA)) return ja.fim;   // a operação finaliza de novo quando finalizou cedo: a SHEIN de 29/12/2026 passou de 14:53 para 15:54
       if (v.sec || !desl || !itens.length) return '';
-      try { return txt((await parada()).optUnloadEndTime); } catch (_) { return ''; }   // sem as paradas valem a planilha e as 5 h
+      try { return txt((await parada()).optUnloadEndTime); } catch (_) { return (ja && ja.fim) || ''; }   // sem as paradas valem a planilha e as 5 h
     };
     const pernas = []; let completa = true;
 
@@ -135,7 +136,7 @@
       }
     }
     return { v: VERSAO, deslFinal: deslacreDe(r), passagem: !sai && !direta, id: v.id, sec: v.sec, nome: txt(r.shipmentName) || txt(r.lineName), placa: txt(r.plateNumber), transp: txt(r.carrierName), estado: Number(r.shipmentState),
-      saida: txt(r.actualDepartureTime) || txt(r.plannedDepartureTime), chegada: chegadaDe(r), previsto: txt(r.plannedArrivalTime), pernas, base, completa, lidoEm: agoraBR() };
+      saida: txt(r.actualDepartureTime) || txt(r.plannedDepartureTime), chegada: chegadaDe(r), previsto: txt(r.plannedArrivalTime), pernas, base, completa, lidoEm: agora };
   }
 
   /** a hora que faz as vezes do deslacre na planilha (x = linha dela): o DESLACRE ou, sem ele, a do término ou do check-in de quem já está FINALIZADO */
@@ -166,6 +167,7 @@
       STATUS FINALIZADO encerra mesmo sem hora, ou com hora que não combina: feito = encerrada, e a tela diz que falta a hora (28/12/2026) */
   function terminoDe(t, g, agora) {
     const m = msBR(t.fimPlan), d = Math.min(...[g.deslacre, t.deslPlan].map(msBR).filter((x) => x !== null));
+    if (g.fim && t.descendo) return { fim: '', cedo: g.fim };   // finalizada no PDA com a descarga em curso (tv: cedoDe): até os bipes pararem, valem as 5 h
     return g.fim ? { fim: g.fim } : m !== null && m >= d && m <= msBR(agora) ? { fim: t.fimPlan, planilha: true } : t.feitoPlan ? { fim: '', planilha: true, feito: true } : { fim: '' };
   }
   // ---------- conferência remessa a remessa ----------
