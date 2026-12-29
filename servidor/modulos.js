@@ -69,8 +69,8 @@ function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha
   /** uma volta do vigia: confere o período que cada módulo mostra ao abrir. false = ainda tem coisa a ler */
   function volta() { let falta = false; for (const m of M.values()) if (!m.direto) for (const d of dosDias(m, ...padrao(m)).reverse()) { if (velho(m, d)) pedir(m, d); const g = dias.get(chave(m, d)); if (!g.gz && !g.erro) falta = true; }
     if (!falta && !rodando && !vivos && fila.every(leve)) adiantar(); return !falta; }
-  /** com tudo em dia e ninguém esperando, lê uma das partes pesadas do período padrão, do dia mais novo para o mais antigo: quem abrir a aba já encontra pronta */
-  function adiantar() { for (const m of M.values()) if (!m.direto) for (const p of m.adiantar || []) for (const d of dosDias(m, ...padrao(m)).reverse()) if ((dias.get(chave(m, d)) || {}).gz && velho(m, d, p) && usado < TETO * 0.8) { const g = pedir(m, d, false, p); if (g.lendo) return; } }
+  /** com tudo em dia e ninguém esperando, lê uma das partes pesadas do período padrão, do dia mais novo para o mais antigo: quem abrir a aba já encontra pronta. ctx.folga() = false: ainda há leitura mais urgente (os bipes do Piso e da Expedição); as partes pesadas esperam */
+  function adiantar() { if (ctx.folga && !ctx.folga()) return; for (const m of M.values()) if (!m.direto) for (const p of m.adiantar || []) for (const d of dosDias(m, ...padrao(m)).reverse()) if ((dias.get(chave(m, d)) || {}).gz && velho(m, d, p) && usado < TETO * 0.8) { const g = pedir(m, d, false, p); if (g.lendo) return; } }
   const dataBr = (d) => (d === 'agora' ? 'Situação de agora' : d.split('-').reverse().slice(0, 2).join('/'));
 
   /** resumo = só a frase e os números de cima, para a tela inicial: mostra o que o vigia já leu, sem pedir leitura */
