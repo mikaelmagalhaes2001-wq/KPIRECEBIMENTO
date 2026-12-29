@@ -58,7 +58,7 @@ const recusou = (status, json, msg) => status === 401 || status === 403 || (json
 class Falha extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
 /** arquivos de public/ na memória: só existe o que foi achado aqui, então nenhum caminho escapa da pasta.
-    O endereço de cada .js e .css numa página leva a versão do conteúdo (?v=): o aparelho e a rede de entrega guardam o arquivo de vez, e quem abre todo dia só pede a página e os dados. Mudou o arquivo, muda o endereço */
+    O endereço de cada .js e .css numa página leva a versão do conteúdo (?v=): o aparelho guarda o arquivo de vez, e quem abre todo dia só pede a página e os dados. Mudou o arquivo, muda o endereço */
 function carregarArquivos() {
   const m = new Map(), selo = (corpo) => createHash('sha256').update(corpo).digest('hex').slice(0, 20);
   for (const e of fs.readdirSync(PUBLICO, { recursive: true, withFileTypes: true })) {
@@ -113,8 +113,8 @@ function criarServidor(op = {}) {
   const vigia = criarVigia([
     { nome: 'tv', cada: 5e3, volta: async () => tv.vigiar() },
     { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: somaDia(h, -29), ate: h, fins: await lerFins() })).pronta; } },   // os 30 dias que a página abre
-    { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: async () => { const ok = await exp.volta(); tv.atualizar(); return ok; } },
-    { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: () => bipes.manter(doSistema) },
+    { nome: 'kpi', cada: RITMO, pesada: true, volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: ['kpi', 'tv'], volta: async () => { const ok = await exp.volta(); tv.atualizar(); return ok; } },
+    { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: ['kpi', 'tv'], volta: () => bipes.manter(doSistema) },
     { nome: 'semana', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.semana() }, { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'semana', volta: () => kpi.mes() },
     { nome: 'piso', cada: 60e3, depoisDe: TELAS, volta: () => bipes.anteriores(doSistema) }, { nome: 'contas', cada: RITMO, depoisDe: 'produtividade', volta: () => producao.volta() },   // a Produtividade e o piso, contados aqui
     { nome: 'fichas', cada: 60e3, depoisDe: ['piso', 'contas'], volta: () => (producao.medida().dias < 3 ? false : bipes.fichas(doSistema, () => producao.paraConferir(async () => (await backlog(doSistema)).b))) },

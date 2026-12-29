@@ -33,7 +33,7 @@ test('TV: nenhum segredo nem documento de motorista chega à tela, e a chave nã
 test('TV: depois de um tempo sem ninguém na página, quem abre espera a renovação em vez de ver o número antigo', async () => {
   let passou = 0; const s = await abrir({ relogio: () => Date.now() + passou }); assert.ok((await s.ate((e) => e.leitura.completa)).leitura.completa);
   passou += 2 * 60e3; assert.equal((await s.tv('estado')).j.leitura.completa, true, 'dois minutos: ainda vale');
-  passou += 20 * 60e3; const v = (await s.tv('estado')).j.leitura; assert.equal(v.completa, false, 'vinte minutos: não vale mais'); assert.equal(v.passos[0].feito, 0);
+  passou += 20 * 60e3; const v = (await s.tv('estado')).j.leitura; assert.equal(v.completa, false, 'vinte minutos: não vale mais'); assert.ok(v.passos.some((p) => p.feito < p.de), 'falta reler');   // a leitura que já estava a caminho quando o relógio pulou chega nova, e vale
   const e = await s.ate((x) => x.leitura.completa); assert.ok(e.agora - e.fontes.jms.em < 60e3); assert.ok(e.agora - e.fontes.bipes.em < 60e3);
 });
 
