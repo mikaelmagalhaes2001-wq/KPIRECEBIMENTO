@@ -54,3 +54,13 @@ test('pronto: Expedido com as mesmas remessas que a página leria', { timeout: 6
   const l = await pega('/api/pronto/exp?leve=1', COM); assert.equal(l.j.pronta, true); assert.equal(l.j.leve.length, v.length); const n = (t) => t.pernas.flatMap((p) => p.grupos.map((g) => (Array.isArray(g.itens) ? g.itens.length : g.itens + g.achou))); assert.deepEqual(l.j.leve.map((t) => [t.id, n(t)]).sort(), v.map(([, t]) => [t.id, n(t)]).sort()); assert.equal((await pega('/api/pronto/exp?leve=1')).status, 401);
   const r = await pega('/api/resumos?de=docas,saidas,naoexiste', COM); assert.deepEqual(Object.keys(r.j), ['docas', 'saidas', 'naoexiste']); assert.equal(typeof r.j.docas.pronta, 'boolean'); assert.match(r.j.naoexiste.erro, /não encontrado/); assert.equal((await pega('/api/resumos?de=docas')).status, 401);
 });
+
+test('planilha que não abre desde a partida não para o sistema: em 2 minutos segue só com o JMS', { timeout: 60e3 }, async (t) => {
+  let adianta = 0; const relogio = Date.now, espera = (ms) => new Promise((ok) => setTimeout(ok, ms)); t.mock.method(Date, 'now', () => relogio() + adianta); const outro = await subir(12, 2, true), s = criarServidor({ jms: outro.url, feishu: outro.url, appId: 'app', secret: 'errado', planilha: 'https://x/sheets/abc?sheet=1', chaveTv: 'chave-inventada-para-o-teste', vigiar: true }); await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  try {
+    const b = 'http://127.0.0.1:' + s.address().port, fontes = async () => (await (await fetch(b + '/api/tv/estado?r=1', COM)).json()).fontes; await fetch(b + '/api/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: TOKEN }) });
+    let f; for (let i = 0; i < 100; i++) { f = await fontes(); if (f.planilha.erro) break; await espera(50); } assert.match(f.planilha.erro, /Secret errado/); await espera(300); assert.equal((await fontes()).jms.em, 0, 'na partida a planilha tem 2 minutos para abrir');
+    adianta = 125e3; for (let i = 0; i < 200; i++) { f = await fontes(); if (f.jms.em) break; await espera(50); } assert.ok(f.jms.em > 0, 'o JMS é lido'); assert.equal(f.jms.erro, ''); assert.match(f.planilha.erro, /Secret errado/, 'e a tela continua sabendo que a planilha não abriu');
+    const c = await fetch(b + '/api/curva', { method: 'POST', headers: { ...COM.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ de: A.agoraBR().slice(0, 10), ate: A.agoraBR().slice(0, 10) }) }); assert.equal(c.status, 200, 'a Curva também não depende dela');
+  } finally { s.closeAllConnections(); s.close(); outro.fechar(); }
+});

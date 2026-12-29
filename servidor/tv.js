@@ -6,12 +6,12 @@
    Fonte que falha não apaga a última leitura: a tela recebe a hora dela e o motivo da falha. */
 const { createHash } = require('node:crypto');
 const R = require('../public/tv-q7m4xk/regras.js'), { criarViagens } = require('./viagens.js'), { criarDescargas } = require('./descargas.js'), { criarMapbox } = require('./mapbox.js'), { ID } = require('./techis.js'), { criarSaidas, lerLinhas } = require('./saidas.js'), { lerPrazos } = require('./prazos.js'), { criarCargas } = require('./cargas.js'), { criarRecebidos, casar } = require('./recebidos.js'), O = require('../public/ordem-descarga/regras.js');
-const A_CADA = { planilha: 10e3, techis: 30e3, jms: 30e3, bipes: 20e3, recebidos: 15e3, linhas: 10 * 60e3, prazos: 10 * 60e3, saidas: 30e3, cargas: 30e3, embarques: 30e3, docas: 3 * 60e3 }, VALE = { linhas: 60 * 60e3, prazos: 60 * 60e3, docas: 60 * 60e3, bipes: 8 * 60e3, recebidos: 8 * 60e3, cargas: 8 * 60e3, embarques: 10 * 60e3 }, VALE_RAPIDA = 5 * 60e3, JMS_PARADO = 5 * 60e3, PESADAS = 3, DESCANSO_FALHA = 30e3, VEZES = 3, MAX_RASTRO = 600, NOMES_POR_VEZ = 60;
+const ESPERA_PLANILHA = 2 * 60e3, A_CADA = { planilha: 10e3, techis: 30e3, jms: 30e3, bipes: 20e3, recebidos: 15e3, linhas: 10 * 60e3, prazos: 10 * 60e3, saidas: 30e3, cargas: 30e3, embarques: 30e3, docas: 3 * 60e3 }, VALE = { linhas: 60 * 60e3, prazos: 60 * 60e3, docas: 60 * 60e3, bipes: 8 * 60e3, recebidos: 8 * 60e3, cargas: 8 * 60e3, embarques: 10 * 60e3 }, VALE_RAPIDA = 5 * 60e3, JMS_PARADO = 5 * 60e3, PESADAS = 3, DESCANSO_FALHA = 30e3, VEZES = 3, MAX_RASTRO = 600, NOMES_POR_VEZ = 60;
 const resumo = (s) => createHash('sha256').update(String(s)).digest();
 
 /** op = { chave, cofre, lerPlanilha, techis, api(consulta, dados, token), mapbox?, mapa?, relogio? }; lerPlanilha() -> { linhas da aba REC, aviso }. Falha(status, msg) = erro que vai para a tela */
 function criarTv(op, Falha) {
-  const agoraMs = op.relogio || Date.now, viagens = criarViagens(agoraMs), descargas = criarDescargas(agoraMs), mapbox = criarMapbox({ token: op.mapbox, base: op.mapa, relogio: agoraMs }, Falha), ligada = !!op.chave && op.chave.length >= 16, cofre = op.cofre, recebidos = op.bipes && criarRecebidos(op.bipes, agoraMs, descargas.listas, descargas.primeira);
+  const agoraMs = op.relogio || Date.now, nasceu = agoraMs(), viagens = criarViagens(agoraMs), descargas = criarDescargas(agoraMs), mapbox = criarMapbox({ token: op.mapbox, base: op.mapa, relogio: agoraMs }, Falha), ligada = !!op.chave && op.chave.length >= 16, cofre = op.cofre, recebidos = op.bipes && criarRecebidos(op.bipes, agoraMs, descargas.listas, descargas.primeira);
   const fontes = Object.fromEntries(Object.keys(A_CADA).map((k) => [k, { em: 0, erro: '' }])), dados = { planilha: new Map(), techis: new Map(), prontas: new Map(), jms: new Map(), linhas: null, prazos: null, saidas: null, docas: null }, saidas = criarSaidas(agoraMs), cargas = criarCargas(agoraMs), dentro = new Map(), fora = new Set(), rastros = new Map();
   let prior = { l: [], em: 0 }, texto = '', versao = '', ordem = { texto: '', versao: '' };
 
@@ -169,10 +169,10 @@ function criarTv(op, Falha) {
     if (cofre.atual()) { manter('linhas', lerCadastro); manter('prazos', lerIdeais); manter('saidas', lerSaidas); if (fontes.saidas.em) manter('embarques', lerEmbarques); }
   }
 
-  /** põe para ler o que já passou da hora. Quem são os veículos vem da planilha: ela é lida primeiro, e o mesmo pedido já põe as outras para ler */
+  /** põe para ler o que já passou da hora. Na partida a planilha é lida primeiro, e o mesmo pedido já põe as outras para ler. Não abriu em 2 minutos? A fonte principal é o JMS: segue sem ela, e a tela avisa */
   function girar(rec, ord) {
     if (op.lerPlanilha) manter('planilha', lerPlanilha); else fontes.planilha.erro = 'planilha do Feishu desligada no servidor';
-    if (fontes.planilha.em || !op.lerPlanilha) { if (op.techis) manter('techis', lerTechis); if (cofre.atual()) { manter('jms', lerJms); adiantar(); if (fontes.jms.em) manter('cargas', lerCargas); if (fontes.jms.em || fontes.jms.erro) manter('bipes', lerBipes); if (rec && recebidos && fontes.jms.em) manter('recebidos', lerRecebidos); } }
+    if (fontes.planilha.em || !op.lerPlanilha || (fontes.planilha.erro && agoraMs() - nasceu > ESPERA_PLANILHA)) { if (op.techis) manter('techis', lerTechis); if (cofre.atual()) { manter('jms', lerJms); adiantar(); if (fontes.jms.em) manter('cargas', lerCargas); if (fontes.jms.em || fontes.jms.erro) manter('bipes', lerBipes); if (rec && recebidos && fontes.jms.em) manter('recebidos', lerRecebidos); } }
     if (ord) { manterOrdem(); if (!ordem.versao) montarOrdem(); }
   }
   /** para o vigia: põe tudo para ler e diz se os números estão completos */

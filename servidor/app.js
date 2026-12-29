@@ -48,7 +48,7 @@ const SO_TV = new Map(Object.entries({
   [PRIMARIA]: { url: '/transportation/' + PRIMARIA, rota: 'monitoringSearchUnLoading', prazo: 90 }, [SECUNDARIA]: { url: '/transportation/' + SECUNDARIA, rota: 'brancTaskTrackSearchView', prazo: 90 }
 }));
 const LISTA = CONSULTAS.get('tmsShipment/page'), MAX_CORPO = 64 * 1024;
-const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_LOTE = 120, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 2 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 20e3, VALE_PRONTA = 90e3, VALE_BOA = 30 * 60e3, RITMO = 30e3, ACORDADO = 10 * 60e3;
+const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_LOTE = 120, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 2 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 20e3, VALE_PRONTA = 90e3, ESPERA_PLANILHA = 2 * 60e3, VALE_BOA = 30 * 60e3, RITMO = 30e3, ACORDADO = 10 * 60e3;
 const TOKEN_RUIM = /token|login|expir|登录/i;
 
 const resumoDe = (token) => createHash('sha256').update(token).digest('hex');
@@ -98,7 +98,7 @@ function criarServidor(op = {}) {
   /** consulta de SO_TV com o token do sistema (ou o que veio no pedido): devolve os dados ou estoura o motivo */
   const lerCom = (token) => async (c, o) => { const k = SO_TV.get(c) || CONSULTAS.get(c), d = k.corpo ? o : new URLSearchParams(o), foi = (x) => recusou(x.status, x.json, x.json && x.json.code !== 1 ? String(x.json.msg || '') : '') || semAcesso(x.json), r = token === SISTEMA ? await cofre.usar((t) => jms(k, d, t), foi, k.url) : await jms(k, d, token); if (token !== SISTEMA && foi(r)) throw new Falha(401, 'o JMS recusou o token'); if (!r.json || r.json.code !== 1) throw new Falha(502, 'o JMS recusou a consulta: ' + (String((r.json && r.json.msg) || '').slice(0, 120) || r.status)); return r.json.data; };
   // KPI e Expedido, lidos aqui para todos (prontos.js), e o vigia, que mantém tudo lido sem ninguém com a página aberta (vigia.js)
-  const doSistema = lerCom(SISTEMA), daPlanilha = async () => (lerREC ? horarios((await planilha()).linhas) : new Map()), kpi = criarKpi({ api: doSistema, techis: lerTechis, relogio: op.relogio }), exp = criarExp({ api: doSistema, planilha: () => daPlanilha().catch(() => new Map()), chegou: (base, l) => bipes.chegou(doSistema, base, l, true), bipou: tv.bipou, daTv: tv.descarregados, fora: () => ((boa && boa.l.expurgo) || []).map((x) => x.item), relogio: op.relogio });
+  const doSistema = lerCom(SISTEMA), daPlanilha = async () => (lerREC ? horarios(await linhasDoPatio()) : new Map()), kpi = criarKpi({ api: doSistema, techis: lerTechis, relogio: op.relogio }), exp = criarExp({ api: doSistema, planilha: () => daPlanilha().catch(() => new Map()), chegou: (base, l) => bipes.chegou(doSistema, base, l, true), bipou: tv.bipou, daTv: tv.descarregados, fora: () => ((boa && boa.l.expurgo) || []).map((x) => x.item), relogio: op.relogio });
   /** números do sorter de cada dia do calendário, como em /api/sorter: o oficial do JMS e, nas horas que ele ainda não tem, o resultado de cada pacote lido agora */
   const sorterDe = async (token, dias, agora) => (await Promise.all(dias.map((d) => sorter.ler(lerCom(token), d, agora)))).map((x) => (x.fechado ? x : { ...x, vivo: sorter.vivo(lerCom(token), bipes, x.dia, agora, x.h) }));
   let regrasLidas = { v: '', r: null }; const regrasDeSaida = () => { const o = tv.ordemDeAgora(); if (!o.completa) return null; if (regrasLidas.v !== o.versao) regrasLidas = { v: o.versao, r: criarRegras(o.dados, (op.relogio || Date.now)()) }; return regrasLidas.r; };   // o horário ideal e por onde cada base sai, da leitura da Composição do recebimento
@@ -127,7 +127,7 @@ function criarServidor(op = {}) {
     exp: { ...doTipo(exp, 'exp ' + EN.VERSAO), serve: ['8f19253a66ebdb22', '4ad2d49995f9f3b4', '5392a55521e4ecad', '712bb2fabfb0ee0b', 'a3da0a28ecd5ef51', '2f7513dd2349321e'] },
     ...Object.fromEntries(Object.entries(tv.passagem.deles).map(([n, m]) => [n, doTipo(m, so(S + n + '.js'))])), tv: { ...doTipo(tv.passagem, selo(S + 'tv.js')), fim: tv.passagem.fim }, curva: doTipo(curva, selo(S + 'curva.js')), modulos: { selo: '1', sair: () => modulos.sair(seloDoModulo), entrar: (x) => modulos.entrar(x, seloDoModulo) }
   } }), DEPENDE = { tv: 'tv', curva: 'curva', kpi: 'kpi', semana: 'kpi', meses: 'kpi', expedido: 'exp', produtividade: 'bipes', piso: 'bipes', modulos: 'modulos' }; let recebida = null;
-  let rec = { em: 0, pedido: null }, boa = null;   // boa: a última leitura que deu certo. Uma falha passageira não pode reabrir o que a planilha já tinha encerrado
+  const nasceu = Date.now(); let rec = { em: 0, pedido: null }, boa = null;   // boa: a última leitura que deu certo. Uma falha passageira não pode reabrir o que a planilha já tinha encerrado
   let estado = { planilha: lerREC ? 'ainda não lida' : 'desligada' }; // última leitura, para /saude: sem dados e sem a mensagem de erro
 
   /** consulta o JMS (consulta = item de CONSULTAS; dados = busca do endereço ou corpo). Devolve { status, texto, json } ou estoura Falha */
@@ -163,8 +163,11 @@ function criarServidor(op = {}) {
   /** para quem abre uma página: a última leitura, na hora, e a próxima já pedida. As leituras do servidor a renovam o tempo todo; esperar uma nova do Feishu segurava o Início 12 s (29/12/2026) */
   function planilhaPronta() { const p = planilha(); if (!boa || Date.now() - boa.em >= VALE_PRONTA) return p; p.catch(() => {}); return Promise.resolve(boa.l); }
 
+  /** a planilha só completa o que o JMS não tem. Nunca abriu desde a partida, e já faz 2 minutos? O sistema segue só com o JMS, em vez de parar tudo (29/12/2026); quando ela abrir, entra na volta seguinte */
+  const linhasDoPatio = (ler = planilha) => ler().then((x) => x.linhas, (e) => { if (!boa && Date.now() - nasceu > ESPERA_PLANILHA) return []; throw e; });
+
   /** término da descarga de cada viagem no controle de pátio: só completa o que o JMS não tem. A planilha falhou? Vale a última leitura */
-  let fins = null; const lerFins = async (ler = planilha) => { if (!lerREC) return new Map(); try { fins = new Map([...horarios((await ler()).linhas)].filter(([, x]) => x.fim || x.feito).map(([id, x]) => [id, x.fim + (x.feito ? '|F' : '')])); } catch (e) { if (!fins) throw e; } return fins; };
+  let fins = null; const lerFins = async (ler = planilha) => { if (!lerREC) return new Map(); try { fins = new Map([...horarios(await linhasDoPatio(ler))].filter(([, x]) => x.fim || x.feito).map(([id, x]) => [id, x.fim + (x.feito ? '|F' : '')])); } catch (e) { if (!fins) throw e; } return fins; };
 
   /** relatório de bipes: 100 linhas por página e milhares de páginas por dia, então só segue o que a tela usa */
   function enxugar({ json, texto }, campos) {

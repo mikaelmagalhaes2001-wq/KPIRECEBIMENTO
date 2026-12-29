@@ -34,6 +34,9 @@ async function lerLinhas(api) {
   return { linhas, falta: [s.inteira ? '' : 'secundárias', p.inteira ? '' : 'principais'].filter(Boolean) };
 }
 
+/** já deslacrou, chegou ou descarrega no destino: saiu daqui, mesmo sem a hora de partida. Em 29/12/2026 a CGE-CHV das 06:00, com 18 mil pacotes, seguia "planejada" no JMS depois de deslacrada em CHV */
+const noDestino = (r) => ['unlockTime', 'actualUnlockTime', 'unloadStartTime', 'actualArrivalTime', 'appArrivalTime'].some((k) => txt(r[k]));
+
 function criarSaidas(relogio = Date.now) {
   const detalhes = new Map();
   /** viagens que saem do CGE, de anteontem até depois de amanhã: [{ id, nome, tipo, para, serve, t, saiu, cancel, qtd, passa? }] */
@@ -41,7 +44,7 @@ function criarSaidas(relogio = Date.now) {
     const hoje = agora.slice(0, 10), de = somaDia(hoje, -2), ate = somaDia(hoje, 2), out = [];
     const p = await periodo((a, b) => api('tmsShipment/page', { current: 1, size: 1000, searchType: 'manage', pointNetworkCode: BASE, startDateTime: a + ' 00:00:00', endDateTime: b + ' 23:59:59' }), de, ate);
     const s = await periodo((a, b) => api('tmsBranchTrackingDetail/page', { current: 1, size: 1000, startDepartureTime: a + ' 00:00:00', endDepartureTime: b + ' 23:59:59', countryId: '1', startCode: BASE }), de, ate);
-    const uma = (r, tipo, mais) => ({ id: txt(r.shipmentNo), nome: semHtml(r.shipmentName) || semHtml(r.lineName), tipo, para: semHtml(r.endName), t: txt(r.plannedDepartureTime), saiu: txt(r.actualDepartureTime) || txt(r.appDepartureTime), ...([3, 4].includes(Number(r.shipmentState)) ? { foi: true } : {}), cancel: Number(r.shipmentState) === 5, qtd: num(r.scanMainWaybillNum), ...mais });
+    const uma = (r, tipo, mais) => ({ id: txt(r.shipmentNo), nome: semHtml(r.shipmentName) || semHtml(r.lineName), tipo, para: semHtml(r.endName), t: txt(r.plannedDepartureTime), saiu: txt(r.actualDepartureTime) || txt(r.appDepartureTime), ...([3, 4].includes(Number(r.shipmentState)) || noDestino(r) ? { foi: true } : {}), cancel: Number(r.shipmentState) === 5, qtd: num(r.scanMainWaybillNum), ...mais });
     const depois = (r) => (r.tmsShipmentStopVOList || []).slice().sort((a, b) => num(a.sortNum) - num(b.sortNum)).slice(1).map((x) => semHtml(x.networkName)).filter(Boolean);
     const vistas = new Set(), poe = (v) => { if (v.id && v.t && v.para && !vistas.has(v.id)) { vistas.add(v.id); if (!v.serve || !v.serve.length) v.serve = [v.para]; out.push(v); } };
     for (const r of p) if (String(r.startCode) === BASE) { const d = depois(r); poe(uma(r, 'P', d.length ? { para: d[0], serve: d } : {})); }
