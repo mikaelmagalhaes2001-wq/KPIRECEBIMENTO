@@ -85,10 +85,10 @@ function criarExp(op) {
       // a TV conta o veículo no dia do fim da descarga e aqui é no do deslacre: quem atravessa a virada também é conferido, depois dos de hoje, para a TV mostrar o mesmo número
       const outras = ids.filter((id) => daTv.has(id)).map(V).filter(Boolean).map((t) => com(t, m)).map((t) => Object.assign(t, { pernas: t.pernas.filter((p) => p.dir === 'chega') }));
       if (op.bipou) for (const t of [...viagens, ...outras]) { const c = sabe.get(t.id); if (c && E.apareceu(t, c, op.bipou)) bau.por('c:' + t.id, c); }
-      const conferir = (l) => E.conferir({ relogio: agora, viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [n, Math.max(confere[1], n)]; } });   // [quantas faltam procurar, de quantas], como as telas leem
+      const conferir = (l) => E.conferir({ relogio: agora, viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: (base, x) => op.chegou(base, x, em > 0), avancou: (n) => { confere = [n, Math.max(confere[1], n)]; } });   // [quantas faltam procurar, de quantas], como as telas leem
       const paraTv = () => { const r = {}; for (const x of outras) { const t = E.comConferencia(x, sabe.get(x.id)), c = t.pernas.length && E.conta(t, t.pernas[0], br()); if (c && !c.aberto && !c.sem) r[t.id] = [c.falta - c.semVer, c.achadas, c.semVer]; } tv = r; };
       // a procura de cada pacote pode levar minutos (veículo que fecha com milhares sem bipe) e anda por trás: a lista de veículos, o KPI e os bipes de hoje seguem no ritmo deles. Numa partida do zero eram 10 mil, e tudo esperava (29/12/2026).
-      // Até a primeira acabar, nada é entregue
+      // Até a primeira acabar, nada é entregue; ela entra na fila do dia de hoje, e as seguintes na de trás
       const procurar = async () => { try { const a = await conferir(viagens); if (!em) em = agora(); confere = [0, 0]; ruins = a + await conferir(outras); paraTv(); } finally { confere = [0, 0]; } };
       if (em) { em = agora(); paraTv(); } if (!procura) procura = procurar().catch(() => { ruins = 1; }).finally(() => { procura = null; });
       faltas = falhas + ruins; if (!em) { await Promise.race([procura, new Promise((ok) => setImmediate(ok))]); if (!em) return false; } return !faltas;

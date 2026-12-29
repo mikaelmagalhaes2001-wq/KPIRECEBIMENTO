@@ -120,11 +120,11 @@ test('expedido e não chegou: o deslacrado antes das 22h, que a TV conta hoje po
 });
 
 test('expedido e não chegou: numa partida do zero, a procura demorada não segura as outras leituras e nada é entregue antes dela', async () => {
-  const { criarExp } = require('../servidor/prontos.js'), via = { shipmentNo: 'V1', shipmentState: 3, startCode: '1', startName: 'SP GRU', endCode: '53102', endName: 'MG CGE', plannedDepartureTime: '2026-12-28 10:00:00', actualUnlockTime: '2026-12-29 02:00:00' }; let solta = null, listas = 0;
+  const { criarExp } = require('../servidor/prontos.js'), via = { shipmentNo: 'V1', shipmentState: 3, startCode: '1', startName: 'SP GRU', endCode: '53102', endName: 'MG CGE', plannedDepartureTime: '2026-12-28 10:00:00', actualUnlockTime: '2026-12-29 02:00:00' }; let solta = null, listas = 0; const atras = [];
   const api = async (c) => c === 'tmsShipment/page' ? (listas++, { total: 1, records: [via] }) : c === 'tmsBranchTrackingDetail/page' ? { total: 0, records: [] } : c.endsWith('scan/list') ? [{ loadingTypeName: 1, scanNetworkCode: '1', scanNetworkName: 'SP GRU', scanWaybillNum: 100 }] : c.endsWith('scan/page') ? { total: 1, records: [{ billCode: '888000000001', scanTime: '2026-12-28 09:00:00', nextStation: 'MG CGE' }] } : { shipmentDetail: { tmsShipmentStopVOList: [{ sortNum: 1, networkCode: '1' }, { sortNum: 2, networkCode: '53102', optUnloadEndTime: '2026-12-29 05:00:00' }] } };
-  const x = criarExp({ api, relogio: () => Date.parse('2026-12-29T11:30:00-03:00'), planilha: async () => new Map(), chegou: async (base, l) => { await new Promise((ok) => { solta = ok; }); return Object.fromEntries(l.map(([b]) => [b, ['', '', '', '']])); } });
+  const x = criarExp({ api, relogio: () => Date.parse('2026-12-29T11:30:00-03:00'), planilha: async () => new Map(), chegou: async (base, l, porTras) => { atras.push(porTras); await new Promise((ok) => { solta = ok; }); return Object.fromEntries(l.map(([b]) => [b, ['', '', '', '']])); } });
   assert.equal(await x.volta(), false, 'devolve a vez sem esperar'); const n = listas, j = JSON.parse(x.leve()); assert.deepEqual([j.pronta, j.leve, j.listou, j.confere], [false, [], true, [1, 1]]); assert.equal(await x.volta(), false); assert.equal(listas, n, 'não relê a lista enquanto procura');
-  solta(); await new Promise((ok) => setTimeout(ok, 10)); assert.equal(JSON.parse(x.leve()).pronta, true); assert.equal(await x.volta(), true);
+  solta(); await new Promise((ok) => setTimeout(ok, 10)); assert.equal(JSON.parse(x.leve()).pronta, true); assert.equal(await x.volta(), true); assert.deepEqual(atras, [false], 'a primeira anda junto com o dia de hoje');
 });
 
 test('expedido e não chegou: a procura de cada pacote anda por trás e não segura as voltas seguintes', async () => {
