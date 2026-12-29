@@ -10,7 +10,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const nf = (n) => Number(n || 0).toLocaleString('pt-BR');
-  const hoje = () => A.agoraBR().slice(0, 10);
+  const hoje = () => A.diaOp(A.agoraBR());   // o dia vira às 22:00
   const hora = (s) => (s ? s.slice(8, 10) + '/' + s.slice(5, 7) + ' ' + s.slice(11, 16) : '—');
   const ddmm = (d) => d.slice(8, 10) + '/' + d.slice(5, 7);
   const dur = (m) => { if (m == null) return '—'; const s = m < 0 ? '−' : '', x = Math.round(Math.abs(m)); return s + (x < 60 ? x + ' min' : x < 1440 ? Math.floor(x / 60) + 'h' + String(x % 60).padStart(2, '0') : Math.floor(x / 1440) + 'd ' + Math.floor((x % 1440) / 60) + 'h'); };
@@ -317,6 +317,7 @@
     if ($('mes').dataset.h !== opM) { $('mes').innerHTML = opM; $('mes').dataset.h = opM; } $('mes').value = v === 'fechamento' ? G.mesFech() : v === 'carta' ? S.mesCarta : ms.find((m) => S.de === m + '-01' && S.ate === ateDe(m)) || '';
     $('abreExp').innerHTML = 'Desconsiderar' + (X ? ` <b>${nf(X)}</b>` : '');
     for (const x of ['cards', 'tbl', 'nota']) $(x).hidden = !per; $('visao').hidden = per; $('dica').hidden = true;
+    if (S.de) Dia.por({ de: S.de, ate: S.ate });
     $('resumo').innerHTML = !doPeriodo() ? '' : `<b>${nf(l.length)}</b> ${l.length === 1 ? 'viagem chegou' : 'viagens chegaram'} ao CGE ${S.de === S.ate ? 'em ' + ddmm(S.de) : 'de ' + ddmm(S.de) + ' a ' + ddmm(S.ate)}${fora ? ` · ${nf(fora)} ${fora === 1 ? 'desconsiderada' : 'desconsideradas'}` : ''}`;
     $('de').value = S.de; $('ate').value = S.ate; $('de').max = $('ate').max = h;
     const atalho = S.ate === h ? (S.de === h ? 'hoje' : S.de === A.somaDia(h, -6) ? '7' : S.de === A.somaDia(h, -29) ? '30' : '') : S.de === S.ate && S.de === A.somaDia(h, -1) ? 'ontem' : '';

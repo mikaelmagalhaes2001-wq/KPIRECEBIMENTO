@@ -5,7 +5,7 @@
    EM QUE PÉ estão (pátio, doca, terminado): JMS pelo deslacre, pelo fim da descarga e pelos bipes; o STATUS da planilha só vale onde o JMS não diz nada (25/12/2026).
    RECEBIDO: bipes de descarga da viagem no JMS, na hora de cada bipe; sem eles, a QTD RECEBIDA da planilha, na hora do término. A QTD PREVISTA nunca passa por
    recebido: nas finalizadas de 21 a 25/12/2026 ela somava 23% a mais do que chegou de verdade.
-   O dia da operação vai das 22:00 da véspera às 22:00: T3 = 22h às 06h, T1 = 06h às 13h, T2 = 13h às 22h, como em todo o sistema. */
+   O dia da operação vai das 22:00 da véspera às 21:59: T3 = 22:00 às 05:59, T1 = 06:00 às 12:59, T2 = 13:00 às 21:59, como em todo o sistema. */
 (function (root) {
   const H = typeof module === 'object' && module.exports ? require('../chegada.js') : root.CHEGADA;
   const CGE = { lat: -19.8985, lng: -44.0615 };   // média das 34 chegadas reais que a Techis registrou no pátio (dez/2026); o ponto antigo da extensão ficava 3 km ao lado

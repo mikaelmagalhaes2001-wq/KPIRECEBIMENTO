@@ -16,6 +16,11 @@ test('menu: leva a todos os módulos, e todos existem', async () => {
   const inicio = ler('index.html'); for (const [h] of l.slice(1)) assert.ok(inicio.includes(`href="${h}"`), 'quadro na principal: ' + h);
 });
 
+test('o dia da operação aparece no cabeçalho de todo módulo, com a mesma regra', () => {
+  for (const f of fs.readdirSync(PUB, { recursive: true }).filter((x) => /(^|\/)(index|etiquetas)\.html$/.test(x))) { const t = ler(f), s = [...t.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]).filter((x) => x !== '/carga.js'); if (f === 'mapa.html') continue; assert.equal(s.indexOf('/dia.js') >= 0 && s.findIndex((x) => /regras|core|app\.js|tela\.js|modulo\.js/.test(x)) > s.indexOf('/dia.js'), true, f + ': dia.js antes das regras'); assert.ok(/<dia-op>/.test(t) || /id="diaJan"/.test(t) || /src="\/modulo\.js"/.test(t), f + ': sem o dia no cabeçalho'); }
+  assert.match(ler('modulo.js'), /<dia-op>/); const D = require('../public/dia.js'); assert.equal(D.nome('2026-01-10', '2026-01-12') + ' ' + D.frase('2026-01-10', '2026-01-12'), '10/01 a 12/01 das 22:00 de 09/01 às 21:59 de 12/01');
+});
+
 test('todas as páginas do menu acham os próprios arquivos', async () => {
   for (const [h] of links()) { const u = sim.url + h, t = await (await fetch(u)).text(); for (const [, a] of t.matchAll(/(?:src|href)="([^"#]+)"/g)) assert.equal((await fetch(new URL(a, u))).status, 200, h + ' -> ' + a); }
 });

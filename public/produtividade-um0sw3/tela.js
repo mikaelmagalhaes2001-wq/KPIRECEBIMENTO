@@ -221,7 +221,7 @@ function vazio() {
 function desenhar() {
   const pode = TokenJms.estado() === 'ok', s = pode ? snap : null, el = $('corpo'); for (const b of $('abas').children) b.setAttribute('aria-selected', String(b.dataset.a === aba));
   por($('selT'), [['dia', 'Dia completo', ''], ...T.map((t) => [t.toLowerCase(), t, faixa(t)])].map(([k, n, f]) => `<button type="button" data-t="${k}" aria-pressed="${selT === k}">${n}${f ? ` <small>${f}</small>` : ''}</button>`).join(''));
-  $('dia').value = selDia; $('hoje').disabled = selDia === hojeOp(); $('depois').disabled = selDia >= hojeOp(); $('periodo').textContent = selDia ? `Dia operacional ${br(selDia)} · ${janela(selDia, selT).map(dh).join(' até ')}` : ''; $('excel').disabled = !s || !dia;
+  $('dia').value = selDia; $('hoje').disabled = selDia === hojeOp(); $('depois').disabled = selDia >= hojeOp(); Dia.por({ de: selDia, ate: selDia }); $('periodo').textContent = selDia && selT !== 'dia' ? `Mostrando só o ${selT.toUpperCase()}: ${janela(selDia, selT).map(dh).join(' até ')}` : ''; $('excel').disabled = !s || !dia;
   $('numeros').innerHTML = s ? numeros(s) : ''; avisos(s); GF.clear(); $('dica').hidden = true;
   if (aba === 'cfg' || aba === 'hist') { if (el.__aba === aba && el.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return; el.innerHTML = aba === 'cfg' ? abaCfg() : pode ? abaHist() : `<div class="nada">${vazio()}</div>`; el.__aba = aba; ligar(); }
   else if (aba === 'piso' && pode && (s || piso)) abaPiso(el, s);

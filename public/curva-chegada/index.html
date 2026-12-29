@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="barra">
-  <div><h1>Curva de chegada: planejado × realizado</h1><p id="frase"></p></div>
+  <div><h1>Curva de chegada: planejado × realizado</h1><p id="frase"></p><dia-op></dia-op></div>
   <ul id="fontes" aria-label="Fontes"></ul>
 </header>
 <p id="erro" class="erro" role="alert" hidden></p>
@@ -85,10 +85,11 @@
   <p><b>Pacotes:</b> bipes de carregamento em todas as paradas, menos os descarregados em paradas antes do CGE. Em viagem que passa por outra base antes de terminar aqui, cada pacote é conferido: conta o que tem o CGE como próxima parada e o que, mesmo sendo da outra base, foi bipado na descarga daqui. Se a origem não bipou, valem os bipes de descarga no CGE. Quem só para no CGE conta o que foi bipado na descarga aqui; antes de descarregar, conta a carga que ela traz com destino CGE. Em viagem aberta vale o total da lista de bipes, porque o resumo do JMS atrasa.</p>
   <p><b>Embarque, base e fluxo:</b> são reais, contados pacote a pacote na lista de carregamento de cada viagem, pela unidade de destino. O embarque de cada base é o mesmo da Composição do recebimento: por onde ela sai do CGE no JMS (Tempo de Distribuição, linhas e embarques das últimas 48 horas). SC-SC é o embarque MG CHV; SC-DC são os outros; base de outro estado, sem caminho a partir do CGE, não entra em nenhum dos dois. Quando a soma das bases não é igual ao volume (viagem com paradas), a diferença é repartida na mesma proporção.</p>
   <p><b>Sacas, em sacas e batido:</b> digitalização de descarga no CGE das viagens que chegaram no período. Sacas são os números de lote diferentes; em sacas, os pacotes com lote; batido, os pacotes sem lote. Cada pacote conta uma vez.</p>
-  <p><b>Turnos:</b> T01 das 06 às 13, T02 das 13 às 22, T03 das 22 às 06. <b>Veículo:</b> VUC até 3.000 pacotes; TK até 8.500; TKA até 15.000; CAR até 20.000. Acima disso, cada 20.000 fecham uma carreta e o resto entra no veículo da faixa dele.</p>
+  <p><b>O dia:</b> começa às 22:00 da véspera e termina às 21:59, em todas as contas desta página. <b>Turnos:</b> T3 das 22:00 às 05:59, T1 das 06:00 às 12:59, T2 das 13:00 às 21:59. <b>Veículo:</b> VUC até 3.000 pacotes; TK até 8.500; TKA até 15.000; CAR até 20.000. Acima disso, cada 20.000 fecham uma carreta e o resto entra no veículo da faixa dele.</p>
   <p>Planejada para antes da data inicial é <b>saldo de dias anteriores</b>; para depois da data final, <b>antecipação</b>. Chegada até 3 minutos depois do planejado conta como no horário.</p>
 </div></details>
 <div id="dica" role="tooltip" hidden></div>
+<script src="/dia.js"></script>
 <script src="/tokenjms.js"></script>
 <script src="/memoria.js"></script>
 <script src="/icones.js"></script>

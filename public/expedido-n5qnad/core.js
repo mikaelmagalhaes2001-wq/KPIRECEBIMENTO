@@ -19,10 +19,8 @@
   const msBR = (s) => { const m = /(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)(?::(\d\d))?/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] + 3, +m[5], +(m[6] || 0)) : null; };
   const agoraBR = (ms) => new Date((ms === undefined ? Date.now() : ms) - 3 * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
   const somaDia = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
-  // dia operacional: das 06:00 às 06:00 do dia seguinte; T1 06-13, T2 13-22, T3 22-06 (a madrugada é do T3 do dia anterior)
-  const VIRA = 6;
-  const diaOp = (s) => { const m = msBR(s); return m === null ? '' : agoraBR(m - VIRA * 3600e3).slice(0, 10); };
-  const TURNOS = [['T1', '06h às 13h'], ['T2', '13h às 22h'], ['T3', '22h às 06h']];
+  // dia da operação: das 22:00 da véspera às 21:59, com os turnos T3, T1 e T2 (dia.js)
+  const { diaOp, TURNOS: HORARIO } = typeof module === 'object' && module.exports ? require('../dia.js') : root.Dia, TURNOS = HORARIO.map(([k, a, z]) => [k, a + ' às ' + z]);
   const turno = (s) => { const m = msBR(s); if (m === null) return ''; const h = Number(agoraBR(m).slice(11, 13)); return h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; };
   const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
@@ -267,7 +265,7 @@
     return s;
   }
 
-  /** UMA regra de "o que é do período" para todas as telas (abas, painel, TV e planilhas), pelo DESLACRE e pelo dia operacional (06:00 às 06:00).
+  /** UMA regra de "o que é do período" para todas as telas (abas, painel, TV e planilhas), pelo DESLACRE e pelo dia da operação (22:00 da véspera às 21:59).
       Cada veículo × sentido cai em UM dia só (o do primeiro deslacre), então os dias somados dão o total do período.
       Sem deslacre: só aparece à parte, se há remessa pendente, o período alcança hoje e a chegada prevista (ou a saída) já é de hoje ou antes.
       Devolve a viagem só com os sentidos do período, ou null. */

@@ -18,7 +18,7 @@
    Sem o horário em nenhum dos dois o indicador fica "sem registro" e fora do percentual: nada é estimado.
    SOMENTE LEITURA no JMS. Só viagens principais: as secundárias que terminam no CGE vêm sem lacre, chegada e deslacre. */
 (function (root) {
-  const H = typeof module === 'object' && module.exports ? require('./chegada.js') : root.CHEGADA;
+  const node = typeof module === 'object' && module.exports, H = node ? require('./chegada.js') : root.CHEGADA, { diaOp } = node ? require('./dia.js') : root.Dia;
   const BASE = '53102', CANCELADA = 5, TOL_SAIDA = 10, MAX_DESCARGA = 180, MIN_DESCARGA = 5;
   const VERSAO = 1;   // muda quando muda o que se guarda de cada viagem: o que foi guardado antes é relido
   const ANTES = 10, DEPOIS = 2; // o JMS filtra pela saída PLANEJADA: lê 10 dias antes (já houve viagem que chegou 8 dias depois da planejada) e 2 depois (saiu adiantada)
@@ -120,7 +120,7 @@
       plano: txt(c.plannedArrivalTime), chegada: txt(c.actualArrivalTime), deslacre: txt(c.unlockTime), fim: txt(c.optUnloadEndTime)
     };
     const d = det || {}; v.partida = txt(r.plannedDepartureTime); v.motoristas = nomesMotorista(r, d.shipmentDetail); v.chk = checkin(d.eventList, c);
-    v.dia = (v.chegada || v.deslacre).slice(0, 10); // dia em que chegou ao CGE; sem chegada no JMS, o dia do deslacre
+    v.dia = diaOp(v.chegada || v.deslacre); // dia da operação (22:00 da véspera às 21:59) em que chegou ao CGE; sem chegada no JMS, o dia do deslacre
     v.s = saida(v); v.c = chegada(v); v.p = patio(v); v.d = descarga(v);
     return v;
   }
@@ -151,7 +151,7 @@
       if (!(sai !== null && a < sai) && !(ate !== null && a > ate)) n = Object.assign({}, n, { chegada: x.chegada, chegPlanilha: true, chegCopia: x.chegada === x.deslacre });
     }
     if (n === v) return v;
-    n.dia = (n.chegada || n.deslacre).slice(0, 10); n.c = chegada(n); n.p = patio(n); n.d = descarga(n); return n;
+    n.dia = diaOp(n.chegada || n.deslacre); n.c = chegada(n); n.p = patio(n); n.d = descarga(n); return n;
   }
 
   /** a viagem como vale na tela: deslacre e fim do JMS (a planilha só completa) e CHEGADA da Techis; sem ela, o check-in do JMS; sem os dois, a planilha (pedido de 25/12/2026).
@@ -160,7 +160,7 @@
   function valer(v0, m, t) {
     let v = v0.dia ? comPlanilha(v0, m) : v0; const c = chegadaTechis(v, t), chk = (v0.chk && v0.chk.quando) || v0.chegada || '', x = m && m.get(v0.id.toUpperCase());
     if (!v.dia && !(c.hora && (v.saida || v.lacre))) return v;
-    if (c.hora) { v = Object.assign({}, v, { chegada: c.hora, chegTechis: true, chegPlanilha: false }); if (!v0.dia) v = Object.assign({}, comPlanilha(v, m)); v.dia = c.hora.slice(0, 10); } else v = Object.assign({}, v);
+    if (c.hora) { v = Object.assign({}, v, { chegada: c.hora, chegTechis: true, chegPlanilha: false }); if (!v0.dia) v = Object.assign({}, comPlanilha(v, m)); v.dia = diaOp(c.hora); } else v = Object.assign({}, v, { dia: diaOp(v.chegada || v.deslacre) });
     v.c = chegada(v); v.p = patio(v); v.d = descarga(v);   // sempre refeitas: o aparelho guarda a viagem com a conta do dia em que a leu
     v.chegJms = v0.chegada; v.ponto = H.controle({ checkin: chk, checkinP: !chk && x && x.chegada && x.chegada !== x.deslacre ? x.chegada : '', techis: c.hora, ruim: c.ruim ? 'sim' : '', pos: (t && t.pos) || null, aberto: v.deslacre || v.fim || '' }); if (!chk && !v.ponto.h && !c.hora) v.ponto.sit = v.deslacre ? 'sem' : '';
     if (v.ponto.sit === 'longe' && v.ponto.km > FORA_KM) v.dia = '';   // fez o check-in e o rastreador o mostra na estrada: ainda não chegou (a mesma regra da TV)
@@ -251,7 +251,7 @@
     return montar(r, (d.shipmentDetail || {}).tmsShipmentStopVOList, d);
   }
 
-  const API = { valer, VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, MIN_DESCARGA, checkin, mesmoNome, conferir, chegadaTechis, mesDe, somaMes, fimMes, porSemana, carta, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, diferente, completa, resumo, porDia, listar, ler };
+  const API = { valer, VERSAO, ANTES, DEPOIS, CHECKIN, BASE, TOL_SAIDA, MAX_DESCARGA, MIN_DESCARGA, checkin, mesmoNome, conferir, chegadaTechis, mesDe, somaMes, fimMes, porSemana, carta, diaOp, agoraBR, minutos, somaDia, saida, chegada, patio, descarga, montar, dataPlanilha, horarios, comPlanilha, diferente, completa, resumo, porDia, listar, ler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ANREC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="barra">
-  <h1>Fila do pátio</h1><p id="info" role="status"></p>
+  <h1>Fila do pátio</h1><p id="info" role="status"></p><dia-op></dia-op>
   <form id="fPrio"><input id="idPrio" placeholder="ID para priorizar" aria-label="ID da viagem para priorizar" autocomplete="off" spellcheck="false"><button><i data-ico="prioridade"></i>Priorizar</button></form>
   <button id="novas" disabled><i data-ico="imprimir"></i><span>Imprimir novas</span></button><button id="todas" disabled><i data-ico="imprimir"></i>Imprimir todas</button>
   <label><input type="checkbox" id="auto"> Abrir a impressão quando chegar veículo</label>
@@ -22,6 +22,7 @@
 <div id="quadro"></div>
 <h2 class="tit" id="tit" hidden>Etiquetas</h2>
 <main id="folhas"></main>
+<script src="/dia.js"></script>
 <script src="/tokenjms.js"></script>
 <script src="/memoria.js"></script>
 <script src="/icones.js"></script>

@@ -23,6 +23,20 @@ test('motor: lê cada dia uma vez, não relê se o JMS não mudou, e a tela inic
   assert.throws(() => M.ver('nada'), { status: 404 }); for (const [de, ate] of [['2026-03-09', '2026-03-08'], ['2026-03-01', '2026-03-09'], ['2026-03-09', '2026-03-11'], ['x', '2026-03-09']]) assert.throws(() => M.ver('x', { de, ate }), { status: 400 });
 });
 
+test('motor: "hoje" vira às 22:00; relatório que o JMS só fecha por data segue o calendário; e a tela recebe qual dia é', async () => {
+  let hora = '2026-03-10 21:59:59'; const faz = (nome, mais) => ({ nome, periodo: { max: 5, padrao: (h) => [h, h] }, marca: async () => 'a', ler: async (_, dia) => dia, montar: ({ hoje }) => ({ frase: hoje }), ...mais }), M = criarModulos({ api: null, agora: () => hora, relogio: () => 1e6, lista: [faz('op'), faz('data', { publicado: true, dia: 'data' })] }, Falha);
+  const tela = async (n) => { M.ver(n); await passa(); await passa(); const t = JSON.parse(M.ver(n).texto).tela; return [t.de, t.hoje, t.frase, t.dia]; };
+  assert.deepEqual([await tela('op'), await tela('data')], [['2026-03-10', '2026-03-10', '2026-03-10', ''], ['2026-03-10', '2026-03-10', '2026-03-10', 'data']]); hora = '2026-03-10 22:00:00';
+  assert.deepEqual([await tela('op'), await tela('data')], [['2026-03-11', '2026-03-11', '2026-03-11', ''], ['2026-03-10', '2026-03-10', '2026-03-10', 'data']]); assert.throws(() => M.ver('data', { de: '2026-03-11', ate: '2026-03-11' }), { status: 400 });
+});
+
+test('motor: na publicação, módulo mudado sem mudar a versão abre com o que já tinha e relê; versão nova recomeça; dado antigo que não serve é relido', async () => {
+  const feitos = [], faz = (nome, v, mais) => ({ nome, periodo: { vivo: true }, marca: async () => 'a', ler: async () => { feitos.push(nome + v); return { v }; }, montar: ({ dias }) => { const d = dias[0].abrir(); if (nome === 'quebra' && v === 'B' && d.v === 'A') throw new Error('dado antigo'); return { frase: d.v }; }, ...mais });
+  const cria = (l) => criarModulos({ api: null, agora: () => HOJE, relogio: () => 1e6, lista: l }, Falha), nomes = ['igual', 'mudou', 'versao', 'quebra'], A = cria(nomes.map((n) => faz(n, 'A'))); for (const n of nomes) A.ver(n); for (let i = 0; i < 6; i++) await passa();
+  const B = cria(nomes.map((n) => faz(n, 'B', n === 'versao' ? { versao: 2 } : {}))); for (const x of [...A.sair((m) => m.nome + '1')]) B.entrar(JSON.parse(JSON.stringify(x), (k, v) => (v && v.type === 'Buffer' ? Buffer.from(v.data) : v)), (m) => m.nome + (m.nome === 'igual' ? '1' : '2')); feitos.length = 0;
+  const f = (n) => { const r = B.ver(n); return r.texto ? JSON.parse(r.texto).tela.frase : 'lendo'; }; assert.deepEqual(nomes.map(f), ['A', 'A', 'lendo', 'lendo'], 'só a versão nova e o que não serve esperam'); for (let i = 0; i < 8; i++) await passa(); assert.deepEqual(nomes.map(f), ['A', 'B', 'B', 'B']); assert.deepEqual(feitos.sort(), ['mudouB', 'quebraB', 'versaoB']);
+});
+
 test('motor: a tela é montada uma vez só e guardada comprimida; muda de hora sem montar de novo', async () => {
   let t = 1e6, hora = HOJE, vezes = 0; const m = { nome: 'x', periodo: { vivo: true }, marca: async () => 'a', ler: async () => ({ n: 7 }), montar: ({ dias }) => { vezes++; return { frase: 'f', cards: [], blocos: [dias[0].abrir().n] }; } }, M = criarModulos({ api: null, agora: () => hora, relogio: () => t, lista: [m] }, Falha);
   M.ver('x'); await passa(); await passa(); const a = M.ver('x'); assert.equal(M.ver('x'), a, 'a mesma resposta serve para todos'); const v = JSON.parse(a.texto).v; a.texto = null; a.gz = 'pronta'; assert.equal(M.ver('x').gz, 'pronta'); assert.equal(vezes, 1);
@@ -107,6 +121,11 @@ test('sacas: só entram as unidades da lista do dia, com a grafia exata', () => 
   const r = (openSiteName, chipNo, hora, portName = '进港') => sacas.linha({ packageCode: 'BR' + hora, scanDateTime: P('08', hora), openSiteName, packageQty: 9, chipNo, portName }), l = [r('A', '1', '07:00'), r('B', '', '14:00', '出港'), r('b', '1', '15:00'), r('C', '', '23:00')], ver = (aba, f = {}) => sacas.montar({ ...partes({ '': { l, faltam: 0 }, rafia: { 'BR14:00': 'EQUIPAMENTO' }, quem: {} }), ctx: { unidades: u }, aba, f });
   const k = Object.fromEntries(ver('').cards.map((c) => [c.t, c.v])); assert.deepEqual([k['% com chip'], k['Sacas para autorizadas'], k['Com chip'], k['Ráfia']], [0.5, 2, 1, 1]); assert.equal(somaCol(doBloco(ver('destinos'), 'Destinos fora da lista'), 1), 2); assert.deepEqual(doBloco(ver('rafias'), 'Ráfias para unidades autorizadas').l.map((x) => [x[2], x[5], x[6]]), [['T2', 'Saída', 'EQUIPAMENTO']]); assert.equal(ver('', { turno: 'T3' }).cards[1].v, 0);
 });
+test('sacas: o JMS só filtra por data, então o dia da operação sai das duas datas, separadas às 22:00', async () => {
+  const pedidos = [], r = (d, hora) => ({ packageCode: 'BR' + d + hora, scanDateTime: P(d, hora), openSiteName: 'A', packageQty: 1, chipNo: '1', portName: '进港' }), base = { '07': ['21:59', '22:00', '23:30'], '08': ['05:00', '21:59', '22:00'] };
+  const api = async (n, c) => { const d = c.startTime.slice(8, 10), l = (base[d] || []).map((h) => r(d, h)); pedidos.push(d); return { total: l.length, records: c.current > 1 ? [] : l.slice(0, c.size) }; }, d = await sacas.ler(api, '2026-03-08', () => {});
+  assert.deepEqual(d.l.map((x) => x[1].slice(8, 16)), ['07 22:00', '07 23:30', '08 05:00', '08 21:59']); assert.equal(await sacas.marca(api, '2026-03-08'), '3|3'); assert.deepEqual([...new Set(pedidos)].sort(), ['07', '08']);
+});
 test('triagem errada: conta o erro deste centro, e a taxa geral do JMS fica à parte', () => {
   assert.equal(triagem.tipoDe('末端人为错分一错扫|Erro humano'), 22); assert.equal(triagem.tipoDe('交叉带/翻板机错用包牌|x'), 23); assert.equal(triagem.tipoDe('交叉带飘格|x'), 31);
   const t0 = Object.fromEntries([...Object.keys(triagem.TIPO), ...Object.keys(triagem.FORA)].map((k) => [k, 0])), l = [['888000000000', 22, P('08', '14:00'), 'DC A', '', '', '', '', 'F B', '', 'BR1', 1, '', 'Loja', ''], ['888000000001', 31, P('08', '23:00'), 'DC A', '', '', '', '', 'F C', '', '', 0, '', 'Loja', '']], t = triagem.montar({ ...partes({ '': { of: { base: 1000, daqui: 2, todos: 700, t: { ...t0, 22: 1, 31: 1, 43: 698 } }, l, faltam: 0 } }), aba: '', f: {} });
@@ -114,13 +133,13 @@ test('triagem errada: conta o erro deste centro, e a taxa geral do JMS fica à p
 });
 test('indicadores da matriz: período é soma ÷ soma, estoque é média, e dia sem número não vira zero', async () => {
   const i = (id) => matriz.LISTA.find((x) => x.id === id); assert.equal(matriz.juntar(i('scsc'), [[90, 100, {}], [10, 100, {}], null]).v, 0.5); assert.equal(matriz.juntar(i('recebido'), [[10, null, {}], [30, null, {}]]).v, 20); assert.equal(matriz.juntar(i('volume'), [[10, null, {}], [30, null, {}]]).v, 40); assert.equal(matriz.juntar(i('scsc'), [null]), null);
-  const r = { faltaResumo: { sumBillcode: 30, billcodeArrive: 0, billcodeOut: 30 }, scResumo: { timelyNum: 9, untimelyNum: 1 }, saidaTronco: { startcentercode: '53102', '8_total': 4, '8_isnotpunctuality': 1 } }, d = await matriz.lerDia(async (n) => { if (n === 'pesagem') throw new Error('x'); return { total: 1, records: r[n] ? [r[n]] : [] }; }, '2026-03-08');
-  assert.equal(d.val.faltaexp, null, 'total igual às faltas: o JMS não publicou'); assert.deepEqual(d.val.scsc.slice(0, 2), [9, 10]); assert.deepEqual(d.val.saidaPri.slice(0, 2), [3, 4]); assert.deepEqual(d.erros, ['peso']);
+  const r = { faltaResumo: { sumBillcode: 30, billcodeArrive: 0, billcodeOut: 30 }, saidaTronco: { startcentercode: '53102', '8_total': 4, '8_isnotpunctuality': 1 } }, marcas = { hub: { '': 100, 2: 7, 3: 5 }, sc: { 3: 9, 4: 1, 2: 4 } }, janelas = [], ate = [], prazo = (n, c) => { const hub = n === 'hubDetalhe', p = hub ? c.startTime1 : Object.values(c).find((x) => /^\d{4}-.* 22:00:00$/.test(x)); if (hub && / 14:00:00$/.test(p)) { ate.push(c.endTime1); return { total: 3, records: [] }; } janelas.push(p); return { total: hub ? marcas.hub[c.isTimely || ''] : marcas.sc[c.arrivalTimely], records: [] }; }, d = await matriz.lerDia(async (n, c) => { if (n === 'pesagem') throw new Error('x'); if (/^(hub|sc)Detalhe$/.test(n)) return prazo(n, c); return { total: 1, records: r[n] ? [r[n]] : [] }; }, '2026-03-08');
+  assert.equal(d.val.faltaexp, null, 'total igual às faltas: o JMS não publicou'); assert.deepEqual(d.val.scsc.slice(0, 2), [9, 10]); assert.deepEqual(d.val.schub.slice(0, 2), [88, 95], 'sem rota fica fora da divisão'); assert.deepEqual([janelas.length, ...new Set(janelas)], [6, '2026-03-07 22:00:00'], 'os prazos contam das 22:00 da véspera'); assert.deepEqual(d.val.saidaPri.slice(0, 2), [3, 4]); assert.deepEqual(d.erros, ['peso']);
 });
 
-test('saída de veículos: dia operacional das 14h, atraso sem tolerância, e a causa na ordem do pátio', () => {
+test('saída de veículos: o dia começa às 22:00 da véspera, atraso sem tolerância, e a causa na ordem do pátio', () => {
   const S = require('../servidor/mod/saidas.js'), AG = '2026-03-10 09:00:00', v = (m) => ({ id: 'X1', nome: 'CGE-AAA', linha: 'CGE-AAA', t: 'S', st: 2, para: 'DC AAA', serve: [], plan: '2026-03-09 22:00:00', saiu: '', ini: '', fim: '', ole: '', lac: '', chk: '', pa: '', cheg: '', des: '', desc: '', q: 0, fora: [], ...m });
-  assert.deepEqual([S.diaDe('2026-03-10 13:59:59'), S.diaDe('2026-03-10 14:00:00')], ['2026-03-09', '2026-03-10']);
+  assert.deepEqual([S.diaDe('2026-03-10 21:59:59'), S.diaDe('2026-03-10 22:00:00')], ['2026-03-10', '2026-03-11']);
   const cheio = { ini: '2026-03-09 20:00:00', fim: '2026-03-09 21:30:00', lac: '2026-03-09 21:40:00' }, a = (m) => S.analisa(v(m), AG);
   assert.deepEqual([a({ ...cheio, saiu: '2026-03-09 22:00:00' }).noHorario, a({ ...cheio, saiu: '2026-03-09 22:00:01' }).saiuTarde], [true, true]);
   const c = (m) => a({ ...cheio, saiu: '2026-03-09 23:30:00', ...m }).c; assert.deepEqual([c({}), c({ lac: '2026-03-09 22:40:00' }), c({ lac: '' }), c({ fim: '2026-03-09 22:10:00' }), c({ ini: '2026-03-09 22:05:00', fim: '2026-03-09 23:00:00' }), c({ saiu: '2026-03-10 11:00:00' })], ['saida', 'lacre', 'semLacre', 'bipe', 'inicio', 'baixa']);
@@ -129,8 +148,8 @@ test('saída de veículos: dia operacional das 14h, atraso sem tolerância, e a 
 
 test('saída de veículos: cada linha do cadastro pega uma viagem só', () => {
   const S = require('../servidor/mod/saidas.js'), l = (nome, hora, m) => ({ nome, tipo: 'S', para: 'DC ' + nome, serve: ['DC ' + nome], hora, ini: '', fim: '', dias: '', ...m }), v = (id, linha, plan, m) => ({ id, linha, nome: linha + '(1)', para: 'DC ' + linha, serve: [], plan, st: 2, ...m });
-  const r = S.linhasDoDia([l('AAA', '22:00'), l('BBB', '02:00'), l('CCC', '15:00'), l('DDD', '16:00', { fim: '2026-03-08' })], [v('V1', 'AAA', '2026-03-09 22:00:00', { st: 5 }), v('V2', 'AAA', '2026-03-09 22:00:00'), v('V3', 'BBB', '2026-03-10 02:10:00')], '2026-03-09');
-  assert.deepEqual(r.map((x) => [x[0], x[3], x[4]]), [['CCC', '2026-03-09 15:00:00', ''], ['AAA', '2026-03-09 22:00:00', 'V2'], ['BBB', '2026-03-10 02:00:00', 'V3']], 'a viagem viva ganha da cancelada, a madrugada é do dia seguinte e linha vencida não entra');
+  const r = S.linhasDoDia([l('AAA', '22:00'), l('BBB', '02:00'), l('CCC', '15:00'), l('DDD', '16:00', { fim: '2026-03-08' })], [v('V1', 'AAA', '2026-03-08 22:00:00', { st: 5 }), v('V2', 'AAA', '2026-03-08 22:00:00'), v('V3', 'BBB', '2026-03-09 02:10:00')], '2026-03-09');
+  assert.deepEqual(r.map((x) => [x[0], x[3], x[4]]), [['AAA', '2026-03-08 22:00:00', 'V2'], ['BBB', '2026-03-09 02:00:00', 'V3'], ['CCC', '2026-03-09 15:00:00', '']], 'a viagem viva ganha da cancelada, a das 22:00 da véspera abre o dia e linha vencida não entra');
 });
 
 test('plano de docas: o horário é do JMS, o plano só aparece ao lado, e o que difere vai para a conferência', () => {

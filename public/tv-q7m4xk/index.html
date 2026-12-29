@@ -17,7 +17,7 @@
     <div class="marca"><img src="logo-jt.png" alt="J&amp;T Express"><div><h1>Recebimento de veículos</h1><span>MG CGE</span></div></div>
     <ul id="fontes" aria-label="Última leitura de cada fonte"></ul>
     <div class="fim">
-    <div class="rel"><b id="clock">--:--:--</b><div class="dia" id="dia"><button id="dPrev" aria-label="Dia anterior">‹</button><span id="diaTxt"></span><button id="dNext" aria-label="Dia seguinte">›</button></div></div>
+    <div class="rel"><b id="clock">--:--:--</b><div class="dia" id="dia"><button id="dPrev" aria-label="Dia anterior">‹</button><span id="diaTxt"></span><button id="dNext" aria-label="Dia seguinte">›</button></div><small id="diaJan"></small></div>
     <div class="tools">
       <button id="btnSom" title="Ligar o som"><i data-ico="mudo"></i></button>
       <button id="btnMapa" title="Mapa de veículos em tela cheia"><i data-ico="mapa"></i><span>Mapa</span></button>
@@ -70,6 +70,7 @@
     <div class="bts"><button type="button" id="cfgVoz">Testar a voz</button><span></span><button value="cancel" formnovalidate>Fechar</button><button type="button" id="cfgOk" class="pri">Colar o token do JMS</button></div>
   </form>
 </dialog>
+<script src="/dia.js"></script>
 <script src="../lib/leaflet/leaflet.js"></script>
 <script src="../tokenjms.js"></script>
 <script src="/chegada.js"></script>

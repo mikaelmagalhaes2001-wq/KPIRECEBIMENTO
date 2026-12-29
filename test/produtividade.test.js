@@ -89,13 +89,14 @@ test('rejeito do sorter ao vivo: na hora que o oficial ainda não tem, vem do re
   assert.deepEqual([p.sorterTotal, p.rejSorter, p.bloqueio, p.horas[ini].f, p.horas[ini + H].f, p.sorterOk], [150, 9, 2, 'agora', 'vivo', false]);
 });
 
-test('turnos: a mesma hora cai no mesmo turno na TV, no Expedido, na Curva e na Produtividade (T1 06h às 13h, T2 13h às 22h, T3 22h às 06h)', () => {
+test('turnos: a mesma hora cai no mesmo turno na TV, no Expedido, na Curva e na Produtividade (T3 22:00 às 05:59, T1 06:00 às 12:59, T2 13:00 às 21:59), e o dia vira às 22:00 em todas', () => {
   const R = require('../public/tv-q7m4xk/regras.js'), E = require('../public/expedido-n5qnad/core.js'), C = require('../public/curva-chegada/regras.js'), D = '2026-01-10';
   for (let h = 0; h < 24; h++) for (const m of ['00:00', '59:59']) {
-    const s = `${D} ${String(h).padStart(2, '0')}:${m}`, t = h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; assert.deepEqual([R.turno(s), E.turno(s), 'T' + (C.turno(s) + 1), api.turno(new Date(s.replace(' ', 'T')).getTime())], [t, t, t, t], s);
-    const dia = R.diaOp(s); for (const k of ['T1', 'T2', 'T3']) { const j = R.janela(dia, k); assert.equal(s >= j.ini && s < j.fim, k === t, `${s} na janela do ${k}`); }
+    const s = `${D} ${String(h).padStart(2, '0')}:${m}`, t = h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; assert.deepEqual([R.turno(s), E.turno(s), C.TURNOS[C.turno(s)], api.turno(new Date(s.replace(' ', 'T')).getTime())], [t, t, t, t], s);
+    const dia = R.diaOp(s); assert.deepEqual([E.diaOp(s), C.dia(s), require('../public/analiserecebcore.js').diaOp(s), require('../servidor/mod/comum.js').diaOp(s), dia], Array(5).fill(h >= 22 ? '2026-01-11' : D), s); for (const k of ['T1', 'T2', 'T3']) { const j = R.janela(dia, k); assert.equal(s >= j.ini && s < j.fim, k === t, `${s} na janela do ${k}`); }
   }
-  assert.deepEqual(E.TURNOS.map((x) => x[1]), ['06h às 13h', '13h às 22h', '22h às 06h']);
+  assert.deepEqual(E.TURNOS, [['T3', '22:00 às 05:59'], ['T1', '06:00 às 12:59'], ['T2', '13:00 às 21:59']], 'sempre nesta ordem'); assert.deepEqual([C.TURNOS, require('../servidor/mod/comum.js').TS], [['T3', 'T1', 'T2'], ['T3', 'T1', 'T2']]);
+  const X = require('../public/dia.js'); assert.equal(X.frase('2026-01-10'), 'das 22:00 de 09/01 às 21:59 de 10/01'); assert.deepEqual([X.HORAS.length, ...X.HORAS.slice(0, 4), X.HORAS[23], X.diaOp(''), X.turno('')], [24, 22, 23, 0, 1, 21, '', '']); assert.equal(X.diaOp('2026-12-31 22:00:00'), '2027-01-01', 'vira o ano junto');
 });
 
 test('planilha do sorter: data do Excel serve; arquivo errado é explicado', async () => {

@@ -11,7 +11,8 @@ function hora(s) {
   var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(txt(s));
   return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0))) : null;
 }
-var turno = function (s) { var d = hora(s); if (!d) return ''; var mm = d.getUTCHours() * 60 + d.getUTCMinutes(); return mm >= 360 && mm < 780 ? 'T1' : mm >= 780 && mm < 1320 ? 'T2' : 'T3'; }; // T1 06–13 · T2 13–22 · T3 22–06
+var turno = function (s) { var d = hora(s); if (!d) return ''; var mm = d.getUTCHours() * 60 + d.getUTCMinutes(); return mm >= 360 && mm < 780 ? 'T1' : mm >= 780 && mm < 1320 ? 'T2' : 'T3'; }; // T3 22–06 · T1 06–13 · T2 13–22
+var diaOp = require('../comum.js').diaOp; // o dia da operação vai das 22:00 da véspera às 21:59
 var ehCarga = function (x) { return /digitaliza[cç][aã]o de carregamento/i.test(txt(x.scanType)); };
 var ehDescarga = function (x) { return /digitaliza[cç][aã]o de descarga|chegadas ao centro|coleta de chegadas|bipe de receb/i.test(txt(x.scanType)); };
 var ehProblema = function (x) { return /problem/i.test(txt(x.scanType)); };
@@ -96,7 +97,7 @@ function rastrear(ticket, scans, desl, base) {
     // dia de referência no CGE (quando o produto estava com a gente): saída; sem saída, o registro no CGE; sem ele, a chegada
     refCGE: passou ? txt(passou.scanDate) : '', refCGEFonte: p.saida ? 'Expedição do CGE' : passou ? 'Última movimentação no CGE' : '', refCGEBipe: passou ? txt(passou.scanType) : '', atribuido: !p.saida && !!passou
   };
-  r.diaCGE = r.refCGE.slice(0, 10); r.turnoCGE = turno(r.refCGE);
+  r.diaCGE = diaOp(r.refCGE); r.turnoCGE = turno(r.refCGE);
   var remetente = up(ticket.pickNetworkName) && up(quem) === up(ticket.pickNetworkName);
   r.papelReclamante = remetente ? PAPEIS[0]
     : doDeclarante.some(function (x) { return !p.cheg || txt(x.scanDate) < txt(p.cheg.scanDate); }) ? PAPEIS[1]
@@ -108,7 +109,7 @@ function rastrear(ticket, scans, desl, base) {
   r.gapDestino = horas(r.deslacreDestino, r.regDestino);   // deslacre no destino -> avaria bipada no destino
   r.gapChegadaDestino = horas(r.chegadaDestino, r.regDestino); // chegada do veículo no destino -> avaria bipada (quando o JMS não dá o deslacre da parada)
   r.gapDeclaracao = horas(r.deslacreDestino, r.declaracao); // deslacre no destino -> lançamento da declaração (sistema)
-  r.diasAteFechar = r.refCGE && r.fechamento ? Math.round((hora(r.fechamento.slice(0, 10) + ' 00:00') - hora(r.diaCGE + ' 00:00')) / 864e5) : null;
+  r.diasAteFechar = r.refCGE && r.fechamento ? Math.round((hora(r.fechamento.slice(0, 10) + ' 00:00') - hora(r.refCGE.slice(0, 10) + ' 00:00')) / 864e5) : null;
   var al = [];
   var hd = hora(r.declaracao); if (hd && hd.getUTCHours() === 2) al.push('Declaração lançada às 02h (rotina do sistema, não é a hora do registro em campo)');
   if (r.declaracao && r.chegadaCGE && r.declaracao < r.chegadaCGE) al.push('Declaração anterior à chegada no CGE');
@@ -206,7 +207,7 @@ function resumir(R) {
   });
   var porDia = Object.keys(dias).sort().map(function (k) { return dias[k]; });
   var fechamentos = Array.from(new Set(R.map(function (r) { return r.fechamento.slice(0, 10); }))).sort();
-  var turnos = ['T1', 'T2', 'T3'].map(function (t) {
+  var turnos = ['T3', 'T1', 'T2'].map(function (t) {
     var q = R.filter(function (r) { return r.turnoCGE === t; });
     return { turno: t, n: q.length, valor: q.reduce(function (s, r) { return s + r.valor; }, 0),
       regCGE: R.filter(function (r) { return r.turnoRegCGE === t; }).length, regDestinoDoQueSaiu: R.filter(function (r) { return r.turnoSaida === t && r.regDestino; }).length };
@@ -259,7 +260,7 @@ function separar(linhas) {
   var outras = Object.keys(mb).map(function (k) { var c = conta(mb[k]); c.base = k; c.tempos = tempos(mb[k]); return c; }).sort(function (a, b) { return b.n - a.n || a.base.localeCompare(b.base, 'pt-BR'); });
   // ----- o que o CGE fez -----
   var nossos = linhas.filter(function (r) { return r.prazoTrecho === 'CGE'; });
-  var porTurno = ['T1', 'T2', 'T3'].map(function (t) { var c = conta(nossos.filter(function (r) { return r.turnoRegCGE === t; })); c.turno = t; c.tempos = tempos(nossos.filter(function (r) { return r.turnoRegCGE === t; })); return c; });
+  var porTurno = ['T3', 'T1', 'T2'].map(function (t) { var c = conta(nossos.filter(function (r) { return r.turnoRegCGE === t; })); c.turno = t; c.tempos = tempos(nossos.filter(function (r) { return r.turnoRegCGE === t; })); return c; });
   var fechamentos = Array.from(new Set(linhas.map(function (r) { return r.fechamento.slice(0, 10); }))).sort(), varios = fechamentos.length > 1, mm = {};
   linhas.forEach(function (r) {
     if (!r.diaCGE) return; var f = r.fechamento.slice(0, 10), k = (varios ? f + '|' : '') + r.diaCGE;

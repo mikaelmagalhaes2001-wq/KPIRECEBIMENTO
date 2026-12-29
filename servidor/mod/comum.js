@@ -1,11 +1,12 @@
 'use strict';
-/* O que todos os módulos de indicadores usam: turnos do sistema, diferenças de horário, contagens e o histórico de bipes dos pacotes no JMS */
-const { emFila, soCampos } = require('../relatorios.js'), { emOrdem } = require('../empate.js');
-const CGE = 'MG CGE', SITE = '53102', REGIONAL = '310000', LISTA = 'scanRecordQuery/listPage', TS = ['T1', 'T2', 'T3'];
+/* O que todos os módulos de indicadores usam: dia e turnos do sistema, diferenças de horário, contagens e o histórico de bipes dos pacotes no JMS */
+const { emFila, soCampos } = require('../relatorios.js'), { emOrdem } = require('../empate.js'), { somaDia } = require('../../public/analiserecebcore.js');
+const CGE = 'MG CGE', SITE = '53102', REGIONAL = '310000', LISTA = 'scanRecordQuery/listPage', TS = ['T3', 'T1', 'T2'];   // na ordem do dia da operação
 const txt = (v) => (v === null || v === undefined ? '' : String(v).trim()), up = (v) => txt(v).toUpperCase(), num = (v) => { const n = Number(String(v ?? '').replace('%', '')); return Number.isFinite(n) ? n : 0; };
 /** nome do JMS sem a parte em chinês */
 const pt = (s) => txt(s).replace(/[\u3000-\u9fff\uff00-\uffef]+/g, '').replace(/^[\s,.;:()\-]+|[\s,;:(\-]+$/g, '').trim();
-/** T1 das 06 às 13, T2 das 13 às 22, T3 das 22 às 06 */
+/** o dia da operação começa às 22:00 da véspera, com o T3, e termina às 21:59, com o T2 (pedido de 29/12/2026): T3 das 22 às 06, T1 das 06 às 13, T2 das 13 às 22 */
+const janelaOp = (dia) => [somaDia(dia, -1) + ' 22:00:00', dia + ' 21:59:59'], diaOp = (s) => (txt(s).slice(11, 13) >= '22' ? somaDia(s.slice(0, 10), 1) : txt(s).slice(0, 10)), HORAS = Array.from({ length: 24 }, (_x, i) => (i + 22) % 24), DIA_OP = 'dia da operação, das 22:00 da véspera às 21:59';
 const turno = (s) => { const h = Number(txt(s).slice(11, 13)); return txt(s).length < 13 || !Number.isFinite(h) ? '' : h >= 6 && h < 13 ? 'T1' : h >= 13 && h < 22 ? 'T2' : 'T3'; };
 const ms = (s) => (txt(s).length >= 10 ? Date.parse(s.slice(0, 10) + 'T' + (s.slice(11, 19) || '00:00:00') + 'Z') : NaN), mins = (a, b) => { const x = (ms(b) - ms(a)) / 6e4; return Number.isFinite(x) ? Math.round(x) : null; };
 const soma = (l, f) => l.reduce((s, x) => s + (Number(f(x)) || 0), 0), razao = (a, b) => (b ? a / b : null);
@@ -29,4 +30,4 @@ async function historico(api, ids, avisar, { juntos = 4, porVez = 6, campos } = 
 }
 /** carregamento e descarga pelo nome que o JMS dá ao bipe */
 const ehCarga = (x) => /digitaliza[cç][aã]o de carregamento/i.test(txt(x.scanType)), ehDescarga = (x) => /digitaliza[cç][aã]o de descarga|chegadas ao centro/i.test(txt(x.scanType));
-module.exports = { CGE, SITE, REGIONAL, TS, txt, up, num, pt, turno, ms, mins, soma, razao, mediana, ranking, br, dh, periodo, fmt, plural, historico, ehCarga, ehDescarga };
+module.exports = { CGE, SITE, REGIONAL, TS, janelaOp, diaOp, HORAS, DIA_OP, txt, up, num, pt, turno, ms, mins, soma, razao, mediana, ranking, br, dh, periodo, fmt, plural, historico, ehCarga, ehDescarga };

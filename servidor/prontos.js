@@ -28,7 +28,7 @@ function criarBau(relogio, pesado = false) {
 /** op = { api(consulta, dados) -> data do JMS, techis: { chegadas(ids) } | null, relogio? } */
 function criarKpi(op) {
   const agora = op.relogio || Date.now, bau = criarBau(agora), lido = new Map(), meses = {}, tch = new Map(); let hojeEm = 0, faltas = 0, lidas = [0, 1], listou = false, tcErro = '', tcEm = 0, inteiro = '', semana = [0, 1], tentou = 0, serie = agora().toString(36);   // inteiro: deste dia até hoje está tudo lido; lido: id -> { s: assinatura da linha, em }; tch: id -> quando a Techis respondeu
-  const hoje = () => A.agoraBR(agora()).slice(0, 10), V = (id) => bau.ler('v:' + id);
+  const hoje = () => A.diaOp(A.agoraBR(agora())), V = (id) => bau.ler('v:' + id);
   /** a viagem precisa do detalhe de novo? Mudou na lista, ou ainda corre e a última leitura já tem uns minutos */
   function vencida(r, h) {
     const g = lido.get(r.shipmentNo), v = V(r.shipmentNo); if (!g) return true; if (g.s !== linha(r).s) return true; if (v === null) return false; const idade = agora() - g.em;
@@ -82,7 +82,7 @@ function criarExp(op) {
       const vivos = new Set(ids); for (const k of bau.chaves()) if (!vivos.has(k.slice(2))) { bau.tirar(k); sabe.delete(k.slice(2)); } for (const k in prazo) if (!vivos.has(k.split('|')[0]) && prazo[k].em < E.somaDia(cal, -8)) delete prazo[k];
       const falhas = await emFila(fila, 3, async (v) => { const t = await E.ler(api, v, V(v.id)); bau.por('v:' + v.id, t); for (const x of E.linhas([com(t, m)], br())) if (x.sit.fase === 'vencido' && !prazo[x.chave]) prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens }; if (peso.get(v.id) < 3 && !em) lidas[0]++; });
       const viagens = ids.map(V).filter(Boolean).map((t) => com(t, m)).map((t) => E.recorte(t, h, h, h)).filter(Boolean);
-      // o dia da TV começa às 22h e o daqui às 06h: os da madrugada e os de ontem também são conferidos, depois dos de hoje, para a TV mostrar o mesmo número (29/12/2026)
+      // a TV conta o veículo no dia do fim da descarga e aqui é no do deslacre: quem atravessa a virada também é conferido, depois dos de hoje, para a TV mostrar o mesmo número
       const outras = ids.filter((id) => daTv.has(id)).map(V).filter(Boolean).map((t) => com(t, m)).map((t) => Object.assign(t, { pernas: t.pernas.filter((p) => p.dir === 'chega') }));
       if (op.bipou) for (const t of [...viagens, ...outras]) { const c = sabe.get(t.id); if (c && E.apareceu(t, c, op.bipou)) bau.por('c:' + t.id, c); }
       const conferir = (l) => E.conferir({ viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [Math.max(0, Math.max(confere[1], n) - n), Math.max(confere[1], n)]; } });

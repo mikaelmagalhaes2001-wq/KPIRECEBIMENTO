@@ -1,9 +1,9 @@
 'use strict';
-/* UTILIZAÇÃO DE SACAS: saca com chip × ráfia no ensacamento do CGE, pelo detalhe do relatório de sacas recorrentes do JMS (dia de 0h a 24h pela hora do ensacamento).
+/* UTILIZAÇÃO DE SACAS: saca com chip × ráfia no ensacamento do CGE, pelo detalhe do relatório de sacas recorrentes do JMS. O JMS só filtra por data: para ter o dia da operação (22:00 da véspera às 21:59) lê as duas datas e separa pela hora do ensacamento de cada saca.
    Conta da operação: entram as sacas de entrada e de saída cujo destino de desembalagem está, com a mesma grafia, na lista de unidades autorizadas; sem número de chip = ráfia; % = com chip ÷ autorizadas; meta 95%. */
 const { lerTudo, contar, emFila, linhasDe } = require('../relatorios.js'), { somaDia } = require('../../public/analiserecebcore.js'), { pc } = require('./prazos.js');
-const { SITE, REGIONAL, TS, txt, num, pt, turno, soma, razao, ranking, br, periodo, fmt, plural } = require('./comum.js');
-const BIPES = 'scanRecordQuery/listPage', META = 0.95, PEQUENA = 8, HORAS = Array.from({ length: 24 }, (_x, i) => i), corpo = (dia) => ({ startTime: dia + ' 00:00:00', endTime: dia + ' 23:59:59' });
+const { SITE, REGIONAL, TS, HORAS, janelaOp, txt, num, pt, turno, soma, razao, ranking, br, periodo, fmt, plural } = require('./comum.js');
+const BIPES = 'scanRecordQuery/listPage', META = 0.95, PEQUENA = 8, corpo = (dia) => ({ startTime: dia + ' 00:00:00', endTime: dia + ' 23:59:59' });
 /** as unidades que valem no dia: a lista nova começa no dia do comunicado */
 const listaDe = (u, dia) => (u ? new Set(dia >= u.corte ? u.nova : u.antiga) : null), EQUIP = /EQUIP|SORTER|BALAN[CÇ]A|ESTEIRA|AUTOM[AÁ]T|TEMPOR[AÁ]RI|DI[AÁ]RIST/i;
 /** quem pôs mais pacotes na saca, pelos bipes de "inserida em lote" dela */
@@ -12,17 +12,23 @@ function montou(regs) { const g = ranking(regs.filter((x) => /inserida em lote/i
 const linha = (r) => [txt(r.packageCode), txt(r.scanDateTime), String(r.openSiteName ?? ''), num(r.packageQty), txt(r.chipNo) ? 1 : 0, r.portName === '出港' ? 'S' : 'E'];
 const conta = (l) => { const t = l.length, c = l.filter((r) => r[4]).length; return { t, c, r: t - c, p: razao(c, t) }; }, tom = (p) => (p === null ? '' : p >= META ? 'bom' : 'mau');
 
+/** uma data inteira do JMS; serve a dois dias da operação, então fica à mão enquanto a contagem dela não muda */
+const datas = new WeakMap();
+async function daData(api, dia, avisar) {
+  let m = datas.get(api); if (!m) datas.set(api, (m = new Map())); const n = await contar(api, 'sacas', corpo(dia)), g = m.get(dia); if (g && g.n === n && Date.now() - g.em < 10 * 60e3) return g.a;
+  const a = await lerTudo(api, 'sacas', corpo(dia), { avisar, chave: (r) => txt(r.packageCode), pega: linha }); m.delete(dia); m.set(dia, { n, em: Date.now(), a }); if (m.size > 3) m.delete(m.keys().next().value); return a;
+}
 const sacas = {
-  nome: 'sacas', META, conta, linha, montou, listaDe, periodo: { max: 31, padrao: (h) => [somaDia(h, -6), h] }, nomes: { rafia: 'quem montou as ráfias', quem: 'quem montou cada saca' }, adiantar: ['rafia'],
-  marca: async (api, dia) => String(await contar(api, 'sacas', corpo(dia))),
-  async ler(api, dia, avisar) { const a = await lerTudo(api, 'sacas', corpo(dia), { avisar, chave: (r) => txt(r.packageCode), pega: linha }); a.l.sort((x, y) => (x[1] < y[1] ? -1 : 1)); return { total: a.total, faltam: a.faltam || 0, l: a.l }; },
+  nome: 'sacas', versao: 2, META, conta, linha, montou, listaDe, periodo: { max: 31, padrao: (h) => [somaDia(h, -6), h] }, nomes: { rafia: 'quem montou as ráfias', quem: 'quem montou cada saca' }, adiantar: ['rafia'],
+  marca: async (api, dia) => (await Promise.all([somaDia(dia, -1), dia].map((d) => contar(api, 'sacas', corpo(d))))).join('|'),
+  async ler(api, dia, avisar) { const [de, ate] = janelaOp(dia), v = await daData(api, somaDia(dia, -1)), a = await daData(api, dia, avisar), l = [...v.l, ...a.l].filter((r) => r[1] >= de && r[1] <= ate).sort((x, y) => (x[1] < y[1] ? -1 : 1)); return { total: l.length, faltam: (v.faltam || 0) + (a.faltam || 0), l }; },
   partes: {
     /** a ráfia não tem chip, e o registro de armazém só guarda as que têm: vale quem bipou os pacotes para dentro dela */
     async rafia(api, dia, avisar, ctx, d) { const L = listaDe(ctx.unidades, dia), l = d.l.filter((r) => !r[4] && (!L || L.has(r[2]))), o = {}; let n = 0;
       await emFila(l, 4, async (r) => { o[r[0]] = montou(linhasDe(await api(BIPES, { current: 1, size: 100, startDates: somaDia(dia, -1) + ' 00:00:00', endDates: somaDia(dia, 1) + ' 23:59:59', scanSite: REGIONAL, scanType: '全部', sortName: 'scanDate', sortOrder: 'asc', bilNos: [r[0]], billType: 2, sendSites: [], reachAddressList: [], querySub: '', countryId: '1' }))); avisar(++n, l.length); }); return o; },
     /** registro de armazém das sacas com chip, só o ensacamento (tipo 22), pedido pelo número delas; vale o primeiro */
     async quem(api, dia, avisar, ctx, d) { const l = d.l.filter((r) => r[4]).map((r) => r[0]), lotes = [], o = {}, hora = {}; let n = 0; for (let i = 0; i < l.length; i += 300) lotes.push(l.slice(i, i + 300));
-      const traz = async (v) => { const a = await api('sacaQuem', { current: 1, size: 1000, networkCode: SITE, agencyCode: REGIONAL, startTimes: dia + ' 00:00:00', endTimes: dia + ' 23:59:59', modelName: 'Consulta de detalhes de entrada e saída', rfids: [], scanTypeCode: '22', packageCodes: v, countryId: '1' }); if (num(a && a.total) > 1000 && v.length > 1) { const m = v.length >> 1; await traz(v.slice(0, m)); return traz(v.slice(m)); }
+      const traz = async (v) => { const a = await api('sacaQuem', { current: 1, size: 1000, networkCode: SITE, agencyCode: REGIONAL, startTimes: somaDia(dia, -1) + ' 00:00:00', endTimes: dia + ' 23:59:59', modelName: 'Consulta de detalhes de entrada e saída', rfids: [], scanTypeCode: '22', packageCodes: v, countryId: '1' }); if (num(a && a.total) > 1000 && v.length > 1) { const m = v.length >> 1; await traz(v.slice(0, m)); return traz(v.slice(m)); }
         for (const r of linhasDe(a)) { const k = txt(r.packageCode), q = pt(r.scanStaffName), h = txt(r.scanTime); if (q && (!hora[k] || h < hora[k])) { hora[k] = h; o[k] = q; } } avisar(n += v.length, l.length); };
       await emFila(lotes, 3, traz); return o; }
   },
@@ -49,7 +55,7 @@ const sacas = {
     return { aba, abas: [['geral', 'Resumo'], ['destinos', 'Destinos'], ['rafias', 'Ráfias'], ['horas', 'Hora e tamanho'], ['quem', 'Quem montou']], frase: `Sacas montadas no CGE com chip e em ráfia, ${periodo(de, ate)}`, avisos: [...(faltam ? [`O JMS conta ${fmt(faltam)} sacas a mais do que entregou.`] : []), ...(U ? [] : ['Sem a lista de unidades autorizadas no servidor: a conta está com todos os destinos.'])],
       cards: [{ t: '% com chip', v: T.p, u: 'p', s: 'meta 95% ou mais', tom: tom(T.p) }, { t: 'Sacas para autorizadas', v: T.t, tom: 'az', s: `${fmt(tudo.length)} com os outros destinos` }, { t: 'Com chip', v: T.c, tom: 'bom' }, { t: 'Ráfia', v: T.r, tom: T.r ? 'mau' : '' }], blocos,
       filtros: [{ id: 'turno', n: 'Turno', v: f.turno, op: [['', 'Todos'], ...TS.map((t) => [t, t])] }, { id: 'porta', n: 'Lado', v: f.porta, op: [['', 'Entrada e saída'], ['E', 'Entrada'], ['S', 'Saída']] }],
-      notas: ['**Ráfia** é a saca sem número de chip no detalhe do relatório de sacas recorrentes do JMS. **Dia e turno** são os do ensacamento.', '**Unidade autorizada:** destino escrito como na lista do comunicado de 14/12/2026; até essa data vale a lista anterior.', '**Quem montou:** nas sacas com chip, o registro de armazém do JMS; nas ráfias, quem mais bipou pacotes para dentro da saca.'] };
+      notas: ['**Ráfia** é a saca sem número de chip no detalhe do relatório de sacas recorrentes do JMS. **Dia e turno** são os da hora do ensacamento: o dia vai das 22:00 da véspera às 21:59.', '**Unidade autorizada:** destino escrito como na lista do comunicado de 14/12/2026; até essa data vale a lista anterior.', '**Quem montou:** nas sacas com chip, o registro de armazém do JMS; nas ráfias, quem mais bipou pacotes para dentro da saca.'] };
   }
 };
 module.exports = { sacas };

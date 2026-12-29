@@ -13,7 +13,7 @@ const tipoDe = (s) => (PEDACO.find(([p]) => txt(s).includes(p)) || ['', 0])[1];
 const resumo = async (api, dia) => { const r = (await lerUma(api, 'triagemResumo', corpo(dia)))[0]; if (!r) return null; const t = {}; for (const k of [...Object.keys(TIPO), ...Object.keys(FORA)]) t[k] = num(r[`wrongType${k}Count`]); return { base: num(r.sendCount), daqui: num(r.wrongType12Count), todos: num(r.wrongType11Count), t }; };
 
 const triagem = {
-  nome: 'triagem', META, TIPO, FORA, tipoDe, periodo: { max: 31, padrao: (h) => [somaDia(h, -7), somaDia(h, -1)] },
+  nome: 'triagem', META, TIPO, FORA, tipoDe, publicado: true, dia: 'data', periodo: { max: 31, padrao: (h) => [somaDia(h, -7), somaDia(h, -1)] },
   marca: async (api, dia) => { const r = await resumo(api, dia); return r ? [r.base, r.daqui, r.todos].join('|') : 'aberto'; },
   async ler(api, dia, avisar) {
     const of = await resumo(api, dia); if (!of) return { of: null, l: [], faltam: 0 };
@@ -37,7 +37,7 @@ const triagem = {
     return { aba, abas: [['geral', 'Resumo'], ['onde', 'De onde para onde'], ['sacas', 'Sacas'], ['fora', 'Fora do CGE'], ['lista', 'Pacote a pacote']], frase: `Erros de triagem do CGE nos pacotes entregues, ${periodo(de, ate)}`, avisos: faltam ? [`O JMS conta ${fmt(faltam)} a mais do que a lista entregou: os quadros são dos que vieram.`] : [],
       cards: [{ t: '% de erro', v: taxa, u: 'p', s: 'meta até 0,5%' + (sem.length ? ` · sem ${sem.join(', ')}, que o JMS não fechou` : ''), tom: taxa === null ? '' : taxa > META ? 'mau' : 'bom' }, { t: 'Erros do CGE', v: erros, tom: erros ? 'mau' : '' }, { t: 'Do equipamento', v: equip, s: 'saída errada no cross-belt ou sorter' }, { t: 'Pacotes entregues', v: base, tom: 'az', s: 'que passaram pelo CGE' }], blocos,
       filtros: [{ id: 'turno', n: 'Turno', v: f.turno, op: [['', 'Todos'], ...TS.map((t) => [t, t])] }, { id: 'tipo', n: 'Tipo', v: f.tipo, op: [['', 'Todos'], ...Object.entries(TIPO).map(([k, x]) => [k, x[0]])] }, { id: 'saca', n: 'Saca', v: f.saca, op: [['', 'Todos'], ['sim', 'Em saca'], ['nao', 'Soltos']] }],
-      notas: ['**Erro do CGE** é o "erro deste centro" do relatório Taxa de Triagem Errada do JMS, pelo dia da entrega: é quando ele sabe para onde o pacote devia ir.', '**Um pacote pode contar duas vezes** se passou errado em duas saídas: é a conta do JMS.', '**Turno** é o da saída do CGE, que pode ser dias antes da entrega.', 'Indução, bandeja e saída física de cada pacote só existem no servidor do sorter: o JMS não tem.'] };
+      notas: ['**Erro do CGE** é o "erro deste centro" do relatório Taxa de Triagem Errada do JMS, pelo dia da entrega: é quando ele sabe para onde o pacote devia ir.', '**Um pacote pode contar duas vezes** se passou errado em duas saídas: é a conta do JMS.', '**Turno** é o da saída do CGE, que pode ser dias antes da entrega.', 'Indução, bandeja e saída física de cada pacote só existem no servidor do sorter: o JMS não tem.', 'O JMS só fecha este relatório por data, de 0h às 24h, sem respeitar a hora: por isso aqui o dia não vai das 22:00 às 21:59 como no resto do sistema. Os turnos T3, T1 e T2 saem da hora de cada registro.'] };
   }
 };
 module.exports = { triagem };
