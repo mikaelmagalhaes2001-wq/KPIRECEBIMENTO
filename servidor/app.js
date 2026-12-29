@@ -196,6 +196,7 @@ function criarServidor(op = {}) {
     const a = arquivos.get(caminho);
     if (!a && arquivos.has(caminho + '/')) return res.writeHead(308, Object.assign({ Location: caminho + '/' }, SEGURANCA)).end();
     if (!a) return res.writeHead(404, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, SEGURANCA)).end('Página não encontrada');
+    if (a.tipo.startsWith('text/html')) bipes.darPassagem();
     const h = Object.assign({ 'Content-Type': a.tipo, 'Cache-Control': v && v === a.etag.slice(1, -1) ? 'public, max-age=31536000, immutable' : /^\/(lib|icons)\//.test(caminho) ? 'public, max-age=604800' : 'no-cache', ETag: a.etag, Vary: 'Accept-Encoding' }, SEGURANCA);
     if (req.headers['if-none-match'] === a.etag) return res.writeHead(304, h).end();
     const gz = a.gz && /\bgzip\b/.test(req.headers['accept-encoding'] || ''); if (gz) h['Content-Encoding'] = 'gzip';

@@ -4,7 +4,7 @@
    Bloco que ainda recebe bipes: pergunta só o total; se mudou, lê só o que é novo e confere a soma. Uma hora depois do fim (coletor sem rede envia mais tarde) ele não muda mais. */
 const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
 const { criarChegou } = require('./chegou.js'), { empate } = require('./empate.js'), { parte, juntar } = require('./pedacos.js'), { solto, emPedacos } = require('./passagem.js'), VIRGULA = parte(','), NULO = parte('null');
-const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, RENOVA = 50 * 60e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 600, MAX_FICHAS = 60e3;
+const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 8e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 3600e3, RENOVA = 50 * 60e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 600, PASSAGEM = 6e3, MAX_FICHAS = 60e3;
 const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim(), up = (x) => txt(x).toUpperCase();
 
 /* FICHA de uma remessa, tirada do histórico inteiro (o JMS responde em português: o servidor pede lang PT). Bipe de pacote problemático não prova onde ela está: outra base registra
@@ -48,8 +48,11 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     if (relogioLento) return; let antes = Date.now();
     relogioLento = setInterval(() => { const atraso = Date.now() - antes - 500; antes = Date.now(); limite = atraso > LENTO ? Math.max(POUCOS, limite >> 1) : atraso < LENTO / 4 ? Math.min(JUNTOS, limite + 2) : limite; soltar(); if (!ativos && !fila.length && !fundo.length) { clearInterval(relogioLento); relogioLento = null; } }, 500); relogioLento.unref();
   }
-  const soltar = () => { while ((fila.length || fundo.length) && ativos < limite) { ativos++; (fila.length ? fila : fundo).shift()(); } }, semPressa = (api) => Object.assign((...x) => api(...x), { fundo: true });
-  const vez = async (f, baixa) => { medir(); if (ativos >= limite) await new Promise((ok) => (baixa ? fundo : fila).push(ok)); else ativos++; try { return await f(); } finally { ativos--; feitos++; soltar(); } };
+  /* alguém abriu uma página: por 6 s nada novo sai da fila de trás, e o processador fica para quem está esperando. No máximo metade do tempo, para a leitura não parar se muita gente abrir junto.
+     (29/12/2026: na hospedagem grátis, os dias antigos tomavam o processador e o Início passava de 14 s num celular) */
+  let parada = 0; const darPassagem = () => { if (relogio() >= parada + PASSAGEM) parada = relogio() + PASSAGEM; }, anda = () => relogio() >= parada;
+  const soltar = () => { while ((fila.length || (fundo.length && anda())) && ativos < limite) { ativos++; (fila.length ? fila : fundo).shift()(); } }, semPressa = (api) => Object.assign((...x) => api(...x), { fundo: true });
+  const vez = async (f, baixa) => { medir(); if (ativos >= limite || (baixa && !anda())) await new Promise((ok) => (baixa ? fundo : fila).push(ok)); else ativos++; try { return await f(); } finally { ativos--; feitos++; soltar(); } };
   const corpoDe = (scanType, a, b, n = 1, size = PAGINA) => ({ current: n, size, startDates: hora(a), endDates: hora(b - 1000), scanSite: BASE, scanType, bilNos: [], sendSites: [], reachAddressList: [], querySub: '', countryId: '1' });
   const pagina = (api, tipo, a, b, n, size, mais) => pedirPagina(api, { ...corpoDe(TIPOS[tipo], a, b, n, size), ...mais });
   async function pedirPagina(api, d) {
@@ -135,7 +138,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
   }
   const conferir = criarChegou(relogio);
   return {
-    remessas, deOnde,
+    remessas, deOnde, darPassagem,
     /** deixa lido o dia operacional de agora (começa às 22h, no T3), do bloco mais novo para o mais antigo: quem abre a Produtividade recebe tudo da memória. O bloco que ainda enche é perguntado a cada volta; o que acabou há pouco, a cada 5 minutos */
     async manter(api) {
       const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), ini = d0 <= agora ? d0 : d0 - 864e5, l = [];
