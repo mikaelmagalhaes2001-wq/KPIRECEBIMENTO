@@ -19,6 +19,21 @@ test('planilha só completa o que o JMS não tem, e não vale quando os horário
   const v = A.comPlanilha(viagem({}, { optUnloadEndTime: null }), m('', '', '20/12/2026 21:00')); assert.equal(v.fim, '2026-12-20 21:00:00'); assert.equal(v.fimPlanilha, true); assert.equal(v.d.min, 120);
   assert.equal(A.comPlanilha(viagem({}, { optUnloadEndTime: null }), m('', '', '20/12/2026 18:30')).d.sit, 'sem');
 });
+test('término da planilha a menos de 5 min do deslacre não conta como descarga; o término da operação no JMS vale sempre', () => {
+  const v = A.valer(viagem({}, { optUnloadEndTime: null }), A.horarios([{ C: 'v1', T: '20/12/2026 19:02' }])); assert.deepEqual([v.fim, v.fimPlanilha, v.d], ['2026-12-20 19:02:00', true, { min: 2, sit: 'inv', curta: true }], 'o horário aparece e o veículo está encerrado, mas não mede');
+  assert.equal(A.valer(viagem({}, { optUnloadEndTime: null }), A.horarios([{ C: 'v1', T: '20/12/2026 19:05' }])).d.sit, 'ok'); assert.deepEqual(viagem({}, { optUnloadEndTime: '2026-12-20 19:03:00' }).d, { min: 3, sit: 'ok' });
+  const r = A.resumo([viagem({}, { optUnloadEndTime: '2026-12-20 23:30:00' }), v], 'd'); assert.deepEqual([r.pct, r.media, r.medidos], [0, 270, 1]);
+});
+test('check-in da planilha copiado do deslacre serve de chegada, mas não mede atraso nem espera', () => {
+  const v = (n, o) => A.valer(viagem({}, { actualArrivalTime: null }), A.horarios([{ C: 'v1', N: n, O: o }]));
+  for (const x of [v('20/12/2026 19:00', '20/12/2026 19:00'), v('20/12/2026 18:59', '20/12/2026 18:59')]) assert.deepEqual([x.chegPlanilha, x.c.sit, x.p.sit], [true, 'sem', 'sem']);
+  const y = v('20/12/2026 18:30', '20/12/2026 19:00'); assert.deepEqual([y.c, y.p], [{ min: 30, sit: 'fora' }, { min: 30, sit: 'med' }]);
+});
+test('servidor do KPI: horário corrigido no JMS depois da viagem pronta aparece em minutos, mesmo sem a lista acusar', async () => {
+  const { criarKpi } = require('../servidor/prontos.js'); let t = Date.parse('2026-12-20T23:00:00-03:00'), fim = '2026-12-20 22:00:00', pedidos = 0; const linha = { shipmentNo: 'V1', shipmentState: 4, startCode: '1', plannedDepartureTime: '2026-12-20 08:00:00', actualArrivalTime: '2026-12-20 18:00:00' };
+  const api = async (c) => { if (/traceDetail/.test(c)) { pedidos++; return { shipmentDetail: { tmsShipmentStopVOList: paradas({}, { optUnloadEndTime: fim }) } }; } return { records: [linha], total: 1 }; }, K = criarKpi({ api, techis: null, relogio: () => t }), le = () => new Map(JSON.parse(K.ver()).m).get('v:V1').fim;
+  await K.volta(); assert.equal(le(), '2026-12-20 22:00:00'); fim = '2026-12-20 22:50:00'; t += 60e3; await K.volta(); assert.equal(pedidos, 1); t += 150e3; await K.volta(); assert.deepEqual([pedidos, le()], [2, '2026-12-20 22:50:00']);
+});
 test('percentual ignora quem está sem registro', () => {
   const r = A.resumo([viagem(), viagem({}, { optUnloadEndTime: '2026-12-20 23:30:00' }), viagem({}, { optUnloadEndTime: null })], 'd'); assert.equal(r.pct, 0.5); assert.equal(r.sem, 1);
 });

@@ -6,12 +6,12 @@
    Fonte que falha não apaga a última leitura: a tela recebe a hora dela e o motivo da falha. */
 const { createHash } = require('node:crypto');
 const R = require('../public/tv-q7m4xk/regras.js'), { criarViagens } = require('./viagens.js'), { criarDescargas } = require('./descargas.js'), { criarMapbox } = require('./mapbox.js'), { ID } = require('./techis.js'), { criarSaidas, lerLinhas } = require('./saidas.js'), { lerPrazos } = require('./prazos.js'), { criarCargas } = require('./cargas.js'), { criarRecebidos, casar } = require('./recebidos.js'), O = require('../public/ordem-descarga/regras.js');
-const A_CADA = { planilha: 10e3, techis: 30e3, jms: 30e3, bipes: 20e3, recebidos: 15e3, linhas: 20 * 60e3, prazos: 20 * 60e3, saidas: 30e3, cargas: 30e3, embarques: 30e3, docas: 10 * 60e3 }, VALE = { linhas: 60 * 60e3, prazos: 60 * 60e3, docas: 60 * 60e3, bipes: 8 * 60e3, recebidos: 8 * 60e3, cargas: 8 * 60e3, embarques: 10 * 60e3 }, VALE_RAPIDA = 5 * 60e3, PESADAS = 3, DESCANSO_FALHA = 30e3, VEZES = 3, MAX_RASTRO = 600, NOMES_POR_VEZ = 60;
+const A_CADA = { planilha: 10e3, techis: 30e3, jms: 30e3, bipes: 20e3, recebidos: 15e3, linhas: 10 * 60e3, prazos: 10 * 60e3, saidas: 30e3, cargas: 30e3, embarques: 30e3, docas: 3 * 60e3 }, VALE = { linhas: 60 * 60e3, prazos: 60 * 60e3, docas: 60 * 60e3, bipes: 8 * 60e3, recebidos: 8 * 60e3, cargas: 8 * 60e3, embarques: 10 * 60e3 }, VALE_RAPIDA = 5 * 60e3, PESADAS = 3, DESCANSO_FALHA = 30e3, VEZES = 3, MAX_RASTRO = 600, NOMES_POR_VEZ = 60;
 const resumo = (s) => createHash('sha256').update(String(s)).digest();
 
 /** op = { chave, cofre, lerPlanilha, techis, api(consulta, dados, token), mapbox?, mapa?, relogio? }; lerPlanilha() -> linhas da aba REC. Falha(status, msg) = erro que vai para a tela */
 function criarTv(op, Falha) {
-  const agoraMs = op.relogio || Date.now, viagens = criarViagens(agoraMs), descargas = criarDescargas(agoraMs), mapbox = criarMapbox({ token: op.mapbox, base: op.mapa, relogio: agoraMs }, Falha), ligada = !!op.chave && op.chave.length >= 16, cofre = op.cofre, recebidos = op.bipes && criarRecebidos(op.bipes, agoraMs, descargas.listas);
+  const agoraMs = op.relogio || Date.now, viagens = criarViagens(agoraMs), descargas = criarDescargas(agoraMs), mapbox = criarMapbox({ token: op.mapbox, base: op.mapa, relogio: agoraMs }, Falha), ligada = !!op.chave && op.chave.length >= 16, cofre = op.cofre, recebidos = op.bipes && criarRecebidos(op.bipes, agoraMs, descargas.listas, descargas.primeira);
   const fontes = Object.fromEntries(Object.keys(A_CADA).map((k) => [k, { em: 0, erro: '' }])), dados = { planilha: new Map(), techis: new Map(), prontas: new Map(), jms: new Map(), linhas: null, prazos: null, saidas: null, docas: null }, saidas = criarSaidas(agoraMs), cargas = criarCargas(agoraMs), dentro = new Map(), fora = new Set(), rastros = new Map();
   let prior = { l: [], em: 0 }, texto = '', versao = '', ordem = { texto: '', versao: '' };
 
@@ -34,10 +34,10 @@ function criarTv(op, Falha) {
     for (const x of dados.planilha.values()) if (R.interessa(x, hoje)) por(x.id, x); for (const [id, v] of dados.jms) if (v.fora && !out.has(id)) por(id, null); return out;
   }
 
-  /** consulta na Techis quem está vindo ou na base (posição) e, uma vez, quem já terminou (só a hora em que chegou) */
+  /** consulta na Techis quem está vindo ou na base (posição) e, a cada 10 min, quem já terminou (só a hora em que chegou) */
   async function lerTechis() {
     const agora = agoraBR(), todas = [...situacoes()].filter(([id]) => ID.test(id)), ids = todas.filter(([, c]) => !R.acabou(c.s)).map(([id]) => id), t0 = agoraMs();
-    const feitas = todas.filter(([, c]) => R.acabou(c.s)).map(([id]) => id), faltam = feitas.filter((id) => { const p = dados.prontas.get(id); return !p || (!p.fim && t0 - p.em > 10 * 60e3); });
+    const feitas = todas.filter(([, c]) => R.acabou(c.s)).map(([id]) => id), faltam = feitas.filter((id) => { const p = dados.prontas.get(id); return !p || t0 - p.em > 10 * 60e3; });
     const l = await op.techis.veiculos([...new Set(ids)]);
     for (const [id, v] of Object.entries(l)) {
       dados.techis.set(id, v); rastrear(id, v.pos);

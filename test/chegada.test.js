@@ -15,7 +15,7 @@ test('check-in: feito antes de chegar é acusado com quanto tempo antes; sem a h
   const c = (o) => H.controle(Object.assign({ checkin: h('07:00'), checkinP: '', techis: '', ruim: '', gps: null, pos: null }, o));
   const a = c({ techis: h('09:05') }); assert.deepEqual([a.sit, a.dif, H.pego(a), H.diz(a)], ['antes', 125, true, 'Check-in 2h05 antes de chegar']);
   assert.equal(c({ techis: h('07:08') }).sit, 'ok'); assert.equal(c({ techis: h('06:00') }).sit, 'depois'); assert.equal(c({ checkin: '', techis: h('06:00') }).sit, 'sem'); assert.equal(c({ checkin: '' }).sit, '');
-  const l = c({ pos: { em: h('08:00'), km: 34.7 } }); assert.deepEqual([l.sit, l.km, H.pego(l)], ['longe', 35, true]); assert.equal(c({ pos: { em: h('06:00'), km: 300 } }).sit, 'semTechis', 'posição de antes do check-in não prova nada');
+  const l = c({ pos: { em: h('08:00'), km: 34.7 } }); assert.deepEqual([l.sit, l.km, H.pego(l)], ['longe', 35, true]); assert.equal(c({ pos: { em: h('06:00'), km: 300 } }).sit, 'semTechis', 'posição de antes do check-in não prova nada'); assert.equal(c({ pos: { em: h('20:45'), km: 220 }, aberto: h('07:20') }).sit, 'semTechis', 'deslacrado aqui: a posição de depois não acusa'); assert.equal(H.pego(c({ techis: h('09:05'), aberto: h('09:30') })), true, 'a hora da Techis continua acusando quem fez o check-in antes');
   const g = c({ gps: { h: h('08:00'), certo: true } }); assert.deepEqual([g.sit, g.fReal], ['antes', 'GPS']); assert.equal(c({ gps: { h: h('06:50'), certo: false } }).sit, 'ok'); assert.match(H.diz(c({})), /não dá para comparar/);
   const s = H.selo(a, h('10:00')); assert.match(s, /Check-in JMS<\/small><b>07:00/); assert.match(s, /Chegada Techis<\/small><b>09:05/); assert.equal(H.selo(c({ checkin: '' })), '');
 });
@@ -48,6 +48,7 @@ test('KPI: a chegada que vale é a da Techis e o check-in do JMS continua ao lad
   const s = A.valer(m(), null, { chegadas: [] }); assert.deepEqual([s.chegada, !!s.chegTechis, s.c.sit, s.ponto.sit], [D + '07:00:00', false, 'ok', 'semTechis']); assert.equal(A.valer(m(), null, { chegadas: [D + '12:00:00'] }).chegada, D + '07:00:00', 'depois do deslacre não vale');
   const f = A.valer(m({ actualArrivalTime: '', unlockTime: '' }), null, { chegadas: [D + '10:30:00'] }); assert.deepEqual([f.dia, f.c.sit], ['2026-12-23', 'fora'], 'só a Techis viu chegar: entra'); assert.equal(A.valer(m({ actualArrivalTime: '', unlockTime: '' }), new Map([[ID, { chegada: D + '09:00:00', deslacre: '', fim: '' }]]), null).dia, '', 'só a planilha diz que chegou: não entra');
   assert.equal(A.valer(m({ unlockTime: '' }), null, { chegadas: [], pos: { em: D + '08:00:00', km: 400 } }).dia, '', 'fez o check-in a 400 km daqui: ainda não chegou');
+  const foi = A.valer(m(), null, { chegadas: [], pos: { em: D + '20:45:00', km: 220 } }); assert.deepEqual([foi.dia, foi.chegada, foi.ponto.sit, H.pego(foi.ponto)], ['2026-12-23', D + '07:00:00', 'semTechis', false], 'deslacrado aqui e visto longe horas depois: chegou e foi embora, não acusa o check-in');
 });
 
 test('tela de carregamento: cobre até tudo estar lido, e a leitura nova só entra inteira', async () => {

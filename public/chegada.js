@@ -16,7 +16,7 @@
     const t = daTechis(c.techis, c.saiu, c.teto).hora; if (t) return { h: t, f: 'Techis' };
     return cabe(c.jms, c.saiu, c.teto) ? { h: c.jms, f: 'JMS' } : cabe(c.planilha, c.saiu, c.teto) ? { h: c.planilha, f: 'planilha' } : { h: '', f: '' };
   }
-  /** c = { checkin (JMS), checkinP (planilha), techis, ruim, gps: { h, certo } | null, pos: { em, km } | null } ->
+  /** c = { checkin (JMS), checkinP (planilha), techis, ruim, gps: { h, certo } | null, pos: { em, km } | null, aberto: deslacre ou fim da descarga no CGE } ->
       { h, f: check-in e a fonte dele; real, fReal: chegada pelo rastreador; dif: min do check-in até a chegada (positivo = feito ANTES de chegar); sit; km, em }
       sit: antes | longe (fez o check-in e o rastreador não mostra a chegada: está a km daqui) | depois | ok | sem (chegou, sem check-in) | semTechis (não dá para comparar) | '' (ainda não chegou) */
   function controle(c) {
@@ -25,7 +25,8 @@
     if (!h) { if (r.real || c.gps) { r.sit = 'sem'; if (!r.real) { r.real = c.gps.h; r.fReal = 'GPS'; r.ate = true; } } return r; }
     if (r.real) { r.dif = entre(h, r.real); r.sit = r.dif > TOL ? 'antes' : r.dif < -TOL ? 'depois' : 'ok'; return r; }
     if (c.gps && c.gps.h <= h) return Object.assign(r, { real: c.gps.h, fReal: 'GPS', ate: true, sit: 'ok' });   // já estava no pátio quando fez o check-in
-    if (c.pos && c.pos.em >= h && c.pos.km > LONGE) return Object.assign(r, { sit: 'longe', km: Math.round(c.pos.km), em: c.pos.em });
+    // já deslacrado, esteve aqui: vê-lo longe depois só diz que foi embora (28/12/2026: a Techis não encerrou a viagem e o caminhão aparecia a 220 km, horas depois do deslacre)
+    if (!c.aberto && c.pos && c.pos.em >= h && c.pos.km > LONGE) return Object.assign(r, { sit: 'longe', km: Math.round(c.pos.km), em: c.pos.em });
     return Object.assign(r, { sit: 'semTechis' });
   }
   const pego = (p) => !!p && (p.sit === 'antes' || p.sit === 'longe');

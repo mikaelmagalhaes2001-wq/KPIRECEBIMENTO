@@ -82,11 +82,34 @@ test('recebidos do dia: cada pacote uma vez, sem o que já estava no CGE (dia an
   bipar('2026-12-25 10:00:00', N(3), 'A'); bipar('2026-12-26 07:02:00', N(3), 'A');   // já tinha descarga ontem
   bipar('2026-12-26 07:03:00', N(4), 'A');                                             // a lista do caminhão mostra a descarga dias antes
   bipar('2026-12-26 07:04:00', N(5)); bipar('2026-12-26 07:05:00', N(6)); bipar('2026-12-26 07:06:00', N(7), 'DESCONHECIDO');   // sem caminhão: quem responde é o histórico
-  const viu = (v, n) => (v !== 'A' ? null : n === Number(N(4)) ? R.ms('2026-12-23 09:00:00') / 1000 : R.ms('2026-12-26 07:00:00') / 1000), rec = criarRecebidos(bipes, () => R.ms(br) + 3 * 3600e3);
+  const viu = (v, n) => (v !== 'A' ? null : n === Number(N(4)) ? R.ms('2026-12-23 09:00:00') / 1000 : n === Number(N(5)) ? 0 : R.ms('2026-12-26 07:00:00') / 1000), rec = criarRecebidos(bipes, () => R.ms(br) + 3 * 3600e3);
   assert.deepEqual(rec.ver().dias, {}, 'nada antes de ler'); assert.ok(rec.ver().lidos[0] < rec.ver().lidos[1]); await rec.ler(null, viu);
   assert.deepEqual(rec.ver().dias['2026-12-26'], { total: 4, turnos: { T1: 3, T2: 0, T3: 1 }, v: { A: [1, 0, 1, 1, 0, 0], DESCONHECIDO: [1, 0, 0, 0, 0, 0] }, b: {}, n: [0, 0, 0] }, 'o 5, sem ID no bipe, é do caminhão em que foi carregado'); assert.equal(rec.ver().lidos[0], rec.ver().lidos[1]); assert.deepEqual(perguntas.sort(), [N(5), N(6), N(7)]); assert.deepEqual(rec.jaEstavam('2026-12-26').sort(), [N(3), N(4), N(6)], 'o que a Produtividade também tira'); assert.ok(['A', 'DESCONHECIDO'].every((id) => rec.veiculos('2026-12-26').includes(id)) && !rec.veiculos('2026-12-26').includes('')); assert.deepEqual(rec.veiculos('2026-12-20'), []); assert.equal(rec.ver().dias['2026-12-25'], undefined, 'ontem só com a conta feita');
-  const antes = pedidos.length; bipar('2026-12-26 08:01:00', N(8), 'A'); br = '2026-12-26 08:06:00'; await rec.ler(null, viu); assert.equal(rec.ver().dias['2026-12-26'].total, 5); assert.ok(pedidos.length - antes < 8, 'só relê os blocos que ainda mudam');
+  const antes = pedidos.length; bipar('2026-12-26 08:01:00', N(8), 'A'); bipar('2026-12-26 08:02:00', N(5), 'A'); br = '2026-12-26 08:06:00'; await rec.ler(null, viu); assert.equal(rec.ver().dias['2026-12-26'].total, 5); assert.deepEqual(rec.ver().dias['2026-12-26'].v.A, [3, 0, 1, 0, 0, 0], 'o 5 foi bipado de novo, agora com o ID: deixa de contar como sem ID'); assert.ok(pedidos.length - antes < 8, 'só relê os blocos que ainda mudam');
   br = '2026-12-26 22:10:00'; bipar('2026-12-26 21:55:00', N(9)); await rec.ler(null, viu); assert.equal(rec.ver().dias['2026-12-26'].total, 6, 'bipe que chegou atrasado ao JMS entra no dia dele'); assert.equal(rec.ver().dias['2026-12-27'].total, 0, 'às 22h começa outro dia');
+});
+
+test('recebidos do dia: pacote bipado em dois caminhões é do primeiro, mesmo que o bloco de depois chegue antes do JMS', async () => {
+  const { criarRecebidos } = require('../servidor/recebidos.js'), zlib = require('node:zlib'), hoje = '2026-12-26', seg = (h) => R.ms(h) / 1000, bl = { [hoje + ' 07:00:00']: ['A', 60], [hoje + ' 07:20:00']: ['B', 5] };
+  const bipes = { ler: async (api, tipo, de) => { const l = bl[de]; if (l) await new Promise((ok) => setTimeout(ok, l[1])); return { total: l ? 1 : 0, gz: zlib.gzipSync(JSON.stringify({ b: l ? ['888000000001'] : [], s: l ? [30] : [], v: l ? [0] : [], t: l ? [l[0]] : [] })) }; }, deOnde: async () => new Map() };
+  const rec = criarRecebidos(bipes, () => R.ms(hoje + ' 07:40:00') + 3 * 3600e3); await rec.ler(null, () => seg(hoje + ' 07:00:30')); assert.deepEqual(rec.ver().dias[hoje].v, { A: [1, 0, 0, 0, 0, 0] });
+});
+
+test('recebidos por veículo: o total é a lista do JMS mais os bipados sem o ID, pacote a pacote', async () => {
+  const { criarRecebidos, casar } = require('../servidor/recebidos.js'), zlib = require('node:zlib'), hoje = '2026-12-26', seg = (h) => R.ms(h) / 1000, N = (n) => 888000000000 + n, h = (m) => `${hoje} 07:0${m}:00`;
+  // 1 com ID; 2 bipado sem ID e, depois, com ID; 3 sem ID (carregado em A); 4 com ID, mas já tinha entrado na véspera
+  const l = [[1, h(1), 'A'], [2, h(2), ''], [3, h(3), ''], [4, h(4), 'A']], bl = { [hoje + ' 07:00:00']: l, '2026-12-25 10:00:00': [[4, '2026-12-25 10:01:00', 'A']] }, lista = new Map([[N(1), seg(h(1))], [N(2), seg(h(8))], [N(4), seg(h(4))]]);
+  const bipes = { ler: async (api, tipo, de) => { const x = bl[de] || [], t = ['', 'A']; return { total: x.length, gz: zlib.gzipSync(JSON.stringify({ b: x.map((y) => String(N(y[0]))), s: x.map((y) => seg(y[1]) - seg(de)), v: x.map((y) => t.indexOf(y[2])), t })) }; }, deOnde: async (api, ids) => new Map(ids.map((b) => [b, { v: 'A', de: 'SP GRU', cge: true }])) };
+  const rec = criarRecebidos(bipes, () => R.ms(hoje + ' 07:30:00') + 3 * 3600e3); await rec.ler(null, (v, n) => (v === 'A' ? lista.get(n) || 0 : null)); const dia = rec.ver().dias; assert.deepEqual(dia[hoje].v, { A: [2, 0, 0, 1, 0, 0] });
+  const c = casar({ A: { q: 3, t: { [hoje + ' T1']: 3 } } }, { [hoje]: dia[hoje] }).A; assert.deepEqual([c.q, c.semId, c.rep], [4, 1, { [hoje + ' T1']: 1 }], '3 da lista + 1 sem ID; o que já tinha entrado aparece como repetido');
+});
+
+test('recebidos por veículo: bipado hoje num caminhão e dias antes em outro, quem decide é o histórico, e ninguém conta duas vezes', async () => {
+  const { criarRecebidos, casar } = require('../servidor/recebidos.js'), { criarDobros } = require('../servidor/descargas.js'), zlib = require('node:zlib'), hoje = '2026-12-26', N = (n) => '88800000000' + n, h = (m) => `${hoje} 07:0${m}:00`, D = criarDobros();
+  D.por('Z', new Map([[N(1), '2026-12-23 09:00:00'], [N(2), '2026-12-23 09:00:10']])); D.por('A', new Map([[N(1), h(1)], [N(2), h(2)], [N(3), h(3)]]));   // 1 nunca saiu daqui (bipe em um, físico em outro); 2 foi a outra base e voltou no A
+  const x = [1, 2, 3], bipes = { ler: async (api, tipo, de) => { const tem = de === hoje + ' 07:00:00'; return { total: tem ? 3 : 0, gz: zlib.gzipSync(JSON.stringify({ b: tem ? x.map(N) : [], s: tem ? x.map((m) => m * 60) : [], v: tem ? [0, 0, 0] : [], t: ['A'] })) }; }, deOnde: async (api, ids) => { assert.deepEqual(ids, [N(1), N(2)]); return new Map([[N(1), 'aqui'], [N(2), { de: 'MG CHV' }]]); } };
+  const rec = criarRecebidos(bipes, () => R.ms(hoje + ' 07:30:00') + 3 * 3600e3, new Map(), D.primeira); await rec.ler(null, D.quando); const dia = rec.ver().dias; assert.deepEqual([dia[hoje].total, dia[hoje].v], [2, { A: [2, 0, 0, 0, 0, 0] }]);
+  const rep = D.repetidos().A; assert.deepEqual(rep, { [hoje + ' T1']: 2 }); const c = casar({ A: { q: 3, t: { [hoje + ' T1']: 3 }, rep } }, { [hoje]: dia[hoje] }).A; assert.deepEqual([c.q, c.rep], [3, { [hoje + ' T1']: 1 }]);
 });
 
 test('recebidos do dia: o que a lista do caminhão já traz e os blocos ainda não conta como recebido agora, nunca como "já tinha entrado antes"', async () => {

@@ -36,10 +36,10 @@
   async function lerViagens() {
     const minha = ++vez, ems = []; let falhou = [];
     for (const [de, ate] of faixas()) {
-      const tenho = {}; for (const v of V.values()) if (v.firme && (v.plan || v.cheg) >= C.somaDia(de, -25) && (v.plan || v.cheg) <= C.somaDia(ate, 25)) tenho[v.id] = v.s; let j;
+      const tenho = {}, serve = (g) => !!g && !!g.firme && Date.now() - (g.guardada || 0) < 6 * 60 * MIN; for (const v of V.values()) if (serve(v) && (v.plan || v.cheg) >= C.somaDia(de, -25) && (v.plan || v.cheg) <= C.somaDia(ate, 25)) tenho[v.id] = v.s; let j;
       for (;;) { j = await pedir('/api/curva', { de, ate, tenho, guarda: true }); if (minha !== vez) return false; if (!Tela.aberta()) Tela.por('jms', passos(j), false); if (j.pronta) break; await dormir(250); }
       for (const id of j.iguais) { const g = V.get(id); if (g) g.fimP = j.fins[id] || ''; }
-      const vieram = new Set([...j.iguais, ...j.v.map((v) => v.id)]), novas = []; for (const v of j.v) { const g = V.get(v.id); if (v.firme && !(g && g.firme && g.s === v.s)) novas.push(['v:' + v.id, v]); V.set(v.id, v); }
+      const vieram = new Set([...j.iguais, ...j.v.map((v) => v.id)]), novas = []; for (const v of j.v) { const g = V.get(v.id); if (v.firme) { if (serve(g) && g.s === v.s) v.guardada = g.guardada; else { v.guardada = Date.now(); novas.push(['v:' + v.id, v]); } } V.set(v.id, v); }   // viagem antiga guardada no aparelho é pedida de novo depois de 6 h: o JMS pode ter mudado
       const sumiram = []; for (const v of V.values()) if (!v.nada && !vieram.has(v.id) && !j.sem.includes(v.id) && C.doPeriodo(C.ver(v, j.agora), de, ate)) { V.delete(v.id); sumiram.push('v:' + v.id); }   // cancelada ou mudou de dia
       if (novas.length || sumiram.length) guardar(novas, sumiram); ems.push(j.em); falhou = falhou.concat(j.sem); const i = lidos.findIndex((x) => x.de === de && x.ate === ate); if (i >= 0) lidos.splice(i, 1); lidos.push({ de, ate }); if (lidos.length > 6) lidos.shift();
     }
@@ -47,7 +47,7 @@
   }
   /** em qual embarque vai cada base: a regra da Ordem de descarga, com o que o JMS diz agora. Enquanto não vem, nada que dependa dela aparece */
   async function lerGrupos() {
-    if (lendoG || T.estado() !== 'ok' || Date.now() - gruposEm < 10 * MIN) return; lendoG = true;
+    if (lendoG || T.estado() !== 'ok' || Date.now() - gruposEm < 3 * MIN) return; lendoG = true;
     try { for (;;) { const j = await pedir('/api/tv/grupos'); if (j.pronta) { grupo = C.agrupador(window.ORDEM, j.ordem, agoraBR()); gruposEm = Date.now(); andouG = null; grupos = [...new Set(Object.keys((j.ordem.docas || {}).grupos || {}))].sort((a, b) => a.localeCompare(b, 'pt-BR')); desenhar(); lerCargas(); return; } andouG = j; if (!grupo) desenhar(); await dormir(j.erro ? 5e3 : 1500); } }
     catch (e) { if (!(e instanceof SemToken)) { andouG = Object.assign({ lidos: [0, 5] }, andouG, { erro: e.message }); if (!grupo) desenhar(); } } finally { lendoG = false; }
   }

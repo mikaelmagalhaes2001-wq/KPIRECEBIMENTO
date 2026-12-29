@@ -25,7 +25,7 @@ function ficha(linhas) {
 }
 
 /* BACKLOG OFICIAL (JMS, Monitoramento de backlog): foto das 00h com o que já estava parado aqui há mais de 24 h. Serve de lista de candidatas às mais antigas; cada uma é conferida no histórico */
-const BACKLOG = 'bus_warehousemonitor_detail', VALE_BACKLOG = 2 * 3600e3;
+const BACKLOG = 'bus_warehousemonitor_detail', VALE_BACKLOG = 30 * 60e3;
 function criarBacklog(agoraBR, relogio = Date.now) {
   let g = null, indo = null;
   const ler = async (api) => {

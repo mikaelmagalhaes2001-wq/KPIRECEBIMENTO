@@ -2,7 +2,7 @@
 /* Viagens a caminho do CGE no JMS, para a TV de Recebimento (somente leitura). api(consulta, dados) devolve o "data" da resposta.
    A lista vai SEMPRE em página única: paginada de 100 em 100 o JMS repete umas viagens e pula outras (medido em 23/12/2026). */
 const { BASE, checkin } = require('../public/analiserecebcore.js'), { txt, up, num, somaDia, soma, entre, diaOp } = require('../public/tv-q7m4xk/regras.js');
-const ANTES = 10, DEPOIS = 2, CANCELADA = 5, EM_VIAGEM = 3, PARALELO = 5, MAX_BUSCAS = 30, VALE_DETALHE = 2 * 60e3, VALE_AQUI = 45e3, VALE_NAO_ACHADA = 10 * 60e3, VALE_PLANEJADA = 15 * 60e3, VALE_PRONTA = 60 * 60e3, MAX_NOMES = 4000;   // descarga já finalizada no JMS: o detalhe não muda mais
+const ANTES = 10, DEPOIS = 2, CANCELADA = 5, EM_VIAGEM = 3, PARALELO = 5, MAX_BUSCAS = 30, VALE_DETALHE = 60e3, VALE_AQUI = 45e3, VALE_NAO_ACHADA = 10 * 60e3, VALE_PLANEJADA = 5 * 60e3, VALE_PRONTA = 3 * 60e3, MAX_NOMES = 4000;   // descarga já finalizada: a operação ainda pode corrigir o horário
 const semHtml = (s) => txt(s).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 const diaDe = (h) => (h ? diaOp(h) : ''), ehSec = (id) => /^S[ER]TR/i.test(id);
 

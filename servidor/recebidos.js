@@ -5,7 +5,7 @@
    A conta: todo pacote com bipe de descarga no CGE no dia da operação (22h às 22h), uma vez, por qualquer conta, sem etiqueta de saca, MENOS o que já estava aqui:
      1) teve descarga no CGE no dia anterior;
      2) a lista de bipes do próprio caminhão mostra a descarga dele antes das 22h;
-     3) sem caminhão conhecido: o histórico do pacote mostra que a descarga anterior também foi no CGE. Se a anterior foi em outra base, ele voltou: é chegada.
+     3) sem caminhão conhecido, ou já descarregado de outro caminhão em dia anterior: o histórico do pacote mostra que a descarga anterior também foi no CGE. Se a anterior foi em outra base, ele voltou: é chegada.
    DE QUEM É CADA UM (26/12/2026: "sem ID? tem que ter os dados"): bipado sem o ID do caminhão, ou com o de uma viagem antiga, o último bipe de carregamento diz em qual viagem ele veio (bipes.js, deOnde).
    Sem carregamento bipado sabe-se a base de onde saiu. A soma por viagem, por base e sem origem é sempre o total do dia, pacote por pacote.
    Os bipes vêm em blocos de 10 minutos, os mesmos da Produtividade (bipes.js): um lê, todos aproveitam. */
@@ -16,10 +16,10 @@ const NADA = { p: new Map() }, ms = (s) => Date.parse(s.replace(' ', 'T') + 'Z')
 /** f em cada item, n por vez */
 async function emFila(l, n, f) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, l.length) }, async () => { while (i < l.length) await f(l[i++]); })); }
 
-/** bipes = criarBipes(); relogio = agora em ms; listas = Map viagem -> { c: [pacotes], s: [segundo do 1º bipe de cada um] } dos caminhões acompanhados (descargas.js) */
-function criarRecebidos(bipes, relogio = Date.now, listas = new Map()) {
+/** bipes = criarBipes(); relogio = agora em ms; listas = Map viagem -> { c: [pacotes], s: [segundo do 1º bipe de cada um] } dos caminhões acompanhados; primeira(pacote) = segundo do 1º bipe de quem está na lista de mais de um (descargas.js) */
+function criarRecebidos(bipes, relogio = Date.now, listas = new Map(), primeira = () => null) {
   /* dia -> { ini, blocos: Map(início -> { total, em, fim }), p: Map(pacote -> segundo do 1º bipe * VS + índice do veículo), vs: [veículos, '' = sem ID], nomes: Map(pacote -> código), fila: Set(pacotes por decidir), velhas: Set,
-     soma: Map(chave -> [com ID T1, T2, T3, sem ID T1, T2, T3]), via: Map(pacote -> chave de quem não tem viagem) }. chave = ID da viagem, 'b:BASE' (saiu de lá sem bipe de carregamento) ou '' (nada no histórico) */
+     soma: Map(chave -> [com ID T1, T2, T3, sem ID T1, T2, T3]), via: Map(pacote -> chave de quem foi contado sem o ID) }. chave = ID da viagem, 'b:BASE' (saiu de lá sem bipe de carregamento) ou '' (nada no histórico) */
   const dias = new Map(); let em = 0;
   const abrir = (dia) => { let d = dias.get(dia); if (!d) { d = { dia, ini: ms(dia + ' 22:00:00') - DIA, blocos: new Map(), p: new Map(), vs: [''], vi: new Map([['', 0]]), nomes: new Map(), fila: new Set(), pronto: false, velhas: new Set(), soma: new Map(), via: new Map() }; dias.set(dia, d); } return d; };
   const inicios = (d, agora) => { const l = []; for (let t = d.ini; t < d.ini + DIA && t < agora; t += BLOCO) l.push(t); return l; };
@@ -30,8 +30,10 @@ function criarRecebidos(bipes, relogio = Date.now, listas = new Map()) {
     for (let i = 0; i < j.b.length; i++) {
       const b = j.b[i]; if (SACA.test(b)) continue; const n = numero(b), s = Math.max(0, (t - d.ini) / 1000 + j.s[i]), v = indice(d, vs[j.v[i]] || ''), x = d.p.get(n);
       if (x === undefined) { d.p.set(n, s * VS + v); if (n < 0) d.nomes.set(n, b); d.fila.add(n); continue; }
-      const y = Math.min(s, Math.floor(x / VS)) * VS + (x % VS || v); if (y === x) continue; d.p.set(n, y);
-      if (!(x % VS) && v && d.via.has(n)) { contar(d, d.via.get(n), x, true, -1); d.via.delete(n); contar(d, d.vs[v], x, false); }   // bipado de novo, agora com o ID do caminhão
+      // bipado em dois caminhões: vale o do primeiro bipe. Ao ligar, os blocos chegam fora de ordem, e o caminhão de depois podia ficar com o pacote do de antes (28/12/2026: 1 a mais em 63). Já decidido, não troca: a conta dele já saiu
+      const antes = Math.floor(x / VS), y = Math.min(s, antes) * VS + (v && s < antes && d.fila.has(n) ? v : x % VS || v);
+      if (v && d.via.has(n)) { const k = d.via.get(n); if (d.vs[v] === k || (!(x % VS) && (!k || k.startsWith('b:')))) { contar(d, k, x, true, -1); d.via.delete(n); contar(d, d.vs[v], x, false); } }   // bipado de novo, agora com o ID do caminhão
+      if (y !== x) d.p.set(n, y);
     }
   }
   /** lê os blocos que faltam ou que ainda podem mudar. avisar() a cada bloco novo */
@@ -48,14 +50,14 @@ function criarRecebidos(bipes, relogio = Date.now, listas = new Map()) {
   async function decidir(api, d, ontem, viu, passaAqui, avisar) {
     const duvida = [], ini = d.ini / 1000, decidiu = (n, f) => { d.fila.delete(n); f(); };   // fica na fila até ser decidido: se o JMS falhar no meio, o que sobrou continua lá
     for (const n of [...d.fila]) {
-      const x = d.p.get(n), v = veiculo(d, x), velha = ontem.p.has(n), s = v && !velha ? viu(v, n) : null; if (velha || (s && s < ini)) decidiu(n, () => d.velhas.add(n)); else if (s === null) duvida.push(n); else decidiu(n, () => contar(d, v, x, false));
+      const x = d.p.get(n), v = veiculo(d, x), velha = ontem.p.has(n), s = v && !velha ? viu(v, n) : null; if (velha || (s && s < ini)) decidiu(n, () => d.velhas.add(n)); else if (s === null || (v && primeira(n) !== null && primeira(n) < ini)) duvida.push(n); else decidiu(n, () => contar(d, v, x, false));
     }
     const lotes = []; for (let i = 0; i < duvida.length; i += LOTE) lotes.push(duvida.slice(i, i + LOTE)); const nome = (n) => (n < 0 ? d.nomes.get(n) : String(n));
     while (lotes.length) {
       const l = lotes[0], por = new Map(l.map((n) => [nome(n), n])), r = await bipes.deOnde(api, [...por.keys()], hora(d.ini), (b) => quando(d, d.p.get(por.get(b)))), longe = new Set(); for (const o of r.values()) if (o.v && !o.cge) longe.add(o.v); const passa = longe.size ? await passaAqui([...longe]) : longe;
       lotes.shift(); for (const n of l) {
-        const o = r.get(nome(n)), x = d.p.get(n), v = veiculo(d, x); d.fila.delete(n); if (o === 'aqui') { d.velhas.add(n); continue; }
-        if (o.v && (o.cge || passa.has(o.v))) contar(d, o.v, x, o.v !== v); else if (v) contar(d, v, x, false); else { const k = o.de ? 'b:' + o.de : ''; d.via.set(n, k); contar(d, k, x, true); }
+        const o = r.get(nome(n)), x = d.p.get(n), v = veiculo(d, x); d.fila.delete(n); if (o === 'aqui') { d.velhas.add(n); continue; } if (v && viu(v, n) !== null) { contar(d, v, x, false); continue; }
+        if (o.v && (o.cge || passa.has(o.v))) { const na = o.v === v ? 1 : viu(o.v, n), com = o.v === v || (na > 0 && na < ini + DIA / 1000); contar(d, o.v, x, !com); if (!com) d.via.set(n, o.v); } else if (v) contar(d, v, x, false); else { const k = o.de ? 'b:' + o.de : ''; d.via.set(n, k); contar(d, k, x, true); }
       } avisar();
     }
     d.pronto = true;
@@ -99,8 +101,9 @@ function casar(bipes, dias) {
   const out = {}; for (const [id, b] of Object.entries(bipes)) {
     const t = Object.assign({}, b.t), rep = Object.assign({}, b.rep); let semId = 0;
     for (const [dia, g] of Object.entries(dias)) {
-      const s = g.v[id] || [0, 0, 0, 0, 0, 0], ks = TURNOS.map((x) => dia + ' ' + x), lista = ks.map((k) => (t[k] || 0) - (rep[k] || 0)), certo = ks.map((_, i) => s[i] + s[i + 3]), sobra = lista.reduce((x, y) => x + y, 0) - certo.reduce((x, y) => x + y, 0);
-      ks.forEach((k, i) => { t[k] = certo[i] + (rep[k] || 0); }); if (sobra > 0) { const i = [0, 1, 2].sort((x, y) => (lista[y] - certo[y]) - (lista[x] - certo[x]))[0]; t[ks[i]] += sobra; rep[ks[i]] = (rep[ks[i]] || 0) + sobra; }
+      const s = g.v[id] || [0, 0, 0, 0, 0, 0], ks = TURNOS.map((x) => dia + ' ' + x), lista = ks.map((k) => t[k] || 0), soma = (l) => l.reduce((x, y) => x + y, 0); let sobra = soma(lista) - s[0] - s[1] - s[2] - soma(ks.map((k) => rep[k] || 0));   // a lista do caminhão = contados no dia com o ID + repetidos, exato (28/12/2026: ia de 32 a menos a 86 a mais num caminhão)
+      if (sobra > 0) { const i = [0, 1, 2].sort((x, y) => (lista[y] - s[y]) - (lista[x] - s[x]))[0]; rep[ks[i]] = (rep[ks[i]] || 0) + sobra; } else for (const k of [...ks].sort((x, y) => (rep[y] || 0) - (rep[x] || 0))) { const tira = Math.min(-sobra, rep[k] || 0); if (tira > 0) { rep[k] -= tira; sobra += tira; } }
+      ks.forEach((k, i) => { t[k] = s[i] + s[i + 3] + (rep[k] || 0); });
       for (const k of ks) { if (!t[k]) delete t[k]; if (!rep[k]) delete rep[k]; } semId += s[3] + s[4] + s[5];
     }
     const x = Object.assign({}, b, { t, q: Object.values(t).reduce((n, y) => n + y, 0) }); delete x.rep; if (Object.keys(rep).length) x.rep = rep; if (semId) x.semId = semId; out[id] = x;

@@ -79,7 +79,7 @@ function criarCurva(agoraDe, relogio = Date.now) {
     b.p = periodo(um, diaDe(n * BLOCO), diaDe(n * BLOCO + BLOCO - 1)).then((l) => { b.l = l.filter((r) => txt(r.shipmentNo)).map((r) => linha(r, tipo === 'S')).filter(interessa); b.em = relogio(); b.erro = ''; }, (e) => { if (!barrou(e)) { b.erro = e.message; b.descansa = relogio() + 5e3; } }).finally(() => { b.p = null; }); return b;
   }
   const pronto = (b) => !!b.l && relogio() - b.em < (b.novo ? VELHA : 2 * VALE_BLOCO_VELHO), cair = () => { if (barrado) { const e = barrado; barrado = null; throw e; } };
-  const validade = (r, v, agora) => (firme(r, agora) ? 12 * 60 * MIN : r.st === CONCLUIDA ? 10 * MIN : v && (v.cheg || v.desl) ? 1.5 * MIN : r.st >= 1 ? 3 * MIN : 8 * MIN);
+  const validade = (r, v, agora) => (firme(r, agora) ? 6 * 60 * MIN : r.st === CONCLUIDA ? 4 * MIN : v && (v.cheg || v.desl) ? 1.5 * MIN : r.st >= 1 ? 3 * MIN : 8 * MIN);
 
   /** viagens com alguma data em [de, ate] e as que ficaram de antes (no pátio ou atrasadas na estrada). tenho = { id: assinatura } das firmes que o aparelho já guarda; guarda = manda também as firmes que não caem no período (nada = não para no CGE), para ele não fazer ler de novo; fins = Map id -> término da descarga no controle de pátio, para quem não tem o do JMS. Volta em até 2,5 s, pronta ou com o andamento */
   async function viagens(chamar, { de, ate, tenho = {}, guarda = false, fins = new Map() }) {

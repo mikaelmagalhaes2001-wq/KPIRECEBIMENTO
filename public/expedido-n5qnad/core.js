@@ -290,8 +290,8 @@
     if (!ls.length) return idade >= 15;
     const horasSaida = (msBR(agora) - (msBR(t.saida) || msBR(agora))) / 3600e3, tem = (...k) => ls.some((x) => k.includes(x.sit.chave));
     if (ls.some((x) => x.sit.fase === 'prazo' || x.sit.fase === 'alerta')) return idade >= 1.5;
-    if (tem('transito')) return idade >= (t.passagem ? 5 : 30);   // de passagem, o deslacre do CGE só aparece lendo a viagem
-    if (ls.every((x) => x.sit.chave === 'ok')) return horasSaida < 48 && idade >= 30;
+    if (tem('transito')) return idade >= (t.passagem ? 5 : 15);   // de passagem, o deslacre do CGE só aparece lendo a viagem
+    if (ls.every((x) => x.sit.chave === 'ok')) return idade >= (horasSaida < 48 ? 15 : 240);
     return horasSaida < 96 ? idade >= 15 : idade >= 240;
   }
 

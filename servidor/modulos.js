@@ -26,7 +26,9 @@ function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha
   }
   const falhou = (m, dia, g, e) => { g.erro = e.message; g.status = e.status; g.visto = relogio() - Math.max(0, ritmo(m, dia) - ERRO_ESPERA); g.falhou = relogio(); };
   /** leitura que veio incompleta (o JMS prometeu mais linhas do que entregou, ou uma consulta falhou): vale, com o aviso na tela, e é refeita em 5 minutos, depois em 10, 20… até 2 horas, mesmo que o JMS não mude. Se a nova vier com mais buracos, fica a anterior */
-  const naHora = (g) => !!g.refaz && relogio() >= g.refaz, buracos = (d) => (d ? Math.max(0, Number(d.faltam) || 0) + Math.max(0, Number(d.falhas) || 0) : 0), marcar = (g, inc) => { g.inc = inc; g.tenta = inc ? (g.tenta || 0) + 1 : 0; g.refaz = inc ? relogio() + Math.min(120, 5 * 2 ** (g.tenta - 1)) * 60e3 : 0; };
+  /** a marca só acusa mudança de quantidade: linha corrigida no JMS sem mudar o total passaria despercebida. Por isso todo dia é relido por inteiro de tempos em tempos, mesmo com a marca igual (28/12/2026: "se mudar na fonte, obrigatoriamente deve mudar no sistema") */
+  const inteira = (g) => { const h = agora().slice(0, 10), d = g.dia; return (g.parte ? 2 : 1) * (d === 'agora' || d >= somaDia(h, -1) ? 30 : d >= somaDia(h, -3) ? 120 : 480) * 60e3; };
+  const naHora = (g) => (!!g.refaz && relogio() >= g.refaz) || (!!g.gz && !!g.leu && relogio() - g.leu >= inteira(g)), buracos = (d) => (d ? Math.max(0, Number(d.faltam) || 0) + Math.max(0, Number(d.falhas) || 0) : 0), marcar = (g, inc) => { g.inc = inc; g.tenta = inc ? (g.tenta || 0) + 1 : 0; g.refaz = inc ? relogio() + Math.min(120, 5 * 2 ** (g.tenta - 1)) * 60e3 : 0; };
   /** dia já lido: só pergunta se mudou. Vai numa fila à parte, para não esperar as leituras longas (28/12/2026: com muita aba pesada aberta, uma tela ficou 14 minutos sem conferir) */
   async function conferir(x) {
     const { m, dia, g } = x; g.lendo = true;
@@ -36,21 +38,21 @@ function criarModulos({ api, agora, relogio = Date.now, lista, ctx = {} }, Falha
     g.lendo = true;
     try {
       const avisar = (feito, de) => { g.passo = [feito, de]; }, pai = parte && dias.get(chave(m, dia)), marca = parte ? pai.selo : mudou !== undefined ? mudou : await m.marca(api, dia, ctx);
-      if (!g.gz || marca !== g.marca || naHora(g)) { g.passo = [0, 0]; const outra = !g.gz || marca !== g.marca; if (outra) g.tenta = 0; const dados = parte ? await m.partes[parte](api, dia, avisar, ctx, abre(pai)) : await m.ler(api, dia, avisar, ctx); const inc = buracos(dados); if (outra || inc <= g.inc) guardar(g, dados); marcar(g, outra ? inc : Math.min(inc, g.inc)); g.marca = marca; }
+      if (!g.gz || marca !== g.marca || naHora(g)) { g.passo = [0, 0]; const outra = !g.gz || marca !== g.marca; if (outra) g.tenta = 0; const dados = parte ? await m.partes[parte](api, dia, avisar, ctx, abre(pai)) : await m.ler(api, dia, avisar, ctx); const inc = buracos(dados); if (outra || inc <= g.inc) guardar(g, dados); marcar(g, outra ? inc : Math.min(inc, g.inc)); g.marca = marca; g.leu = relogio(); }
       g.em = agora(); g.visto = relogio(); g.erro = '';
-    } catch (e) { falhou(m, dia, g, e); }
+    } catch (e) { falhou(m, dia, g, e); if (g.leu) g.leu = Math.max(g.leu, relogio() - inteira(g) + VELHO); }   // a releitura inteira que falhou volta em 5 min
     finally { g.lendo = false; g.passo = null; }
   }
   /** põe na fila; urgente = tem alguém esperando na tela: passa na frente e pode andar junto com a leitura de rotina */
   function pedir(m, dia, urgente, parte) {
-    const k = chave(m, dia, parte); let g = dias.get(k); if (!g) dias.set(k, (g = { gz: null, em: '', visto: 0, v: 0, usado: relogio() })); if (g.lendo) return g;
+    const k = chave(m, dia, parte); let g = dias.get(k); if (!g) dias.set(k, (g = { dia, parte: !!parte, gz: null, em: '', visto: 0, v: 0, usado: relogio() })); if (g.lendo) return g;
     const i = fila.findIndex((x) => x.g === g); if (i >= 0) { if (urgente && !fila[i].urgente) { fila[i].urgente = true; fila.sort((a, b) => b.urgente - a.urgente); } return g; }
     if (g.falhou && relogio() - g.falhou < ERRO_ESPERA) return g; fila.push({ m, dia, g, parte, urgente: !!urgente }); fila.sort((a, b) => b.urgente - a.urgente); andar(); return g;
   }
   const leve = (x) => !!x.g.gz && !x.parte && x.mudou === undefined, tirar = (serve) => { const i = fila.findIndex(serve); return i < 0 ? null : fila.splice(i, 1)[0]; };
   function andar() {
     for (let x; conferindo < CONFERE && (x = tirar((y) => leve(y) && ritmo(y.m, y.dia) <= VISTO) || tirar(leve));) { conferindo++; conferir(x).finally(() => { conferindo--; andar(); }); }
-    for (let x; vivos < 1 && (x = tirar((y) => y.mudou !== undefined && ritmo(y.m, y.dia) <= VISTO));) { vivos++; trabalhar(x).finally(() => { vivos--; andar(); }); }   // o que já está na tela e mudou hoje tem vaga própria: não espera leitura longa
+    for (let x; vivos < 1 && (x = tirar((y) => y.mudou !== undefined && y.mudou !== y.g.marca && ritmo(y.m, y.dia) <= VISTO));) { vivos++; trabalhar(x).finally(() => { vivos--; andar(); }); }   // o que já está na tela e mudou hoje tem vaga própria: não espera leitura longa
     for (;;) {   // entre os que esperam com a mesma pressa, vai primeiro o módulo que tem menos leitura andando: quem abre uma aba curta não espera os sete dias da aba longa de outra pessoa
       const l = fila.filter((y) => !leve(y)); if (!l.length || rodando >= (l[0].urgente ? 2 : 1)) break; const x = l.filter((y) => y.urgente === l[0].urgente).reduce((a, y) => ((ativos.get(y.m) || 0) < (ativos.get(a.m) || 0) ? y : a));
       tirar((y) => y === x); rodando++; ativos.set(x.m, (ativos.get(x.m) || 0) + 1); trabalhar(x).finally(() => { rodando--; ativos.set(x.m, ativos.get(x.m) - 1); andar(); });

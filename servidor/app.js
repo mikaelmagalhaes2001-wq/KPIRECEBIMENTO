@@ -47,7 +47,7 @@ const SO_TV = new Map(Object.entries({
   [PRIMARIA]: { url: '/transportation/' + PRIMARIA, rota: 'monitoringSearchUnLoading', prazo: 90 }, [SECUNDARIA]: { url: '/transportation/' + SECUNDARIA, rota: 'brancTaskTrackSearchView', prazo: 90 }
 }));
 const LISTA = CONSULTAS.get('tmsShipment/page'), MAX_CORPO = 64 * 1024;
-const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_LOTE = 120, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 5 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 60e3, RITMO = 30e3, ACORDADO = 10 * 60e3;
+const MAX_IDS = 40, MAX_REMESSAS = 100, MAX_LOTE = 120, MAX_CHEGOU = 240, CURVA_DIAS = 62, CURVA_VIAGENS = 60, VALE_GRUPOS = 2 * 60e3, VALE_TOKEN = 10 * 60e3, VALE_PLANILHA = 20e3, RITMO = 30e3, ACORDADO = 10 * 60e3;
 const TOKEN_RUIM = /token|login|expir|登录/i;
 
 const resumoDe = (token) => createHash('sha256').update(token).digest('hex');
@@ -135,7 +135,7 @@ function criarServidor(op = {}) {
     for (const [k, ate] of tokensBons) if (ate <= agora) tokensBons.delete(k);
     tokensBons.set(h, agora + VALE_TOKEN);
   }
-  /** uma leitura por minuto, dividida entre todos que estão com a página aberta */
+  /** uma leitura a cada 20 s, dividida entre todos que estão com a página aberta */
   function planilha() {
     if (rec.pedido && Date.now() - rec.em < VALE_PLANILHA) return rec.pedido;
     const novo = { em: Date.now(), pedido: null };

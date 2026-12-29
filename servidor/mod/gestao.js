@@ -1,16 +1,16 @@
 'use strict';
 /* GESTÃO DO RECEBIMENTO: a mesma leitura e as mesmas contas da TV de Recebimento (public/tv-q7m4xk/regras.js), arrumadas para decidir: o dia, os turnos, as origens, os tempos e o que está pendente.
    Não lê nada do JMS por conta própria e não guarda nada: se a TV diz um número, aqui é o mesmo. O dia da operação vai das 22h da véspera às 22h */
-const R = require('../../public/tv-q7m4xk/regras.js'), { TS, soma, razao, mediana, br, fmt, plural } = require('./comum.js');
+const R = require('../../public/tv-q7m4xk/regras.js'), { MIN_DESCARGA } = require('../../public/analiserecebcore.js'), { TS, soma, razao, mediana, br, fmt, plural } = require('./comum.js');
 const TURNOS = [['T3', '22h às 06h'], ['T1', '06h às 13h'], ['T2', '13h às 22h']], SIT = { feito: ['Descarregado', 'ok'], descg: ['Descarregando', 'az'], patio: ['No pátio', 'mau'], vem: ['A caminho', ''], naosaiu: ['Não saiu da origem', 'des'] };
 const pct = (a, b) => (b ? (100 * a / b).toFixed(1).replace('.', ',') + '%' : '–'), entrou = (c) => c.antes + c.noPrevisto, falta = (c) => c.pendente + c.faltou + c.semConta, minutos = (a, b) => { if (!a || !b) return null; const m = R.entre(a, b); return m >= 0 && m < 7 * 1440 ? m : null; };
 const situacao = (v) => (v.sit === 'feito' ? 'feito' : v.sit === 'descg' ? 'descg' : v.naFila ? 'patio' : v.partiu ? 'vem' : 'naosaiu');
 
 /** uma linha por veículo, com os tempos dele */
 function linha(v, agora) {
-  const s = situacao(v), des = v.ini || v.desl || '', fim = s === 'feito' ? R.fimDe(v) : '', che = v.chegou || '', veio = Math.min(v.prev, v.receb.q), atraso = v.plan && (che ? R.entre(v.plan, che) : v.eta.h && !v.eta.vencida ? R.entre(v.plan, v.eta.h) : v.plan < agora ? R.entre(v.plan, agora) : null);
-  const descarga = minutos(des, fim || (s === 'descg' ? agora : ''));
-  return { id: v.id, o: v.origem || v.rota || '—', s, plan: v.plan, che, fonte: v.fonte, des, fim, prev: v.prev, q: v.receb.q, veio, falta: v.prev - veio, atraso: typeof atraso === 'number' ? atraso : null, espera: minutos(che, des || (s === 'patio' ? agora : '')), descarga, hora: fim && descarga > 9 && v.receb.q ? Math.round(60 * v.receb.q / descarga) : null, eta: v.eta.vencida ? '' : v.eta.h, etaF: v.eta.f, km: v.km, v };
+  const s = situacao(v), des = v.ini || v.desl || '', fim = s === 'feito' ? R.fimDe(v) : '', che = v.chegou || '', veio = Math.min(v.prev, v.receb.q), soDesl = v.fonte === 'deslacre', atraso = v.plan && !soDesl && (che ? R.entre(v.plan, che) : v.eta.h && !v.eta.vencida ? R.entre(v.plan, v.eta.h) : v.plan < agora ? R.entre(v.plan, agora) : null);
+  const bruta = minutos(des, fim || (s === 'descg' ? agora : '')), descarga = fim && v.fSit === 'planilha' && bruta !== null && bruta < MIN_DESCARGA ? null : bruta;   // soDesl: só se sabe que já estava aqui no deslacre, e isso não mede atraso nem espera
+  return { id: v.id, o: v.origem || v.rota || '—', s, plan: v.plan, che, fonte: v.fonte, des, fim, prev: v.prev, q: v.receb.q, veio, falta: v.prev - veio, atraso: typeof atraso === 'number' ? atraso : null, espera: soDesl ? null : minutos(che, des || (s === 'patio' ? agora : '')), descarga, hora: fim && descarga > 9 && v.receb.q ? Math.round(60 * v.receb.q / descarga) : null, eta: v.eta.vencida ? '' : v.eta.h, etaF: v.eta.f, km: v.km, v };
 }
 const med = (l, k) => mediana(l.map((x) => x[k]).filter((n) => n !== null && n !== undefined));
 

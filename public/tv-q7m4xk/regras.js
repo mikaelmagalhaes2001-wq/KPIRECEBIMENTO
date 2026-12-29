@@ -65,21 +65,23 @@
   }
 
   // ---------- chegada, distância e previsão ----------
+  /** check-in da planilha igual ao deslacre dela é o deslacre copiado, não uma chegada */
+  const checkinP = (x) => (x && x.checkin && x.checkin !== x.desl ? x.checkin : '');
   /** limites de uma hora possível: a saída da origem e o deslacre do JMS (sem ele, o primeiro registro da planilha que já é da descarga) */
   const limites = (x, j, t, agora) => ({ saiu: (j && j.saiu) || (t && (t.saiu || t.inicio)) || '', teto: (j && j.deslacre) || (x && [x.desl, x.ini, x.fim].filter(Boolean).sort()[0]) || agora });
   /** hora em que o caminhão chegou e de onde ela veio (chegada.js: Techis, JMS, planilha). Sem nenhuma, o GPS dentro do raio e, por último, o deslacre (chegou no máximo até ali) */
   function chegadaDe(x, j, t, agora) {
-    const { saiu, teto } = limites(x, j, t, agora), cabe = (h) => H.cabe(h, saiu, teto), c = H.vale({ saiu, teto, techis: t && t.chegadas, jms: j && j.chegou, planilha: x && x.checkin }); if (c.h) return c;
+    const { saiu, teto } = limites(x, j, t, agora), cabe = (h) => H.cabe(h, saiu, teto), c = H.vale({ saiu, teto, techis: t && t.chegadas, jms: j && j.chegou, planilha: checkinP(x) }); if (c.h) return c;
     const perto = t && t.situacao === 'fim' && t.cge && t.km !== null && t.km <= RAIO_BASE_KM && cabe(t.fimEm) ? t.fimEm : '';   // a Techis encerrou a viagem já no CGE, sem marcar a chegada: estava aqui no máximo nessa hora
     if (t && t.dentro && cabe(t.dentro.h)) return { h: t.dentro.h, f: 'GPS', ate: !t.dentro.certo };
     if (perto) return { h: perto, f: 'Techis', ate: true };
-    const desl = (j && j.deslacre) || (x && x.desl); if (desl) return { h: desl, f: 'deslacre' };
+    const desl = (j && j.deslacre) || (x && x.desl); if (desl) return { h: desl, f: 'deslacre', ate: true };
     return { h: '', f: '' };
   }
-  /** check-in e rastreador lado a lado (chegada.js). A posição só acusa quem ainda não foi deslacrado: depois o cavalo pode ir embora */
+  /** check-in e rastreador lado a lado (chegada.js) */
   function controleDe(x, j, t, agora, c) {
-    const { saiu, teto } = limites(x, j, t, agora), d = H.daTechis(t && t.chegadas, saiu, teto), p = t && t.pos && t.situacao !== 'fim' && !(j && (j.deslacre || j.fim)) && !(x && (x.desl || x.fim)) ? { em: t.pos.em, km: km(t.pos, CGE) } : null;
-    return H.controle({ checkin: j && (j.checkin || j.chegou), checkinP: x && x.checkin, techis: d.hora, ruim: d.ruim, gps: t && t.dentro && cabeGps(t.dentro.h, saiu, teto) ? t.dentro : c && c.ate && /Techis|GPS/.test(c.f) ? { h: c.h, certo: false } : null, pos: p });
+    const { saiu, teto } = limites(x, j, t, agora), d = H.daTechis(t && t.chegadas, saiu, teto), p = t && t.pos && t.situacao !== 'fim' ? { em: t.pos.em, km: km(t.pos, CGE) } : null;
+    return H.controle({ checkin: j && (j.checkin || j.chegou), checkinP: checkinP(x), techis: d.hora, ruim: d.ruim, gps: t && t.dentro && cabeGps(t.dentro.h, saiu, teto) ? t.dentro : c && c.ate && /Techis|GPS/.test(c.f) ? { h: c.h, certo: false } : null, pos: p, aberto: (j && (j.deslacre || j.fim)) || (x && (x.desl || x.fim)) || '' });
   }
   const cabeGps = (h, saiu, teto) => H.cabe(h, saiu, teto);
   /** em que pé o caminhão está: { sit, fSit, fim }. RECEBENDO (descg) começa no deslacre do JMS e só termina com o fim da descarga da operação (regra da operação, 26/12/2026): o do JMS (optUnloadEndTime) ou,

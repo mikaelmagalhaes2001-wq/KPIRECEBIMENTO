@@ -36,7 +36,7 @@ async function viagem(api, [t, r]) {
   Object.assign(v, { passa: i > 0, plan: txt(o.plannedDepartureTime) || v.plan, saiu: txt(o.actualDepartureTime) || txt(o.appDepartureTime), ini: txt(o.loadStartTime), fim: txt(o.loadEndTime), ole: txt(o.optLoadEndTime), lac: txt(o.lockTime), chk: i > 0 ? txt(o.actualArrivalTime) || txt(o.appArrivalTime) : '', lote: txt(o.batchTime), para: semHtml(n.networkName), serve: dep.map((x) => semHtml(x.networkName)), pa: txt(n.plannedArrivalTime), cheg: ate('actualArrivalTime', 'appArrivalTime'), des: ate('unlockTime'), desc: ate('unloadStartTime') });
   if (i > 0) v.q = 0; return carga(v, b);   // na viagem de passagem, o número da lista é da origem
 }
-const TEMPO = (v) => (v.st === 5 || (noDestino(v) && Date.now() - 3 * 3600e3 - ms(v.plan) > 36 * 3600e3) ? Infinity : foi(v) ? 10 * MIN : MIN);
+const TEMPO = (v) => (v.st === 5 || (noDestino(v) && Date.now() - 3 * 3600e3 - ms(v.plan) > 36 * 3600e3) ? 6 * 60 * MIN : foi(v) ? 4 * MIN : MIN);
 async function ler(api, dia, avisar, ctx) {
   const l = await lista(api, dia), [a, b] = janela(dia), out = []; let n = 0;
   await emFila(l, 4, async (x) => {

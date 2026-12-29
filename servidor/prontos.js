@@ -28,7 +28,8 @@ function criarKpi(op) {
   /** a viagem precisa do detalhe de novo? Mudou na lista, ou ainda corre e a última leitura já tem uns minutos */
   function vencida(r, h) {
     const g = lido.get(r.shipmentNo), v = V(r.shipmentNo); if (!g) return true; if (g.s !== linha(r).s) return true; if (v === null) return false; const idade = agora() - g.em;
-    if (!v.dia) return idade > 3 * MIN; if (A.completa(v)) return idade > 6 * 60 * MIN && v.dia >= A.somaDia(h, -2); return idade > (v.dia >= A.somaDia(h, -1) ? MIN : v.dia >= A.somaDia(h, -4) ? 30 * MIN : 12 * 60 * MIN);
+    if (!v.dia) return idade > 2 * MIN; const dias = (n) => v.dia >= A.somaDia(h, -n);   // a operação corrige horário depois de lançado e a lista do JMS não acusa (28/12/2026: término mudado de 17:08 para 19:15): nenhuma viagem é dada por pronta para sempre
+    return idade > (A.completa(v) ? (dias(1) ? 3 * MIN : dias(7) ? 60 * MIN : 24 * 60 * MIN) : dias(1) ? MIN : dias(4) ? 15 * MIN : 6 * 60 * MIN);
   }
   /** lê a faixa de dias de chegada; max = quantas viagens nesta volta. Volta quantas ainda faltam */
   async function faixa(de, ate, max = Infinity, conta = false) {
@@ -40,7 +41,7 @@ function criarKpi(op) {
   }
   /** a hora em que o caminhão chegou, pela Techis: de quem chegou de ontem para cá (e quem ainda vem) a cada volta; de quem já terminou, uma vez */
   async function techis(serve) {
-    if (!op.techis) return; const t = agora(), ids = []; for (const k of bau.chaves()) if (k.startsWith('v:')) { const v = bau.ler(k); if (!v || !serve(v)) continue; const x = bau.ler('t:' + v.id), em = tch.get(v.id) || 0; if (!x || t - em > (x.fim && x.chegadas.length ? 6 * 60 * MIN : 45e3)) ids.push(v.id); }
+    if (!op.techis) return; const t = agora(), ids = []; for (const k of bau.chaves()) if (k.startsWith('v:')) { const v = bau.ler(k); if (!v || !serve(v)) continue; const x = bau.ler('t:' + v.id), em = tch.get(v.id) || 0, novo = !v.dia || v.dia >= A.somaDia(hoje(), -1); if (!x || t - em > (x.fim && x.chegadas.length ? (novo ? 10 : 6 * 60) * MIN : novo ? 45e3 : 60 * MIN)) ids.push(v.id); }
     try { for (let i = 0; i < ids.length; i += IDS_TECHIS) for (const [id, x] of Object.entries(await op.techis.chegadas(ids.slice(i, i + IDS_TECHIS)))) { const n = { chegadas: x.chegadas, fim: x.fim, achou: x.achou, pos: x.pos }, g = bau.ler('t:' + id); tch.set(id, agora()); if (g && JSON.stringify(Object.assign({}, g, { em: 0 })) === JSON.stringify(Object.assign({}, n, { em: 0 }))) continue; bau.por('t:' + id, Object.assign(n, { em: agora() })); } tcErro = ''; tcEm = agora(); } catch (e) { tcErro = String((e && e.message) || e); }
   }
   const correndo = (v) => { const ontem = A.somaDia(hoje(), -1); return v.dia ? v.dia >= ontem : (v.saida || v.lacre) && (v.saida || v.lacre).slice(0, 10) >= A.somaDia(ontem, 1 - A.ANTES); };
@@ -49,11 +50,11 @@ function criarKpi(op) {
     async volta() { const h = hoje(), r = await faixa(h, h, Infinity, !hojeEm); await techis(correndo); faltas = r.falhas; hojeEm = agora(); return !r.falhas; },
     /** só a semana: é ela que o KPI precisa para abrir */
     async semana() { if (!inteiro) await this.mes(); return !!inteiro; },
-    /** aos poucos, do mais novo ao mais velho: a semana (é como o KPI abre) e os três últimos meses. Mês relido depois de 10 dias do fim não muda mais */
+    /** aos poucos, do mais novo ao mais velho: a semana (é como o KPI abre) e os três últimos meses. Mês fechado há mais de 10 dias é conferido uma vez por dia */
     async mes() {
       const h = hoje(); if (!inteiro) { const de = A.somaDia(h, -SEMANA), r = await faixa(de, h, 30), l = [...lido.keys()].length; semana = [l, l + r.faltam]; if (r.faltam || (r.falhas && ++tentou < 4)) return false; await techis((v) => v.dia && v.dia >= de); inteiro = de; return false; }
       const ms = Array.from({ length: MESES }, (_, i) => A.somaMes(h.slice(0, 7), -i)); for (const m of Object.keys(meses)) if (!ms.includes(m)) delete meses[m];
-      const vence = (m) => { const x = meses[m]; if (!x) return true; const idade = agora() - x.em; return x.falhas ? idade > 5 * MIN : A.agoraBR(x.em).slice(0, 10) > A.somaDia(A.fimMes(m), 10) ? false : idade > (m === ms[0] ? 10 : 6 * 60) * MIN; }, m = ms.find(vence); if (!m) return true;
+      const vence = (m) => { const x = meses[m]; if (!x) return true; const idade = agora() - x.em; return x.falhas ? idade > 5 * MIN : idade > (A.agoraBR(x.em).slice(0, 10) > A.somaDia(A.fimMes(m), 10) ? 24 * 60 : m === ms[0] ? 10 : 6 * 60) * MIN; }, m = ms.find(vence); if (!m) return true;
       const r = await faixa(m + '-01', A.fimMes(m) < h ? A.fimMes(m) : h, 30); if (r.faltam) return false; await techis((v) => v.dia && v.dia.slice(0, 7) === m); meses[m] = { em: agora(), falhas: r.falhas }; if (!r.falhas && m + '-01' < inteiro && A.fimMes(m) >= A.somaDia(inteiro, -1)) inteiro = m + '-01'; return false;
     },
     /** texto JSON para a página: o que mudou depois da marca dela. Marca de antes de o servidor reiniciar não vale: vai tudo */

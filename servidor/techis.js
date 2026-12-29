@@ -6,7 +6,7 @@
    possível, 16 só com hora depois do deslacre e 53 sem chegada. O fim da viagem (dataFim) NÃO serve de chegada: costuma vir horas depois. */
 const { km, CGE } = require('../public/tv-q7m4xk/regras.js');
 const LOCAL_CGE = /^\s*(MG CGE|PA MELI-CGE-MG|VIA VEREADOR JOAQUIM COSTA)\s*$/i, ID = /^[A-Z0-9]{8,24}$/;
-const PARALELO = 5, VALE_LOGIN = 20 * 3600e3, VALE_FIM = 12 * 3600e3, VALE_ANDANDO = 90e3, VALE_TV = 40e3, MAX_GUARDADAS = 5000;
+const PARALELO = 5, VALE_LOGIN = 20 * 3600e3, VALE_FIM = 8 * 60e3, VALE_ANDANDO = 90e3, VALE_TV = 40e3, MAX_GUARDADAS = 5000;
 
 /** "24/12/2026 11:13" -> "2026-12-24 11:13:00" */
 function data(s) { const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})(:\d{2})?/.exec(String(s || '').trim()); return m ? `${m[3]}-${m[2]}-${m[1]} ${m[4]}${m[5] || ':00'}` : ''; }

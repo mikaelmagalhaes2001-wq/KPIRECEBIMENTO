@@ -42,7 +42,7 @@ function criarSorter(relogio = Date.now) {
       return { h, falta };
     },
     async ler(api, dia, agora) {
-      const g = dias.get(dia); if (g && (g.fechado || relogio() - g.em < VALE)) return g; if (indo.has(dia)) return indo.get(dia);
+      const g = dias.get(dia); if (g && relogio() - g.em < (g.fechado ? 12 * 3600e3 : VALE)) return g; if (indo.has(dia)) return indo.get(dia);
       const p = buscar(api, dia, agora).then((r) => { dias.delete(dia); dias.set(dia, r); if (dias.size > MAX_DIAS) dias.delete(dias.keys().next().value); return r; }).finally(() => indo.delete(dia)); indo.set(dia, p); return p;
     }
   };
