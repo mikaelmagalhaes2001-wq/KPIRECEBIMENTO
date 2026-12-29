@@ -155,7 +155,7 @@
   function semExpurgo(t, tem) {
     if (tem(t.id)) return null; let mudou = false;
     const pernas = t.pernas.map((p) => {
-      let n = 0; const grupos = p.grupos.map((g) => { const itens = g.itens.filter((i) => !tem(i[0]) && !(i[1] && tem(i[1]))); n += g.itens.length - itens.length; return itens.length === g.itens.length ? g : Object.assign({}, g, { itens }); });
+      let n = 0; const grupos = p.grupos.map((g) => { if (g.leve) return g; const itens = g.itens.filter((i) => !tem(i[0]) && !(i[1] && tem(i[1]))); n += g.itens.length - itens.length; return itens.length === g.itens.length ? g : Object.assign({}, g, { itens }); });
       if (!n) return p; mudou = true; return Object.assign({}, p, { grupos, carregado: Math.max(0, p.carregado - n), expurgadas: n });
     });
     return mudou ? Object.assign({}, t, { pernas }) : t;
@@ -206,11 +206,18 @@
     const r = { m, n, achou, itens: achou.length ? falta : itens }; partido.set(itens, r); return r;
   }
   function comConferencia(t, c) {
-    if (!c) return t;
+    if (!c || t.leve) return t;
     return Object.assign({}, t, { pernas: t.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => {
       const m = c.b[norm(g.destino)]; if (!m) return g; const { achou, itens } = partir(g.itens, m, c.n); return Object.assign({}, g, { itens, achou, onde: m, ondeN: c.n });
     }) })) });
   }
+  /** a viagem com as remessas contadas em vez de listadas (uns 300 bytes em vez de centenas de KB): abre a tela na hora, e as listas vêm em seguida. tem(x) = desconsideradas na planilha, que saem da conta aqui, onde a lista está inteira */
+  function leve(t, c, tem) {
+    const x = semExpurgo(comConferencia(t, c), tem || (() => false)); if (!x) return null;
+    return Object.assign({}, x, { leve: true, pernas: x.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => { const { onde, ondeN, ...r } = g; return Object.assign(r, { itens: g.itens.length, achou: (g.achou || []).length, leve: contar(g) }); }) })) });
+  }
+  /** do lado da página: as listas voltam com o tamanho certo e sem conteúdo, e todas as contas valem como estão */
+  const daLeve = (t) => Object.assign({}, t, { pernas: t.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => Object.assign({}, g, { itens: Array(g.itens), achou: Array(g.achou) })) })) });
   /** chave: ok | transito | concluido = descarga concluída com falta, a qualquer hora ; sem conclusão: prazo = em descarga | vencido = passou das 5 h ;
       só no que chega: alerta = passou de 4h30 sem conclusão | enc = ENC já lançado, marcado na tela.
       fechado = o que falta já conta como "expedido e não chegou" ; min = minutos desde o deslacre ;
@@ -237,7 +244,7 @@
   }
 
   function contar(g) {
-    if (!g.onde) return { outra: 0, registro: 0, semVer: g.itens.length }; const x = contado.get(g.itens); if (x && x.m === g.onde && x.n === g.ondeN) return x.r;
+    if (g.leve) return g.leve; if (!g.onde) return { outra: 0, registro: 0, semVer: g.itens.length }; const x = contado.get(g.itens); if (x && x.m === g.onde && x.n === g.ondeN) return x.r;
     const r = { outra: 0, registro: 0, semVer: 0 }; for (const i of g.itens) { const v = g.onde[i[0]]; if (!v) r.semVer++; else { if (v[0] === 'o') r.outra++; if (v[3]) r.registro++; } } contado.set(g.itens, { m: g.onde, n: g.ondeN, r }); return r;
   }
   /** conta de um veículo SÓ com o que já foi deslacrado: carregado = recebido + aberto (em descarga) + falta (expedido e não chegou).
@@ -305,7 +312,7 @@
     return horasSaida < 96 ? idade >= 15 : idade >= 240;
   }
 
-  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, daPlanilha, deslDaPlanilha, comPlanilha, paraConferir, apareceu, conferir, comConferencia, contar, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
+  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, daPlanilha, deslDaPlanilha, comPlanilha, paraConferir, apareceu, conferir, comConferencia, leve, daLeve, contar, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ENC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

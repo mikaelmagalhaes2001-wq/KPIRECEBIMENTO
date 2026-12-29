@@ -5,9 +5,9 @@
 (function (root) {
   const RITMO = 30e3, ESPERA = 4 * 60e3; const desde = {};
   /** nome: 'kpi' | 'exp'. { espera: true, j } = o servidor ainda está na primeira leitura, com o andamento em j.lidas */
-  async function pegar(nome, versao, marca) {
+  async function pegar(nome, versao, marca, mais = '') {
     const tk = (root.TokenJms.ler() || {}).valor; if (!tk) return null; let r, j; const m = marca || {};
-    try { r = await fetch(`/api/pronto/${nome}?desde=${m.ate || 0}&serie=${encodeURIComponent(m.serie || '')}`, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(90e3), headers: { authToken: tk } }); if (r.status === 401) { root.TokenJms.recusado(); return null; } if (!r.ok) return null; j = await r.json(); } catch (_) { return null; }
+    try { r = await fetch(`/api/pronto/${nome}?desde=${m.ate || 0}&serie=${encodeURIComponent(m.serie || '')}${mais}`, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(90e3), headers: { authToken: tk } }); if (r.status === 401) { root.TokenJms.recusado(); return null; } if (!r.ok) return null; j = await r.json(); } catch (_) { return null; }
     root.TokenJms.valeu(tk); if (j.versao !== versao) return null; if (!j.pronta) { desde[nome] = desde[nome] || Date.now(); return Date.now() - desde[nome] < ESPERA ? { espera: true, j } : null; } delete desde[nome]; return { j, marca: { serie: j.serie, ate: j.ate } };
   }
   const A = () => root.ANREC;
@@ -20,6 +20,8 @@
       for (const [k, v] of j.m) { (k[0] === 'v' ? o.v : o.t).set(k.slice(2), v); pares.push([k, v]); } o.marca = x.marca;
       try { if (fora.length) await root.Memoria.apagar(fora); if (pares.length) await root.Memoria.gravar(pares.concat([['srv', x.marca]])); } catch (_) { /* aparelho que não guarda: vale o que está na memória */ } return x;
     },
+    /** Expedido com as remessas só contadas: { j, v: Map id -> viagem }, uns 10 KB. Nada é guardado no aparelho */
+    async leve() { const E = root.ENC, x = await pegar('exp', E.VERSAO, null, '&leve=1'); return !x || x.espera ? x : { j: x.j, v: new Map(x.j.leve.map((t) => [t.id, E.daLeve(t)])) }; },
     /** Expedido: o mesmo, com o.v (veículos), o.sabe (remessas procuradas), o.prazo e o.ids */
     async exp(o) {
       const x = await pegar('exp', root.ENC.VERSAO, o.marca); if (!x || x.espera) return x; const { j } = x, g = {}, fora = j.fora.filter((k) => (k[0] === 'v' ? o.v : o.sabe).delete(k.slice(2)));

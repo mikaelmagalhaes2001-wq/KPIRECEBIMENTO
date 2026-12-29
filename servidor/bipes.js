@@ -41,18 +41,19 @@ function criarBacklog(agoraBR, relogio = Date.now) {
 
 /** relogio = agora em ms; agoraBR() = 'AAAA-MM-DD HH:MM:SS' de Brasília */
 function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
-  const blocos = new Map(), indo = new Map(), fila = []; let ativos = 0, peso = 0, limite = 12, relogioLento = null;
+  const blocos = new Map(), indo = new Map(), fila = [], fundo = [];   // fundo: os dias anteriores e os históricos, que só andam quando nada do dia ao vivo espera. Numa fila só, o KPI, o Expedido e o dia de hoje ficavam atrás de milhares de páginas antigas (29/12/2026)
+  let ativos = 0, peso = 0, limite = 12, relogioLento = null;
   /** o servidor é pequeno e as TVs vêm primeiro: se ele começa a atrasar, a Produtividade pede menos de uma vez; com folga, volta a pedir mais */
   function medir() {
     if (relogioLento) return; let antes = Date.now();
-    relogioLento = setInterval(() => { const atraso = Date.now() - antes - 500; antes = Date.now(); limite = atraso > LENTO ? Math.max(POUCOS, limite >> 1) : atraso < LENTO / 4 ? Math.min(JUNTOS, limite + 2) : limite; soltar(); if (!ativos && !fila.length) { clearInterval(relogioLento); relogioLento = null; } }, 500); relogioLento.unref();
+    relogioLento = setInterval(() => { const atraso = Date.now() - antes - 500; antes = Date.now(); limite = atraso > LENTO ? Math.max(POUCOS, limite >> 1) : atraso < LENTO / 4 ? Math.min(JUNTOS, limite + 2) : limite; soltar(); if (!ativos && !fila.length && !fundo.length) { clearInterval(relogioLento); relogioLento = null; } }, 500); relogioLento.unref();
   }
-  const soltar = () => { while (fila.length && ativos < limite) { ativos++; fila.shift()(); } };
-  const vez = async (f) => { medir(); if (ativos >= limite) await new Promise((ok) => fila.push(ok)); else ativos++; try { return await f(); } finally { ativos--; soltar(); } };
+  const soltar = () => { while ((fila.length || fundo.length) && ativos < limite) { ativos++; (fila.length ? fila : fundo).shift()(); } }, semPressa = (api) => Object.assign((...x) => api(...x), { fundo: true });
+  const vez = async (f, baixa) => { medir(); if (ativos >= limite) await new Promise((ok) => (baixa ? fundo : fila).push(ok)); else ativos++; try { return await f(); } finally { ativos--; soltar(); } };
   const corpoDe = (scanType, a, b, n = 1, size = PAGINA) => ({ current: n, size, startDates: hora(a), endDates: hora(b - 1000), scanSite: BASE, scanType, bilNos: [], sendSites: [], reachAddressList: [], querySub: '', countryId: '1' });
   const pagina = (api, tipo, a, b, n, size, mais) => pedirPagina(api, { ...corpoDe(TIPOS[tipo], a, b, n, size), ...mais });
   async function pedirPagina(api, d) {
-    for (let t = 1; ; t++) try { return (await vez(() => api(LISTA, d))) || {}; } catch (e) { if (e.status === 401 || t >= VEZES) throw e; await new Promise((ok) => setTimeout(ok, espera * t)); }
+    for (let t = 1; ; t++) try { return (await vez(() => api(LISTA, d), api.fundo)) || {}; } catch (e) { if (e.status === 401 || t >= VEZES) throw e; await new Promise((ok) => setTimeout(ok, espera * t)); }
   }
   /** todas as linhas de uma faixa: [remessa, segundo do bloco, conta, saca, destino, veículo, parada] */
   async function faixa(api, tipo, ini, a, b, r) {
@@ -143,7 +144,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     },
     /** os dois dias operacionais anteriores, que o piso também usa: sem isto, cada aparelho novo esperava o JMS por eles (5 min em 28/12/2026; prontos, 0,1 s e 6 MB). Bloco fechado não é perguntado de novo; o que o JMS não entregou inteiro, de meia em meia hora */
     async anteriores(api) {
-      const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), fim = d0 <= agora ? d0 : d0 - 864e5, l = [];
+      api = semPressa(api); const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), fim = d0 <= agora ? d0 : d0 - 864e5, l = [];
       for (let t = fim - BLOCO; t >= fim - DIAS_ANTES * 864e5; t -= BLOCO) for (const tipo of ['d', 'c', 'e']) { const g = blocos.get(tipo + hora(t)); if (!g || (!g.final && relogio() - g.visto > (agora >= t + BLOCO + FECHA && !g.exato ? 6 * CALMO : CALMO))) l.push([tipo, hora(t), g ? g.total : -1]); }
       const vai = l.splice(0, POR_VOLTA); await Promise.all(Array.from({ length: 3 }, async () => { while (vai.length) await this.ler(api, ...vai.shift()); })); return !l.length;
     },
@@ -152,7 +153,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     async fichas(api, quem) {
       if (relogio() - piso.em > REFAZ) piso = { em: relogio(), l: await quem(), i: 0 };
       const vai = []; while (piso.i < piso.l.length && vai.length < FICHAS_VOLTA) { const [b, desde] = piso.l[piso.i++], f = lida(b); if (!f || (!(f.s && f.s[0] >= desde) && relogio() - f.em > RENOVA)) vai.push(b); }
-      if (vai.length) try { await remessas(api, vai, RENOVA, true); } catch (e) { piso.i = 0; throw e; } return piso.i >= piso.l.length;
+      if (vai.length) try { await remessas(semPressa(api), vai, RENOVA, true); } catch (e) { piso.i = 0; throw e; } return piso.i >= piso.l.length;
     },
     /** para a conta pronta do servidor (producao.js): o bloco como está na memória, a ficha como está guardada, em texto, e quantas leituras do dia operacional de agora já existem */
     /* passagem.js: o que este servidor já leu, para o próximo. O bloco vai comprimido, como está; as linhas soltas do que ainda enche ficam (o próximo relê esse bloco) */
@@ -162,7 +163,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
       for (const [k, f] of x.fichas || []) fichas.set(k, f); if (x.chegou) conferir.entrar(x.chegou);
     },
     guardado: (tipo, de) => blocos.get(tipo + de), fichaCrua: (b) => fichas.get(b),
-    andamento() { const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), ini = d0 <= agora ? d0 : d0 - 864e5; let n = 0, tem = 0; for (let t = ini; t < agora; t += BLOCO) for (const tipo of ['d', 'c', 'e']) { n++; if (blocos.has(tipo + hora(t))) tem++; } return [tem, n]; },
+    andamento(antes = 0) { const agora = msBR(agoraBR()), d0 = msBR(agoraBR().slice(0, 10) + ' 22:00:00'), ini = (d0 <= agora ? d0 : d0 - 864e5) - antes * 864e5; let n = 0, tem = 0; for (let t = ini; t < agora; t += BLOCO) for (const tipo of ['d', 'c', 'e']) { n++; if (blocos.has(tipo + hora(t))) tem++; } return [tem, n]; },
     /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js) */
     chegou: (api, base, lista) => conferir((tipo, l, p) => pedirPagina(api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p), bilNos: l, billType: 1 }), base, lista),
     /** muitos blocos numa resposta só, do que já está na memória (28/12/2026: um aparelho novo fazia 1.095 pedidos). pede = [[tipo, início, total que a página já tem ou -1]]. Cada um sai como sairia sozinho em ler();
@@ -181,4 +182,6 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500) {
     }
   };
 }
-module.exports = { criarBipes, criarBacklog, ficha, BACKLOG, BLOCO, TIPOS };
+/** muda quando muda o que se guarda de cada bloco ou ficha: aí o que veio do servidor anterior (passagem.js) é lido de novo */
+const VERSAO = 1;
+module.exports = { VERSAO, criarBipes, criarBacklog, ficha, BACKLOG, BLOCO, TIPOS };

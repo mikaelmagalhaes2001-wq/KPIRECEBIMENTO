@@ -45,7 +45,7 @@
   // ---------- leitura ----------
   /** a viagem com o que a planilha do Feishu completa: deslacre e término da descarga, cada um só quando o JMS não tem */
   const completar = (t) => E.comPlanilha(E.daPlanilha(t, S.plan[t.id]));
-  const lidas = () => S.ids.map((id) => S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); });
+  const lidas = () => S.ids.map((id) => (S.leve && S.leve.get(id)) || S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); });
   const todas = () => lidas().map((t) => E.semExpurgo(E.comConferencia(t, S.sabe.get(t.id)), Expurgo.tem)).filter(Boolean);   // tudo o que foi lido, menos o desconsiderado: é o que alimenta o alerta
   // mesma regra em todas as telas (E.recorte); muda só o período: abas = De/Até, Painel = o dia de "Até", TV = hoje
   const corta = (de, ate) => todas().map((t) => E.recorte(t, de, ate, hoje())).filter(Boolean);
@@ -54,13 +54,15 @@
   let datasMexidas = false;   // sem escolha do usuário, as datas acompanham o dia atual
   const diaAtual = () => { if (!datasMexidas) $('de').value = $('ate').value = hoje(); };
   const botaoToken = async () => { $('token').hidden = !!(await salvo()) && !$('token').classList.contains('falta'); };
+  /** uma vez só: a primeira tela não espera por isto, mas a leitura completa e a desta página sim */
+  let guardado = null; const comGuardado = () => guardado || (guardado = carregar().catch(() => {}));
   async function carregar() {
     const g = await Guarda.tudo();
     const velhas = [], corte = E.somaDia(hoje(), -35);
     for (const k in g) if (k.startsWith('v:')) { if (g[k].v === E.VERSAO && String(g[k].saida).slice(0, 10) >= corte) S.cache.set(k.slice(2), g[k]); else velhas.push(k); }
     for (const k in g) if (k.startsWith('c:')) { if (S.cache.has(k.slice(2))) S.sabe.set(k.slice(2), g[k]); else velhas.push(k); }
     if (velhas.length) Guarda.apagar(velhas);   // regra antiga ou mais de 35 dias
-    S.avisados = Object.fromEntries(Object.entries(g.avisados || {}).filter((x) => x[1] > Date.now() - 7 * 864e5)); S.enc = Object.fromEntries(Object.entries(g.enc || {}).filter((x) => x[1] > Date.now() - 35 * 864e5)); S.voz = g.voz !== false; S.prazo = g.regra === E.VERSAO ? g.prazo || {} : {}; S.ids = g.ids || []; S.marca = g.srv; S.plan = g.plan || {}; if (g.fins) Guarda.apagar(['fins']);
+    S.avisados = Object.fromEntries(Object.entries(g.avisados || {}).filter((x) => x[1] > Date.now() - 7 * 864e5)); S.enc = Object.fromEntries(Object.entries(g.enc || {}).filter((x) => x[1] > Date.now() - 35 * 864e5)); S.voz = g.voz !== false; S.prazo = g.regra === E.VERSAO ? g.prazo || {} : {}; if (!S.leve) S.ids = g.ids || []; S.marca = g.srv; S.plan = g.plan || {}; if (g.fins) Guarda.apagar(['fins']);
     if (g.regra !== E.VERSAO) Guarda.gravar({ regra: E.VERSAO, prazo: {} });
   }
   /** guarda o que faltava na primeira leitura depois do prazo: quem sumir da lista depois disso "chegou depois do prazo" */
@@ -103,8 +105,20 @@
   }
   /** hoje vem pronto do servidor, que lê para todos a cada 30 segundos (as remessas que faltam já procuradas). Outro período, ou sem o servidor, é lido por esta página */
   async function doServidor() {
-    const o = { v: S.cache, sabe: S.sabe, prazo: S.prazo, marca: S.marca }, x = await window.Prontos.exp(o); if (!x) return ''; S.marca = o.marca; if (x.espera) { const { listou, lidas: [f, n], confere: [falta, tot] } = x.j; S.listou = listou; S.leu = listou ? chaveTela() : ''; S.totVeic = n; S.novos = new Set(Array(n - f).keys()); S.totRem = tot; S.conferindo = falta; return 'espera'; }
-    S.ids = x.j.ids; S.falhou = x.j.faltas; S.lidoEm = x.j.em; if ($('de').value !== hoje() || $('ate').value !== hoje()) return ''; const k = chaveTela(); S.listou = true; S.novos = new Set(); S.totVeic = 0; S.leu = S.conferiu = k; S.erro = ''; S.msg = x.j.faltas ? x.j.faltas + (x.j.faltas === 1 ? ' veículo não lido; tento de novo' : ' veículos não lidos; tento de novo') : ''; return 'ok';
+    if (!S.aberta && !S.tentouLeve && $('de').value === hoje() && $('ate').value === hoje() && ![...Expurgo.todos().values()].some((x) => x.fonte === 'aparelho' && x.tipo === 'pacote')) {   // primeira tela: os totais de cada veículo já contados, em poucos KB; as listas de remessas vêm em seguida
+      const x = await window.Prontos.leve(); if (x && x.v) { S.tentouLeve = true; S.leve = x.v; doDia(x.j); return 'leve'; } if (x && x.espera) return primeiraLeitura(x.j);
+    }
+    await comGuardado(); const o = { v: S.cache, sabe: S.sabe, prazo: S.prazo, marca: S.marca }, x = await window.Prontos.exp(o); if (!x) { if (S.leve && (S.semLista = (S.semLista || 0) + 1) < 5) return 'espera'; S.leve = null; return ''; } S.marca = o.marca; if (x.espera) return primeiraLeitura(x.j); S.leve = null;
+    if (S.vendo && $('ver').open) setTimeout(() => ver(S.vendo));
+    S.ids = x.j.ids; S.falhou = x.j.faltas; S.lidoEm = x.j.em; if ($('de').value !== hoje() || $('ate').value !== hoje()) return ''; doDia(x.j); return 'ok';
+  }
+  /** o servidor ainda está na primeira leitura: mostra o andamento dele */
+  function primeiraLeitura({ listou, lidas: [f, n], confere: [falta, tot] }) { S.listou = listou; S.leu = listou ? chaveTela() : ''; S.totVeic = n; S.novos = new Set(Array(n - f).keys()); S.totRem = tot; S.conferindo = falta; return 'espera'; }
+  /** as listas de remessas já chegaram? No máximo 90 s */
+  async function comListas() { for (let i = 0; S.leve && i < 300; i++) await new Promise((ok) => setTimeout(ok, 300)); if (S.leve) throw new Error('as listas de remessas ainda não chegaram; tente de novo em instantes'); }
+  /** o dia de hoje está inteiro, como o servidor o leu */
+  function doDia(j) {
+    S.ids = j.ids; S.falhou = j.faltas; S.lidoEm = j.em; if (!conferencia) S.conferindo = j.confere[0]; const k = chaveTela(); S.listou = true; S.novos = new Set(); S.totVeic = 0; S.leu = S.conferiu = k; S.erro = ''; S.msg = j.faltas ? j.faltas + (j.faltas === 1 ? ' veículo não lido; tento de novo' : ' veículos não lidos; tento de novo') : '';
   }
   async function ler(tudo) {
     if (TokenJms.estado() === 'lendo') await TokenJms.conferir();   // primeira vez neste aparelho: o servidor diz se o sistema já tem token
@@ -113,10 +127,10 @@
     const vez = ++S.vez, vale = () => vez === S.vez;
     if (!tudo && await salvo()) {
       S.lendo = true; if (S.aberta !== chaveTela()) { S.prog = 0.03; S.msg = 'lendo a lista de viagens…'; desenhar(); } const r = await doServidor(); if (!vale()) return;
-      if (r) { S.lendo = false; S.prog = 0; if (r === 'ok') { await lerPlanilha(); if (!vale()) return; avisar(); } desenhar(); if (r === 'espera') setTimeout(() => { if (vale()) ler(); }, 3e3); return; }
+      if (r) { S.lendo = false; S.prog = 0; if (r === 'ok' || r === 'leve') { await lerPlanilha(); if (!vale()) return; avisar(); } desenhar(); if (r === 'leve') setTimeout(() => { if (vale()) ler(); }, 50); if (r === 'espera') setTimeout(() => { if (vale()) ler(); }, 3e3); return; }
     }
     // lê 6 dias antes do período (há viagem que leva quase 4 dias até o deslacre) e sempre os últimos dias, para o alerta não parar
-    const cal = E.agoraBR().slice(0, 10), ateCal = $('ate').value;
+    await comGuardado(); if (!vale()) return; const cal = E.agoraBR().slice(0, 10), ateCal = $('ate').value;
     let faixas = [[E.somaDia($('de').value, -7), ateCal < cal ? ateCal : cal], [E.somaDia(cal, -6), cal]].sort();
     if (faixas[1][0] <= E.somaDia(faixas[0][1], 1)) faixas = [[faixas[0][0], faixas[0][1] > faixas[1][1] ? faixas[0][1] : faixas[1][1]]];
     const kTela = chaveTela(); if (S.aberta !== kTela) { S.conferiu = ''; S.totRem = 0; }
@@ -318,7 +332,7 @@
     const l = filtradas(S.aba), cols = CAB.length;
     cards(S.aba);
     const max = cartoes.matches ? S.mostra : 400;
-    $('tabV').innerHTML = cabeca + '<tbody id="corpo">' + (l.slice(0, max).map(linhaVeic).join('') || `<tr><td colspan="${cols}">${S.lendo ? 'Lendo…' : S.erro ? esc(S.erro) : 'Nenhum veículo nesta seleção.'}</td></tr>`) +
+    $('tabV').innerHTML = cabeca + '<tbody id="corpo">' + (l.slice(0, max).map(linhaVeic).join('') || `<tr><td colspan="${cols}">${S.lendo ? 'Lendo…' : S.erro ? esc(S.erro) : S.leve && $('busca').value.trim().length > 6 ? 'Procurando nas remessas de cada veículo…' : 'Nenhum veículo nesta seleção.'}</td></tr>`) +
       (l.length > max ? `<tr><td colspan="${cols}">${cartoes.matches ? `<button type="button" data-mais>Mostrar mais ${nf(Math.min(30, l.length - max))} de ${nf(l.length)}</button>` : `Mostrando 400 de ${nf(l.length)}. Use a busca; o Excel leva todos.`}</td></tr>` : '') + '</tbody>';
   }
   const SOMAS = ['carregado', 'recebido', 'aberto', 'falta'], vazio = (k) => ({ k, viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0 });
@@ -509,12 +523,13 @@
   const linhaResumo = (v) => [v.dir === 'chega' ? 'Recebimento' : 'Expedição', rotulo(v.sit.chave, v.dir), v.t.placa, v.t.id, v.t.nome, v.p.origem, v.destinos.join(', '), v.t.saida, v.c.deslacre, E.diaOp(v.c.deslacre), E.turno(v.c.deslacre), v.p.carregado,
     v.c.desl ? v.c.recebido : null, v.c.desl ? v.c.aberto : null, v.c.desl ? v.c.falta : null, v.c.desl && v.c.carregado ? Math.floor((1000 * v.c.recebido) / v.c.carregado) / 10 : null, v.sit.fim || null, v.dir === 'chega' && v.t.enc ? E.agoraBR(v.t.enc) : null, v.c.desl ? v.c.achadas : null, v.c.desl ? v.c.outra : null, v.c.desl ? v.c.registro : null];
   async function excelUm(k) {
-    const v = achar(k); if (!v) return;
+    await comListas(); const v = achar(k); if (!v) return;
     await comExcel(); const wb = new ExcelJS.Workbook(); folha(wb, 'Veículo', COLV, [linhaResumo(v)]); folha(wb, 'Remessas', COLS, v.ls.flatMap(remessas));
     await salvar(`NaoChegou_${v.t.placa || ''}_${v.t.id}_${carimbo()}.xlsx`.replace(/[\\/:*?"<>| ]+/g, '_'), wb);
   }
   const POR_ARQUIVO = 80000;    // linhas de remessa por arquivo: acima disso o Chrome não aguenta montar a planilha
   async function excelTudo() {
+    await comListas();
     const todos = ['chega', 'sai'].flatMap((d) => veiculos(d).sort(porUrgencia)), l = todos.filter((v) => v.c.falta);   // remessas: só o que já é "expedido e não chegou"
     if (!todos.length) return alert('Nenhum veículo no período.');
     const partes = [[]]; let n = 0;
@@ -541,11 +556,11 @@
   }
   function ver(k) {
     const v = achar(k); if (!v) return; S.vendo = k;
-    const itens = v.ls.flatMap((x) => x.g.itens.map((i) => [...i, ondeEsta(x.g, i)]));
-    $('verT').textContent = `${v.t.placa || v.t.id} · ${v.p.origem} → ${v.destinos.join(', ')} · ${nf(itens.length)} remessas ${!v.c.desl ? 'a caminho (sem deslacre)' : v.c.aberto ? 'ainda sem bipe (em descarga)' : 'que não chegaram'}`;
+    const itens = v.ls.flatMap((x) => x.g.itens.map((i) => [...i, ondeEsta(x.g, i)])), quantas = v.ls.reduce((n, x) => n + x.pend, 0);
+    $('verT').textContent = `${v.t.placa || v.t.id} · ${v.p.origem} → ${v.destinos.join(', ')} · ${nf(quantas)} remessas ${!v.c.desl ? 'a caminho (sem deslacre)' : v.c.aberto ? 'ainda sem bipe (em descarga)' : 'que não chegaram'}`;
     $('verC').innerHTML = itens.slice(0, 1000).map((i) => `<tr><td>${esc(i[0])}</td><td data-l="Saca / lote">${esc(i[1]) || '—'}</td><td data-l="Bipe de carregamento">${hora(i[2])}</td><td data-l="Próxima parada">${esc(i[3])}</td><td data-l="Destino final">${esc(i[4])}</td><td data-l="Último bipe depois">${esc(i[5])}</td></tr>`).join('');
-    $('verN').textContent = itens.length > 1000 ? 'Mostrando 1.000. O Excel tem todas.' : '';
-    $('ver').showModal();
+    $('verN').textContent = v.t.leve ? 'Lendo as remessas deste veículo…' : itens.length > 1000 ? 'Mostrando 1.000. O Excel tem todas.' : '';
+    if (!$('ver').open) $('ver').showModal();
   }
 
   // ---------- eventos ----------
@@ -598,7 +613,7 @@
   $('verX').onclick = () => excelUm(S.vendo);
 
   (async () => {
-    $('busca').value = new URLSearchParams(location.search).get('busca') || ''; diaAtual(); await carregar(); botaoVoz(); await botaoToken(); desenhar();
+    $('busca').value = new URLSearchParams(location.search).get('busca') || ''; diaAtual(); await comGuardado(); botaoVoz(); await botaoToken(); desenhar();
     if (!(await salvo())) { $('token').classList.add('falta'); }   // quem pede na entrada é o menu
     ler();
     setInterval(() => { if (!S.lendo && Date.now() - S.lidoEm >= CICLO) ler(); else if (!S.lendo) desenhar(); }, 15e3);

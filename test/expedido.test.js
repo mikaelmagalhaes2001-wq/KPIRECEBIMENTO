@@ -60,7 +60,7 @@ test('quem não tinha chegado e acabou de ser bipado na descarga do CGE vira che
 });
 
 test('a consulta de chegada passa pelo servidor só com token e com pedido bem formado', async () => {
-  const pede = async (corpo, token = TOKEN) => { const r = await fetch(base + '/api/chegou', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { authToken: token }) }, body: JSON.stringify(corpo) }); return [r.status, await r.json()]; }, id = '888' + String(Math.floor((Date.now() - 8 * 3600e3) / 5e3)).padStart(11, '0'), um = [[id, '2026-01-01 04:00:00']];
+  const pede = async (corpo, token = TOKEN) => { const r = await fetch(base + '/api/chegou', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { authToken: token }) }, body: JSON.stringify(corpo) }); return [r.status, await r.json()]; }, i = Math.floor((Date.now() - 8 * 3600e3) / 5e3), id = '888' + String(i % 40 === 7 ? i - 1 : i).padStart(11, '0'), um = [[id, '2026-01-01 04:00:00']];
   const [s, { r }] = await pede({ base: 'MG CGE', l: um }); assert.equal(s, 200); assert.equal(r[id][0], 'c'); const corpo = falso.pedidos.at(-1).corpo; assert.deepEqual([corpo.billType, corpo.bilNos], [1, [id]]); assert.equal((await pede({ base: 'XX NADA', l: um }))[1].r[id][0], 'o', 'para outro destino, o mesmo pacote só apareceu em outra base');
   assert.equal((await pede({ base: 'MG CGE', l: um }, ''))[0], 401); for (const c of [{ l: um }, { base: '<x>', l: um }, { base: 'MG CGE', l: [] }, { base: 'MG CGE', l: [['x', 'y']] }, { base: 'MG CGE', l: Array(241).fill(um[0]) }]) assert.equal((await pede(c))[0], 400, JSON.stringify(c).slice(0, 60));
 });

@@ -20,7 +20,7 @@ function juntar(p, docaDe) {
 
 function direto(ctx) {
   const x = ctx.piso(), o = ctx.tv.ordemDeAgora(), p = x.p, pronto = !!p && !p.faltamDias.length, conf = pronto && (!p.total || p.conferidas / p.total >= CONFERIDO);
-  if (!conf || !o.completa) return { completa: false, passos: [{ n: 'Bipes dos três últimos dias', feito: x.lidos, de: 3, vai: x.lidos < 3 }, { n: 'Parados conferidos no histórico do JMS', feito: pronto ? p.conferidas : 0, de: pronto ? Math.max(1, Math.ceil(p.total * CONFERIDO)) : 1, vai: pronto && !conf }, { n: 'Grupos de embarque e próximas saídas', feito: o.completa ? 1 : 0, de: 1, vai: !o.completa }] };
+  if (!conf || !o.completa) return { completa: false, passos: [{ n: 'Bipes dos três últimos dias', feito: pronto ? x.lidos[1] : Math.min(x.lidos[0], x.lidos[1] - 1), de: x.lidos[1], vai: !pronto }, { n: 'Parados conferidos no histórico do JMS', feito: pronto ? p.conferidas : 0, de: pronto ? Math.max(1, Math.ceil(p.total * CONFERIDO)) : 1, vai: pronto && !conf }, { n: 'Grupos de embarque e próximas saídas', feito: o.completa ? 1 : 0, de: 1, vai: !o.completa }] };
   return { completa: true, versao: p.at + '|' + o.versao, dados: { p, o: o.dados } };
 }
 

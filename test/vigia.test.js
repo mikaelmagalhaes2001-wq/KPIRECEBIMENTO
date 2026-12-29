@@ -51,4 +51,6 @@ test('pronto: sem token ninguém vê; com token, o servidor lê sozinho e entreg
 test('pronto: Expedido com as mesmas remessas que a página leria', { timeout: 60e3 }, async () => {
   let k; for (let i = 0; i < 250; i++) { k = await pega('/api/pronto/exp', COM); if (k.j.pronta) break; await new Promise((ok) => setTimeout(ok, 200)); } const { j } = k; assert.equal(j.pronta, true); assert.equal(j.versao, E.VERSAO); assert.ok(j.ids.length > 0);
   const v = j.m.filter(([c]) => c.startsWith('v:')); assert.ok(v.length > 0); for (const [c, t] of v) assert.equal(c, 'v:' + t.id);
+  const l = await pega('/api/pronto/exp?leve=1', COM); assert.equal(l.j.pronta, true); assert.equal(l.j.leve.length, v.length); const n = (t) => t.pernas.flatMap((p) => p.grupos.map((g) => (Array.isArray(g.itens) ? g.itens.length : g.itens + g.achou))); assert.deepEqual(l.j.leve.map((t) => [t.id, n(t)]).sort(), v.map(([, t]) => [t.id, n(t)]).sort()); assert.equal((await pega('/api/pronto/exp?leve=1')).status, 401);
+  const r = await pega('/api/resumos?de=docas,saidas,naoexiste', COM); assert.deepEqual(Object.keys(r.j), ['docas', 'saidas', 'naoexiste']); assert.equal(typeof r.j.docas.pronta, 'boolean'); assert.match(r.j.naoexiste.erro, /não encontrado/); assert.equal((await pega('/api/resumos?de=docas')).status, 401);
 });

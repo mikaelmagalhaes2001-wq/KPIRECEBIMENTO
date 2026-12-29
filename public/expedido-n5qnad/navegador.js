@@ -15,6 +15,8 @@
   root.Guarda = {
     /** tudo o que está guardado: { chave: valor } */
     async tudo() { const [k, v] = await usar('readonly', (l) => [l.getAllKeys(), l.getAll()]); return Object.fromEntries(k.result.map((x, i) => [x, v.result[i]])); },
+    /** só uma chave */
+    async uma(k) { return (await usar('readonly', (l) => l.get(k))).result; },
     async gravar(o) {
       await usar('readwrite', (l) => { for (const k in o) l.put(o[k], k); });
       const leves = Object.fromEntries(Object.entries(o).filter(([k]) => !/^[vc]:/.test(k))); if (Object.keys(leves).length) { canal.postMessage(leves); contar(leves); }   // as viagens lidas são grandes e cada aba lê as suas

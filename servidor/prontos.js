@@ -71,7 +71,7 @@ function criarKpi(op) {
 
 /** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, daTv()? -> IDs dos veículos que a TV conta como descarregados, relogio? } */
 function criarExp(op) {
-  const agora = op.relogio || Date.now, bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {}, serie = agora().toString(36);
+  const agora = op.relogio || Date.now, bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {}, serie = agora().toString(36), curto = { k: '', l: '' }, procura = null, ruins = 0;
   const br = () => E.agoraBR(agora()), api = (c, rota, { q, corpo } = {}) => op.api(c, corpo || q), V = (id) => bau.ler('v:' + id);
   const com = (t, m) => E.comPlanilha(E.daPlanilha(Object.assign({}, t, { enc: 0 }), m.get(t.id.toUpperCase())), br());
   return {
@@ -86,12 +86,19 @@ function criarExp(op) {
       const outras = ids.filter((id) => daTv.has(id)).map(V).filter(Boolean).map((t) => com(t, m)).map((t) => Object.assign(t, { pernas: t.pernas.filter((p) => p.dir === 'chega') }));
       if (op.bipou) for (const t of [...viagens, ...outras]) { const c = sabe.get(t.id); if (c && E.apareceu(t, c, op.bipou)) bau.por('c:' + t.id, c); }
       const conferir = (l) => E.conferir({ viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [Math.max(0, Math.max(confere[1], n) - n), Math.max(confere[1], n)]; } });
-      faltas = falhas + await conferir(viagens); confere = [0, 0]; em = agora(); const ruins = await conferir(outras); confere = [0, 0]; faltas += ruins;
-      const r = {}; for (const x of outras) { const t = E.comConferencia(x, sabe.get(x.id)), c = t.pernas.length && E.conta(t, t.pernas[0], br()); if (c && !c.aberto && !c.sem) r[t.id] = [c.falta - c.semVer, c.achadas, c.semVer]; } tv = r;
-      return !faltas;
+      const paraTv = () => { const r = {}; for (const x of outras) { const t = E.comConferencia(x, sabe.get(x.id)), c = t.pernas.length && E.conta(t, t.pernas[0], br()); if (c && !c.aberto && !c.sem) r[t.id] = [c.falta - c.semVer, c.achadas, c.semVer]; } tv = r; };
+      // a procura de cada pacote pode levar minutos (veículo que fecha com milhares sem bipe): só a primeira segura a volta. Depois ela anda por trás, e a lista de veículos e o KPI seguem no ritmo deles
+      const procurar = async () => { try { const a = await conferir(viagens); if (!em) em = agora(); confere = [0, 0]; ruins = a + await conferir(outras); paraTv(); } finally { confere = [0, 0]; } };
+      if (!em) { await procurar(); em = agora(); } else { em = agora(); paraTv(); if (!procura) procura = procurar().catch(() => { ruins = 1; }).finally(() => { procura = null; }); }
+      faltas = falhas + ruins; return !faltas;
     },
     /** dos veículos que a TV conta: { ID: [expedidos e não chegaram, chegaram por outro bipe, ainda sem resposta do JMS] }. Quem não está aqui ainda não foi conferido */
     paraTv: () => tv,
+    /** os mesmos veículos com as remessas só contadas: a primeira tela, em poucos KB. O que já foi desconsiderado na planilha (op.fora) sai aqui */
+    leve() {
+      const fora = op.fora ? op.fora() : [], pronta = em > 0, k = `${em}|${bau.ultima()}|${fora.join()}`; if (pronta && curto.k !== k) { const s = new Set(fora.map((x) => String(x).trim().toUpperCase())); curto.k = k; curto.l = JSON.stringify(ids.map((id) => V(id) && E.leve(V(id), sabe.get(id), (x) => s.has(x))).filter(Boolean)); }
+      return `{"serie":"${serie}","versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"ids":${JSON.stringify(ids)},"leve":${pronta ? curto.l : '[]'}}`;
+    },
     /** gzip da resposta, montado com as partes que já estavam comprimidas */
     gz(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, desde = cheio ? 0 : marca.ate, pronta = em > 0, d = bau.desde(desde, () => false); return juntar([parte(`{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":[`), ...(pronta ? bau.partes(desde) : []), parte(`],"fora":${JSON.stringify(d.fora)}}`)]); },
     /* passagem.js. sabe e o baú guardam o mesmo objeto da conferência: vai uma vez só */

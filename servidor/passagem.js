@@ -15,7 +15,8 @@ function selo(arqs, { so = false, prova = '' } = {}) {
 /** cópia que não prende o quadro inteiro na memória */
 const solto = (b) => { const c = Buffer.allocUnsafeSlow(b.length); Buffer.from(b.buffer, b.byteOffset, b.length).copy(c); return c; };
 
-/** partes = { nome: { selo, sair(): iterável de pedaços, entrar(pedaço): pode ser assíncrona, fim?(): a parte veio inteira } } */
+/** serve = selos antigos que continuam valendo, quando só mudou o jeito de assinar.
+    partes = { nome: { selo, serve?, sair(): iterável de pedaços, entrar(pedaço): pode ser assíncrona, fim?(): a parte veio inteira } } */
 function criarPassagem({ segredo, partes, relogio = Date.now }) {
   const chave = segredo ? createHash('sha256').update('passagem entre servidores ' + segredo).digest() : null, assina = (h) => createHmac('sha256', chave).update('pedido ' + h).digest('hex');
   const fechar = (x) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', chave, iv), t = c.update(v8.serialize(x)); c.final(); const n = Buffer.alloc(4); n.writeUInt32LE(t.length); return Buffer.concat([n, iv, c.getAuthTag(), t]); };
@@ -38,7 +39,7 @@ function criarPassagem({ segredo, partes, relogio = Date.now }) {
         for (;;) {
           if (tem < 32) break; let b = l[0].length >= 4 ? l[0] : junta(); const n = b.readUInt32LE(0); if (n > MAX_QUADRO) throw new Error('quadro grande demais'); if (tem < 32 + n) break; b = junta();
           const d = createDecipheriv('aes-256-gcm', chave, b.subarray(4, 16)); d.setAuthTag(b.subarray(16, 32)); const t = d.update(b.subarray(32, 32 + n)); d.final(); const [nome, s, x] = v8.deserialize(t); l = [b.subarray(32 + n)]; tem -= 32 + n;
-          const p = partes[nome]; if (!p || p.selo !== s || ruins.has(nome)) continue;
+          const p = partes[nome]; if (!p || (p.selo !== s && !(p.serve || []).includes(s)) || ruins.has(nome)) continue;
           try { if (x !== null) await p.entrar(x); else { if (p.fim) await p.fim(); veio.push(nome); } } catch (e) { ruins.add(nome); console.log(`Passagem: a parte ${nome} não entrou (${e.message}) e será lida de novo`); }
         }
       }

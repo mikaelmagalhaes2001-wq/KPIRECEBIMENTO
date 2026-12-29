@@ -7,7 +7,7 @@ const quando = (ms) => (ms ? texto(ms) : null), pc = (n) => (n === null ? '–' 
 
 function direto(ctx) {
   const { e, lidos, viagens } = ctx.expedicao(), o = ctx.tv.ordemDeAgora(), conf = !!e && (!e.hub.n || 1 - e.hub.ver / e.hub.n >= CONFERIDO);
-  if (!conf || !viagens || !o.completa) return { completa: false, passos: [{ n: 'Bipes dos três últimos dias', feito: lidos, de: 3, vai: lidos < 3 }, { n: 'Chegada de cada pacote que saiu hoje', feito: e ? e.hub.n - e.hub.ver : 0, de: e ? Math.max(1, Math.ceil(e.hub.n * CONFERIDO)) : 1, vai: !!e && !conf }, { n: 'Viagens que trouxeram os pacotes', feito: viagens ? 1 : 0, de: 1, vai: !viagens }, { n: 'Horários ideais, viagens e docas', feito: o.completa ? 1 : 0, de: 1, vai: !o.completa }] };
+  if (!conf || !viagens || !o.completa) return { completa: false, passos: [{ n: 'Bipes dos três últimos dias', feito: e ? lidos[1] : Math.min(lidos[0], lidos[1] - 1), de: lidos[1], vai: !e }, { n: 'Chegada de cada pacote que saiu hoje', feito: e ? e.hub.n - e.hub.ver : 0, de: e ? Math.max(1, Math.ceil(e.hub.n * CONFERIDO)) : 1, vai: !!e && !conf }, { n: 'Viagens que trouxeram os pacotes', feito: viagens ? 1 : 0, de: 1, vai: !viagens }, { n: 'Horários ideais, viagens e docas', feito: o.completa ? 1 : 0, de: 1, vai: !o.completa }] };
   return { completa: true, versao: e.em + '|' + o.versao, dados: { e, o: o.dados } };
 }
 

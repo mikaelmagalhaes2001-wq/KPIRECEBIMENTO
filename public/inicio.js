@@ -78,10 +78,13 @@
     const g = await G.tudo(), D = S.exp; D.v = new Map(Object.entries(g).filter(([k, t]) => k.startsWith('v:') && t.v === E.VERSAO).map(([k, t]) => [k.slice(2), t])); D.sabe = new Map(Object.entries(g).filter(([k]) => k.startsWith('c:') && D.v.has(k.slice(2))).map(([k, c]) => [k.slice(2), c]));
     Object.assign(D, { ids: g.ids || [], enc: g.enc || {}, prazo: g.regra === E.VERSAO ? g.prazo || {} : {}, em: Math.max(g.lidoEm || 0, (g.srv || {}).em || 0), lendoEm: g.lendoEm || 0, marca: g.srv });
   }
+  /** pacote desconsiderado só neste aparelho muda a conta: aí precisa das listas inteiras */
+  const soMeus = () => [...X.todos().values()].some((x) => x.fonte === 'aparelho' && x.tipo === 'pacote');
   async function lerExp() {
-    const D = S.exp, cal = E.agoraBR().slice(0, 10), h = hojeExp(); const s = await window.Prontos.exp(D);
+    const D = S.exp, cal = E.agoraBR().slice(0, 10), h = hojeExp(); let s = soMeus() ? null : await window.Prontos.leve(); if (s && s.v) { D.v = s.v; D.sabe = new Map(); D.leve = true; }
+    if (!s) { if (D.leve || !D.guardou) { D.leve = false; D.guardou = true; await guardadosExp().catch(() => {}); } s = await window.Prontos.exp(D); }
     if (s && s.espera) { D.listou = s.j.listou; D.lidas = s.j.lidas; [D.falta, D.totRem] = s.j.confere; D.so = true; desenhar(); return; } D.so = false;
-    if (s) { D.listou = true; D.lidas = [1, 1]; D.falta = 0; D.ids = s.j.ids; D.erro = s.j.faltas ? plural(s.j.faltas, 'veículo não lido', 'veículos não lidos') + '; tento de novo' : ''; D.em = s.j.em; D.conferiu = Date.now(); desenhar(); return; }
+    if (s) { D.listou = true; D.lidas = [1, 1]; D.falta = 0; D.procura = s.j.confere[0]; D.ids = s.j.ids; D.erro = s.j.faltas ? plural(s.j.faltas, 'veículo não lido', 'veículos não lidos') + '; tento de novo' : ''; D.em = s.j.em; D.conferiu = Date.now(); desenhar(); return; }
     D.lendo = 'lendo a lista de veículos…'; desenhar();
     try {
       await G.gravar({ lendoEm: Date.now() }); const lista = await E.listar(jmsExp, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(S.plan.mapa && S.plan.mapa.get(v.id.toUpperCase()));
@@ -187,7 +190,7 @@
   function quadroExp(r, l, x) {
     const el = corpo('exp'), D = S.exp; if (!temToken()) return por(el, semToken()); if (!D.em && !D.v.size) return por(el, nada(D.lendo || (D.erro ? 'Não leu: ' + esc(D.erro) : 'lendo…')));
     const c = vivoExp(r, l), antes = (x ? x.doca : []).filter((v) => !r.ids.has(v.id)), resta = antes.reduce((n, v) => n + Math.max(0, v.prev - v.receb.q), 0), h = l && R.diaOp(R.agoraBR()), daTv = (l || []).filter((v) => !r.ids.has(v.id) && v.exp && R.acabou(v) && R.conta(v) && R.pertence(v, h, 'DIA', h)), nTv = daTv.reduce((n, v) => n + R.partesDe(v).naoChegou, 0);   // a TV conta no dia do fim da descarga; aqui é no do deslacre
-    por(el, `<div class="ns">${num(fmtN(c.falta), 'não chegaram', D.falta && c.semVer ? `procurando ${fmtN(c.semVer)} no JMS` : plural(c.comFalta, 'veículo', 'veículos'), c.falta ? 'ruim' : '')}${num(fmtN(c.recebido), 'recebidas', 'de ' + fmtN(c.carregado))}${num(fmtN(c.aberto), 'em descarga', plural(c.emDescarga, 'veículo', 'veículos'))}</div><p class="lin">${r.alerta.length || r.vencido.length ? `<b>${plural(r.alerta.length, 'veículo em pré-alerta', 'veículos em pré-alerta')}</b> <span>· ${fmtN(r.vencido.length)} com as 5 h vencidas na última hora</span>` : '<span>Nenhum veículo perto das 5 h.</span>'}</p>`
+    por(el, `<div class="ns">${num(fmtN(c.falta), 'não chegaram', (D.falta || D.procura) && c.semVer ? `procurando ${fmtN(c.semVer)} no JMS` : plural(c.comFalta, 'veículo', 'veículos'), c.falta ? 'ruim' : '')}${num(fmtN(c.recebido), 'recebidas', 'de ' + fmtN(c.carregado))}${num(fmtN(c.aberto), 'em descarga', plural(c.emDescarga, 'veículo', 'veículos'))}</div><p class="lin">${r.alerta.length || r.vencido.length ? `<b>${plural(r.alerta.length, 'veículo em pré-alerta', 'veículos em pré-alerta')}</b> <span>· ${fmtN(r.vencido.length)} com as 5 h vencidas na última hora</span>` : '<span>Nenhum veículo perto das 5 h.</span>'}</p>`
       + `<p class="lin"><span>Conta ${c.viagens === 1 ? 'o veículo deslacrado' : `os <b>${fmtN(c.viagens)}</b> veículos deslacrados`} desde as 22:00 de ${dm(E.somaDia(hojeExp(), -1))}.${antes.length ? ` Na doca há mais <b>${fmtN(antes.length)}</b>, de antes das 22:00 (${esc(antes.map((v) => nomeV(v)).join(', '))}), com ${fmtN(resta)} pacotes por bipar.` : ''}${nTv ? ` Deslacrados antes das 22:00 e terminados depois, que a TV conta hoje: <b>${fmtN(nTv)}</b> não ${nTv === 1 ? 'chegou' : 'chegaram'}, em ${plural(daTv.length, 'veículo', 'veículos')}.` : ''}</span></p>` + pe(D, `remessas de ${dm(hojeExp())}, ${Dia.frase(hojeExp())}`));
   }
   function quadroProd(l, x, hoje) {
@@ -236,8 +239,8 @@
   // ---------- módulos de indicadores: os números de cima de cada módulo, os mesmos da página dele ----------
   const QUAL = [...document.querySelectorAll('.m.mod')].map((e) => e.dataset.m), qual = {}, valor = (c) => { const d = (v, k) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: k, maximumFractionDigits: k }); return typeof c.v !== 'number' ? esc(c.v ?? '—') : c.u === 'r' ? 'R$ ' + d(c.v, 2) : c.u === 'p' ? d(100 * c.v, 1) + '%' : d(c.v, 0); };
   async function lerQual() {
-    for (const n of QUAL) { const g = qual[n] || (qual[n] = { em: 0 }); if (Date.now() - g.em < (g.d && g.d.pronta ? 30e3 : 10e3)) continue; g.em = Date.now();
-      try { const r = await fetch(`/api/m/${n}?resumo`, { headers: { authToken: 'sistema' }, cache: 'no-store' }), j = await r.json(); if (!r.ok) throw new Error(j.erro || 'erro ' + r.status); if (j.pronta || !(g.d && g.d.pronta)) g.d = j; g.erro = j.erro || ''; } catch (e) { g.erro = e.message; } }
+    const l = QUAL.filter((n) => { const g = qual[n] || (qual[n] = { em: 0 }); return Date.now() - g.em >= (g.d && g.d.pronta ? 30e3 : 10e3); }); if (!l.length) return; for (const n of l) qual[n].em = Date.now();
+    try { const r = await fetch('/api/resumos?de=' + l.join(), { headers: { authToken: 'sistema' }, cache: 'no-store' }), o = await r.json(); if (!r.ok) throw new Error(o.erro || 'erro ' + r.status); for (const n of l) { const g = qual[n], j = o[n] || {}; if (j.pronta || !(g.d && g.d.pronta)) g.d = j; g.erro = j.erro || ''; } } catch (e) { for (const n of l) qual[n].erro = e.message; }
     quadrosQual();
   }
   function quadrosQual() {
@@ -248,7 +251,7 @@
   let rodando = false, forcar = false;
   const descansou = (o) => !o.tentou || Date.now() - o.tentou > MIN;
   async function ler() {
-    if (!temToken()) return; if (!S.guardado) { S.guardado = true; await Promise.all([guardadasKpi().catch(() => {}), guardadosExp().catch(() => {})]); }
+    if (!temToken()) return; if (!S.guardado) { S.guardado = true; await Promise.all([guardadasKpi().catch(() => {}), G.uma('enc').then((e) => { S.exp.enc = e || {}; }).catch(() => {})]); }
     if (forcar || Date.now() - S.plan.em > DEPOIS.plan) await lerPlanilha(); desenhar();
     // página recém-aberta (sem a Techis ou sem a conferência nesta memória): lê já, mesmo que outra tenha lido há menos de 2 minutos
     await Promise.all([
@@ -269,7 +272,7 @@
   X.aoMudar(desenhar);
   // outra aba terminou de ler: aproveita na hora
   addEventListener('storage', (e) => { if (e.key === HOJE_EM && !S.kpi.lendo) guardadasKpi().then(desenhar, () => {}); if (/^tv\.prior$/.test(e.key || '')) desenhar(); });
-  G.ouvir((c) => { if ('lendoEm' in c) S.exp.lendoEm = c.lendoEm; if (c.enc) { S.exp.enc = c.enc; desenhar(); } if (c.lidoEm && !S.exp.lendo) guardadosExp().then(desenhar, () => {}); });
+  G.ouvir((c) => { if ('lendoEm' in c) S.exp.lendoEm = c.lendoEm; if (c.enc) { S.exp.enc = c.enc; desenhar(); } if (c.lidoEm && !S.exp.lendo && !S.exp.leve) guardadosExp().then(desenhar, () => {}); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ciclo(); });
   Tela.espera(['tv', 'kpi', 'curva', 'exp', 'prod']); addEventListener('carga:aberta', () => setTimeout(desenhar));
   (async () => {
