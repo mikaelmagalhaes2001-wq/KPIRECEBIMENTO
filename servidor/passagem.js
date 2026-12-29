@@ -3,9 +3,9 @@
    Agora o servidor novo, antes de atender, pede ao que ainda está no ar tudo o que ele já leu, e continua dali. O antigo só sai quando o novo começa a atender, então quem está com a página aberta não percebe.
    Só abre para quem tem o mesmo App Secret: o pedido leva a hora assinada (HMAC) e vale 2 minutos, e cada pedaço vai cifrado (AES-256-GCM) com chave tirada dele. Vai em pedaços pequenos, para não faltar memória em nenhum dos dois.
    Cada parte leva o selo do código que a produziu (sha256 dos arquivos): se a regra mudou na versão nova, aquela parte é descartada e lida de novo; as outras valem.
-   Se não há ninguém no ar (o servidor dormia ou caiu), desiste em poucos segundos e começa do zero, como antes. */
+   Se não há ninguém no ar (o servidor dormia ou caiu), desiste em meio minuto e começa do zero, como antes. (Eram 8 s: em 29/12/2026 o antigo, no limite de processador, levou 9 s para dizer que estava no ar, e 40 min de leitura se perderam.) */
 const v8 = require('node:v8'), fs = require('node:fs'), path = require('node:path'), { createHash, createHmac, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } = require('node:crypto');
-const VALE = 2 * 60e3, ROTA = '/api/passagem', MAX_QUADRO = 64 * 1024 * 1024, TOQUE = 8e3, PRAZO = 100e3, RAIZ = path.join(__dirname, '..');
+const VALE = 2 * 60e3, ROTA = '/api/passagem', MAX_QUADRO = 64 * 1024 * 1024, TOQUE = 30e3, PRAZO = 100e3, RAIZ = path.join(__dirname, '..');
 
 /** selo de um arquivo com tudo o que ele usa do projeto; so = apenas os arquivos dados; prova = texto que também entra na conta (o resultado de uma regra que mora num arquivo que muda por outros motivos) */
 function selo(arqs, { so = false, prova = '' } = {}) {
