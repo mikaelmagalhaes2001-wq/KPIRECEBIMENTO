@@ -19,7 +19,7 @@
   let versao = '', dados = null, delta = 0, ordem = null, versaoOrdem = '';
   /** hora de Brasília pelo relógio do servidor: relógio errado no computador da TV não muda conta nenhuma */
   const agora = () => R.agoraBR(Date.now() + delta);
-  /** pergunta ao servidor; dados só vêm quando mudaram. rota 'ordem' traz também o que a Ordem de descarga usa.
+  /** pergunta ao servidor; dados só vêm quando mudaram. rota 'ordem' traz também o que a Composição do recebimento usa.
       Só entram números de leitura completa: com caminhão novo ou servidor reiniciado, fica a última leitura inteira até a nova terminar (no máximo 4 min; depois a tela de carregamento volta) */
   async function atualizar(rota = 'estado', comRecebidos = rota === 'estado') {
     const onde = () => `${rota}?v=${versao}` + (comRecebidos ? '&r=1' : '') + (rota === 'ordem' ? '&o=' + versaoOrdem : ''); const t0 = Date.now(), r = await pedir(onde()).catch((e) => { if (Tela && e.status === 401) { pronta = false; Tela.cobrir('tv'); Tela.motivo('O sistema está sem token do JMS.', true); } else if (Tela && !Tela.aberta()) Tela.motivo(e.message[0].toUpperCase() + e.message.slice(1) + '. Tentando de novo.'); throw e; }); delta = r.agora - (t0 + Date.now()) / 2;

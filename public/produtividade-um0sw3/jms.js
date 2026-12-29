@@ -23,7 +23,7 @@ const Jms = {
   remessas: async (token, ids) => (await Jms.pedir('/api/remessas', { method: 'POST', headers: { authToken: token, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })).r,
   /** candidatas a paradas há mais tempo, pelo relatório de backlog do JMS: { dia, total, b: [[remessa, dias]] } */
   backlog: (token) => Jms.pedir('/api/backlog', { headers: { authToken: token } }),
-  /** a regra dos grupos de embarque, a mesma da Ordem de descarga: { base: [grupo, doca] } */
+  /** a regra dos grupos de embarque, a mesma da Composição do recebimento: { base: [grupo, doca] } */
   grupos: async (token) => (await Jms.pedir('/api/grupos', { headers: { authToken: token } })).bases,
   /** { pronto, l: [remessas] }: bipadas neste dia e que já estavam no CGE antes dele; a TV e o Início fazem a mesma conta (servidor/recebidos.js) */
   jaEstavam: (token, dia) => Jms.pedir('/api/recebidos?dia=' + dia, { headers: { authToken: token } }),

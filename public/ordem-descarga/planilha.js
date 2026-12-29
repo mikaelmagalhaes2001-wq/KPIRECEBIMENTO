@@ -1,5 +1,5 @@
 'use strict';
-/* Ordem de descarga em Excel: os veículos do dia, a carga por grupo e por base, as saídas e a conferência; e o arquivo por horário de chegada, no modelo que a operação usa
+/* Composição do recebimento em Excel: os veículos do dia, a carga por grupo e por base, as saídas e a conferência; e o arquivo por horário de chegada, no modelo que a operação usa
    (uma aba por horário: recebidos e a caminho, uma coluna por base, totais em fórmula). */
 (function (root) {
   const O = root.ORDEM, R = root.TV, COR = { tinta: 'FF2B3035', mut: 'FF5F656D', cab: 'FFEEF1F5', grupo: 'FFDCE3EC', cel: 'FFF3F6FA', lin: 'FFDDE2E9' };
@@ -33,7 +33,7 @@
     carga(wb, 'Grupos de embarque', 'grupo', r, hora, quando, onde); carga(wb, 'Bases de destino', 'base', r, hora, quando, onde);
     const q = contam(r); aba(wb, 'Saídas do CGE', 'Saídas do CGE, pelo JMS · ' + quando, [['Saída', 14, HORA], ['Grupo', 20], ['Destino', 22], ['Situação', 16], ['Fecha a carga', 14, HORA], ['Cadastro da linha', 14, HORA], ['Saiu às', 14, HORA], ['Linha', 34], ['Viagem', 20], ['Passa em', 40], ['Pacotes com este horário ideal', 14, NUM]], saidas.map((j) => [serial(j.t), j.g, j.para, st[j.st][1], serial(R.soma(j.t, -j.margem)), serial(j.cad), serial(j.saiu), j.nome, j.id, j.nomes.join(', '), q.get(j) || null]));
     aba(wb, 'Conferência', 'Onde as fontes não batem · ' + quando, [['Tipo', 22], ['Onde', 40], ['O que cada fonte diz', 52], ['Qual vale', 24], ['Causa provável', 50], ['O que fazer', 60]], conf.map((x) => [x.tipo, x.onde, x.vs.map((y) => y.join(': ')).join(' | '), x.vale, x.causa, x.acao]));
-    return { wb, nome: `ordem-de-descarga-${agora.slice(0, 16).replace(/[-: ]/g, '')}.xlsx` };
+    return { wb, nome: `composicao-do-recebimento-${agora.slice(0, 16).replace(/[-: ]/g, '')}.xlsx` };
   }
 
   // ---------- por horário de chegada ----------

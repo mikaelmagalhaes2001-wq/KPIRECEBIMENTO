@@ -59,7 +59,7 @@ test('origem: planejado e chegado por unidade; sacas e batido só do que foi lid
   assert.deepEqual([a.o, a.vp, a.pp, a.vr, a.pr, a.pd, a.sacas, a.ens, a.bat, a.ss, a.sd, a.un, a.ler], ['AA SC', 2, 300, 1, 100, 0, 3, 70, 20, 50, 30, 90, 0]); assert.deepEqual([b.o, b.vp, b.ler], ['BB SC', 0, 1], 'chegou e ainda não foi lida: a tela mostra traço, não zero'); assert.equal(total.pp, 300);
 });
 
-test('embarque da base: a mesma regra da Ordem de descarga', () => {
+test('embarque da base: a mesma regra da Composição do recebimento', () => {
   const o = { docas: { bases: { 'F AAA-MG': { g: 'DC XXX' } }, grupos: { 'DC XXX': { doca: '1' } } }, linhas: [], prazos: [], saidas: [], embarques: [] }, g = C.agrupador(O, o, AG); assert.equal(g('F AAA-MG'), 'DC XXX'); assert.equal(g('F QQQ-SP'), 'Outros estados'); assert.equal(g('F QQQ-MG'), C.SEM); assert.equal(g('—'), C.SEM); assert.equal(C.fluxo('Outros estados'), C.SEM);
 });
 

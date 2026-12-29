@@ -1,5 +1,5 @@
 'use strict';
-/* Ordem de descarga, a tela: o que cada veículo do dia traz para cada grupo de embarque e para cada base. As contas estão em regras.js; os dados chegam prontos do servidor (/api/tv/ordem), os mesmos da TV, do mapa e da fila. */
+/* Composição do recebimento, a tela: o que cada veículo do dia traz para cada grupo de embarque e para cada base. As contas estão em regras.js; os dados chegam prontos do servidor (/api/tv/ordem), os mesmos da TV, do mapa e da fila. */
 (function () {
   const R = window.TV, C = window.TVC, O = window.ORDEM, { $, esc, fmtN, span, ler, gravar } = C, ic = window.Icone, TELA = 60, COLUNAS = 60, FIXAS = 4;   // FIXAS = colunas antes dos destinos: caminhão, chegada, sair até, pacotes
   const P = Object.assign({}, O.PADRAO, { aba: 'grupos', c1: '12:00', c2: '16:00', mais: false }, ler('ordem', {})), guardar = () => gravar('ordem', { por: P.por, aba: P.aba, c1: P.c1, c2: P.c2, mais: P.mais }); if (!O.ORDENS.includes(P.por)) P.por = O.PADRAO.por;

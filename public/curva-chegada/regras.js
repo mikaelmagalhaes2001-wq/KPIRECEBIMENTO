@@ -74,7 +74,7 @@
   }
 
   // ---------- para onde vai: a carga real de cada viagem, por base ----------
-  /** base -> grupo de embarque pela regra da Ordem de descarga (O = public/ordem-descarga/regras.js, o = o que o servidor leu no JMS): onde a base embarca de verdade, e a tabela da operação só no que o JMS não diz */
+  /** base -> grupo de embarque pela regra da Composição do recebimento (O = public/ordem-descarga/regras.js, o = o que o servidor leu no JMS): onde a base embarca de verdade, e a tabela da operação só no que o JMS não diz */
   function agrupador(O, o, agora) { const M = O.malha(o), f = O.roteador(o, O.janelas(o, agora, M), M), m = new Map(); return (b) => { let g = m.get(b); if (!g) m.set(b, g = f.grupo(b).g || SEM); return g; }; }
   const fluxo = (g) => (g === SEM || g === OUTROS ? SEM : g === SCSC ? 'SC-SC' : 'SC-DC');
   /** divide q na proporção de d sem perder pacote. Quando a soma das bases é o próprio volume, sai a contagem do JMS sem mexer */

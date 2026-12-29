@@ -1,5 +1,5 @@
 'use strict';
-/* ORDEM DE DESCARGA: o que cada veículo do dia traz para cada grupo de embarque e para cada base (contas, sem tela e sem rede; usado pela página e pelo servidor).
+/* COMPOSIÇÃO DO RECEBIMENTO: o que cada veículo do dia traz para cada grupo de embarque e para cada base (contas, sem tela e sem rede; usado pela página e pelo servidor).
    VEÍCULOS DO DIA (pedido da operação em 25/12/2026): todos os planejados para hoje, em qualquer situação, e os adiantados que já chegaram (check-in ou Techis).
      Junto vão os que ainda estão no pátio ou na doca e os atrasados de até 3 dias que continuam vindo. O dia vai das 22h às 22h.
    QUEM MANDA É O JMS (pedido da operação em 25/12/2026): horário, linha, viagem e caminho vêm só dele. De fora vem uma coisa: a regra dos grupos de embarque (base -> grupo e a doca dele).

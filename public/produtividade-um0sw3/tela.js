@@ -51,7 +51,7 @@ const ritmo = (n, s) => { const f = falta(s, s.horas); if (f) return `até agora
 
 // ---------- para onde vai: segmento, grupo de embarque e doca pela base ----------
 const limpaBase = (b) => String(b).replace(/\s+/g, ' ').trim(), segDe = (b) => (globalThis.SEGMENTO_DA_BASE || {})[limpaBase(b)] || 'sem segmento', chaveBase = (b) => limpaBase(b).toUpperCase().replace(/\s*-\s*/g, '-');
-/** base -> [grupo, doca]: a regra do servidor, a mesma da Ordem de descarga; docas.js é a cópia para quando ele não responde */
+/** base -> [grupo, doca]: a regra do servidor, a mesma da Composição do recebimento; docas.js é a cópia para quando ele não responde */
 const gruposDe = (o) => new Map(Object.entries(o || {}).map(([b, x]) => [chaveBase(b), x])); let regra = gruposDe(globalThis.DOCA_DA_BASE), regraEm = 0;
 const docaDe = (b) => regra.get(chaveBase(b)) || [!limpaBase(b) ? 'Destino não informado' : /-(?!MG$)[A-Z]{2}$/.test(chaveBase(b)) ? 'Outros estados' : 'Sem grupo de embarque', '—'];
 async function lerGrupos(token) { if (Date.now() - regraEm < 6e5) return; regraEm = Date.now(); try { const n = gruposDe(await Jms.grupos(token)); if (n.size) { regra = n; desenhar(); PisoLista.mudou(); } } catch (_) { regraEm -= 54e4; } }

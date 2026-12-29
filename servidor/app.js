@@ -4,7 +4,7 @@
    2) /api/token      diz se o sistema tem um token do JMS que vale e recebe o que alguém colar: ele serve a todos (servidor/cofre.js)
    3) /api/jms/...    repassa ao JMS só as consultas das telas (somente leitura)
    4) /api/planilha   lê a planilha do Feishu com o App Secret guardado no servidor, e /api/techis a chegada no CGE pelo rastreamento da Techis
-   5) /api/tv/...     junta planilha, Techis e JMS para a TV de Recebimento e a Ordem de descarga (servidor/tv.js)
+   5) /api/tv/...     junta planilha, Techis e JMS para a TV de Recebimento e a Composição do recebimento (servidor/tv.js)
    6) /api/sorter     os números do sorter por hora, lidos no JMS (servidor/sorter.js)
    7) /api/bipes      os bipes do CGE em blocos de 10 minutos, para a Produtividade: um lê, todos aproveitam (servidor/bipes.js)
    8) /api/curva      viagens, cargas e descargas da Curva de chegada (servidor/curva.js)
@@ -89,7 +89,7 @@ function criarServidor(op = {}) {
   const lerGrupos = appId && secret ? criarDocas({ appId, secret, planilha: limpaValor(op.docas), base: op.feishu }) : null; let grupos = { em: 0, p: null };   // regra dos grupos de embarque, para a Ordem e para a Produtividade
   const lerDocas = lerGrupos && (() => { const agora = (op.relogio || Date.now)(); if (!grupos.p || agora - grupos.em > VALE_GRUPOS) { const p = lerGrupos(); grupos = { em: agora, p }; p.catch(() => { if (grupos.p === p) grupos.p = null; }); } return grupos.p; });
   const agoraDe = () => agoraBR((op.relogio || Date.now)()), bipes = criarBipes(agoraDe, op.relogio);
-  const tv = criarTv({ chave: limpaValor(op.chaveTv), cofre, bipes, mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => /^\/(tv-|menu|tokenjms|ordem|chegada|carga)/.test(c)).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
+  const tv = criarTv({ chave: limpaValor(op.chaveTv), cofre, bipes, naoChegou: () => exp.paraTv(), mapbox: limpaValor(op.mapbox), mapa: op.mapa, relogio: op.relogio, techis: lerTechis, versaoApp: createHash('sha256').update([...arquivos].filter(([c]) => /^\/(tv-|menu|tokenjms|ordem|chegada|carga)/.test(c)).map(([, a]) => a.etag).join()).digest('hex').slice(0, 12),
     lerPlanilha: lerTV, lerDocas,
     api: async (c, d, t) => { const k = CONSULTAS.get(c) || SO_TV.get(c), { status, json } = await jms(k, k.corpo ? d : new URLSearchParams(d), t), msg = String((json && json.msg) || ''); if (json && json.code === 1) return json.data; const ruim = recusou(status, json, msg) || semAcesso(json); if (ruim) tokensBons.delete(resumoDe(t));   // venceu: o mesmo token não volta sem o JMS aceitar
       throw ruim ? new Falha(401, 'o JMS recusou o token') : new Falha(502, 'o JMS recusou a consulta: ' + (msg.slice(0, 120) || status)); } }, Falha);
@@ -97,14 +97,14 @@ function criarServidor(op = {}) {
   /** consulta de SO_TV com o token do sistema (ou o que veio no pedido): devolve os dados ou estoura o motivo */
   const lerCom = (token) => async (c, o) => { const k = SO_TV.get(c) || CONSULTAS.get(c), d = k.corpo ? o : new URLSearchParams(o), foi = (x) => recusou(x.status, x.json, x.json && x.json.code !== 1 ? String(x.json.msg || '') : '') || semAcesso(x.json), r = token === SISTEMA ? await cofre.usar((t) => jms(k, d, t), foi, k.url) : await jms(k, d, token); if (token !== SISTEMA && foi(r)) throw new Falha(401, 'o JMS recusou o token'); if (!r.json || r.json.code !== 1) throw new Falha(502, 'o JMS recusou a consulta: ' + (String((r.json && r.json.msg) || '').slice(0, 120) || r.status)); return r.json.data; };
   // KPI e Expedido, lidos aqui para todos (prontos.js), e o vigia, que mantém tudo lido sem ninguém com a página aberta (vigia.js)
-  const doSistema = lerCom(SISTEMA), daPlanilha = async () => (lerREC ? horarios((await planilha()).linhas) : new Map()), kpi = criarKpi({ api: doSistema, techis: lerTechis, relogio: op.relogio }), exp = criarExp({ api: doSistema, planilha: () => daPlanilha().catch(() => new Map()), chegou: (base, l) => bipes.chegou(doSistema, base, l), bipou: tv.bipou, relogio: op.relogio });
+  const doSistema = lerCom(SISTEMA), daPlanilha = async () => (lerREC ? horarios((await planilha()).linhas) : new Map()), kpi = criarKpi({ api: doSistema, techis: lerTechis, relogio: op.relogio }), exp = criarExp({ api: doSistema, planilha: () => daPlanilha().catch(() => new Map()), chegou: (base, l) => bipes.chegou(doSistema, base, l), bipou: tv.bipou, daTv: tv.descarregados, relogio: op.relogio });
   const firme = insistir(doSistema), emMassa = criarConsulta(firme, Falha);
   const modulos = criarModulos({ api: firme, agora: agoraDe, relogio: op.relogio, lista: op.modulos || LISTA_MOD, ctx: { tv, plano: planoDeDocas(secret), docas: lerDocas, unidades: unidades.abrir(op.secret), techis: lerTechis && ((ids) => lerTechis.veiculos(ids)) } }, Falha);
   const TELAS = ['produtividade', 'semana'];   // depois de reiniciar, primeiro o que o Início e o KPI precisam para abrir
   const vigia = criarVigia([
     { nome: 'tv', cada: 5e3, volta: async () => tv.vigiar() },
     { nome: 'curva', cada: RITMO, depoisDe: 'tv', volta: async () => { const h = agoraDe().slice(0, 10); return (await curva.viagens(doSistema, { de: somaDia(h, -29), ate: h, fins: await lerFins() })).pronta; } },   // os 30 dias que a página abre
-    { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: () => exp.volta() },
+    { nome: 'kpi', cada: RITMO, pesada: true, depoisDe: 'tv', volta: () => kpi.volta() }, { nome: 'expedido', cada: RITMO, pesada: true, depoisDe: 'kpi', volta: async () => { const ok = await exp.volta(); tv.atualizar(); return ok; } },
     { nome: 'produtividade', cada: RITMO, pesada: true, depoisDe: 'expedido', volta: () => bipes.manter(doSistema) },
     { nome: 'semana', cada: 60e3, pesada: true, depoisDe: 'expedido', volta: () => kpi.semana() }, { nome: 'meses', cada: 60e3, pesada: true, depoisDe: 'semana', volta: () => kpi.mes() },
     { nome: 'piso', cada: 60e3, depoisDe: TELAS, volta: () => bipes.anteriores(doSistema) }, { nome: 'fichas', cada: 60e3, depoisDe: 'piso', volta: () => bipes.fichas(doSistema, async () => (await backlog(doSistema)).b) },

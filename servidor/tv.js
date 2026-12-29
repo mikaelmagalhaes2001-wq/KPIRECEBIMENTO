@@ -1,6 +1,6 @@
 'use strict';
 /* TV DE RECEBIMENTO (servidor). Lê a planilha a cada 15 s, os bipes de descarga a cada 30 s e as viagens do JMS e a Techis a cada 60 s, só enquanto há uma tela
-   aberta, e entrega tudo junto em /api/tv/estado. /api/tv/ordem acrescenta o que a Ordem de descarga usa: linhas e saídas do CGE,
+   aberta, e entrega tudo junto em /api/tv/estado. /api/tv/ordem acrescenta o que a Composição do recebimento usa: linhas e saídas do CGE,
    o destino dos pacotes de cada caminhão e a regra dos grupos de embarque; essas leituras só andam com aquela página ou a principal aberta.
    Lê o JMS com o token do sistema (cofre.js): colado por uma pessoa, abre para todos; sem nenhum que valha não sai nada, nem a última leitura. As prioridades marcadas nas etiquetas ficam só na memória.
    Fonte que falha não apaga a última leitura: a tela recebe a hora dela e o motivo da falha. */
@@ -106,9 +106,9 @@ function criarTv(op, Falha) {
     for (const [id, v] of dados.jms) jms[id] = v.fora && dados.planilha.has(id) ? Object.assign({}, v, { fora: undefined }) : v;   // acabou de ser lançada na planilha
     const conta = contaDoDia(), bipes = bipesDe(conta); for (const [id, b] of Object.entries(bipes)) { const c = sits.get(id), fim = c && R.acabou(c.s) ? R.fimDe(c.s) : ''; if (fim && b.visto >= fim) b.fechado = true; if (!b.velho) delete b.visto; }   // fechado: conferido depois do fim da descarga, então está completo
     const lidas = Object.fromEntries(Object.entries(cargas.cargas()).filter(([, c]) => c.d).map(([id, c]) => [id, c.q]));   // pacotes que descem no CGE, contados um a um na carga
-    texto = JSON.stringify({ planilha, jms, techis, bipes, recebidos: conta, cargas: lidas, outras: cargas.outras(), foraIds: Object.keys(jms).filter((id) => jms[id].fora), ...(agoraMs() - fontes.jms.em > JMS_PARADO && { jmsParado: true }) }); versao = resumo(texto).toString('hex').slice(0, 16);
+    texto = JSON.stringify({ planilha, jms, techis, bipes, naoChegou: op.naoChegou ? op.naoChegou() : {}, recebidos: conta, cargas: lidas, outras: cargas.outras(), foraIds: Object.keys(jms).filter((id) => jms[id].fora), ...(agoraMs() - fontes.jms.em > JMS_PARADO && { jmsParado: true }) }); versao = resumo(texto).toString('hex').slice(0, 16);
   }
-  // ---------- Ordem de descarga ----------
+  // ---------- Composição do recebimento ----------
   async function lerCadastro() { dados.linhas = await comToken((api) => lerLinhas(api)); }
   async function lerIdeais() { dados.prazos = await comToken((api) => lerPrazos(api, agoraBR().slice(0, 10))); }
   async function lerSaidas() { dados.saidas = await comToken((api) => saidas.ler(api, agoraBR())); if (!fontes.embarques.em) fontes.embarques.proxima = 0; }
@@ -193,7 +193,7 @@ function criarTv(op, Falha) {
     }
     if (rota === 'caminho') { const id = R.up(u.searchParams.get('id')); if (!ID.test(id)) throw new Falha(400, 'pedido inválido'); return s.json(200, JSON.stringify(await caminho(id))); }
     if (rota === 'rastros') return s.json(200, JSON.stringify(Object.fromEntries([...rastros].map(([id, l]) => [id, l.map((p) => [p.lat, p.lng])]))));
-    if (rota === 'grupos') {   // só o que decide em qual embarque vai cada base (o mesmo da Ordem de descarga), sem ligar a leitura dos caminhões
+    if (rota === 'grupos') {   // só o que decide em qual embarque vai cada base (o mesmo da Composição do recebimento), sem ligar a leitura dos caminhões
       manterOrdem(); const pede = ['docas', 'linhas', 'prazos', 'saidas', 'embarques'], ok = (k) => fontes[k].em && agoraMs() - fontes[k].em < (VALE[k] || VALE_RAPIDA) && !(k === 'embarques' && dados.embFaltam), n = pede.filter(ok).length, ruim = pede.find((k) => !ok(k) && fontes[k].erro);
       return s.json(200, JSON.stringify(n < pede.length ? { pronta: false, lidos: [n, pede.length], erro: ruim ? fontes[ruim].erro : '' } : { pronta: true, ordem: { linhas: dados.linhas.linhas, prazos: dados.prazos.l, saidas: dados.saidas, embarques: cargas.embarques(), docas: dados.docas } }));
     }
@@ -209,10 +209,12 @@ function criarTv(op, Falha) {
   function jaEstavam(dia) { if (!recebidos) return { pronto: false, l: [], nomes: {} }; if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); const g = contaDoDia()[dia]; return { pronto: !!g, l: recebidos.jaEstavam(dia), nomes: g ? { ...nomesDe(recebidos.veiculos(dia)), ...g.nomes } : {} }; }
   /** a mesma leitura que a tela da TV recebe, para o módulo gerencial. Os dados só são abertos quando mudam */
   let aberto = { versao: '', dados: null }; function leituraDeAgora() { const rec = recebidos ? recebidos.ver() : null, x = leitura('estado', rec); if (cofre.atual() && fontes.jms.em) manter('recebidos', lerRecebidos); if (!x.completa) return x; if (!versao) montar(); if (aberto.versao !== versao) aberto = { versao, dados: JSON.parse(texto) }; return { completa: true, versao, dados: aberto.dados }; }
-  /** o que a Ordem de descarga usa (linhas, saídas, horários ideais, embarques e grupos), para o Plano de docas: nenhuma leitura a mais no JMS */
+  /** o que a Composição do recebimento usa (linhas, saídas, horários ideais, embarques e grupos), para o Plano de docas: nenhuma leitura a mais no JMS */
   let daOrdem = { versao: '', dados: null }; function ordemDeAgora() { const x = leitura('ordem', null); if (!x.completa) return x; if (!ordem.versao) montarOrdem(); if (daOrdem.versao !== ordem.versao) daOrdem = { versao: ordem.versao, dados: JSON.parse(ordem.texto) }; return { completa: true, versao: ordem.versao, dados: daOrdem.dados }; }
   const bipou = (b, desde) => (recebidos ? recebidos.bipou(b, desde) : '');
-  return { tratar, recomecar, jaEstavam, bipou, vigiar, leituraDeAgora, ordemDeAgora };
+  /** os descarregados que a TV conta hoje e ontem: o Expedido confere cada um deles, e a TV mostra o número dele (naoChegou) */
+  function descarregados() { if (!fontes.jms.em) return []; if (!versao) montar(); const agora = agoraBR(), hoje = R.diaOp(agora), dias = [hoje, R.somaDia(hoje, -1)]; return R.juntar(JSON.parse(texto), agora).filter((v) => ID.test(v.id) && R.acabou(v) && dias.some((d) => R.pertence(v, d, 'DIA', hoje))).map((v) => v.id); }
+  return { atualizar: montar, descarregados, tratar, recomecar, jaEstavam, bipou, vigiar, leituraDeAgora, ordemDeAgora };
 }
 
 module.exports = { criarTv };

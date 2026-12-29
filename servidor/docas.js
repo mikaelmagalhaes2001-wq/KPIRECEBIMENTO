@@ -1,5 +1,5 @@
 'use strict';
-/* REGRA DOS GRUPOS DE EMBARQUE: base -> grupo -> número da doca. É a única coisa que não vem do JMS na Ordem de descarga (pedido da operação em 25/12/2026): horário, linha, viagem e
+/* REGRA DOS GRUPOS DE EMBARQUE: base -> grupo -> número da doca. É a única coisa que não vem do JMS na Composição do recebimento (pedido da operação em 25/12/2026): horário, linha, viagem e
    caminho são dele (prazos.js, saidas.js), e quando ele leva a base por outro grupo vale ele. Horário do arquivo não sai daqui.
    Vale a regra corrigida que a operação mandou em 25/12/2026 (plano.js, cifrada); a do Feishu (somente leitura) só completa base que falte nela.
    O endereço fica cifrado com o App Secret, que só existe no servidor; FEISHU_DOCAS (opcional) troca por outro. */

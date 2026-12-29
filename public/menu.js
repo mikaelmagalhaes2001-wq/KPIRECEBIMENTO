@@ -13,7 +13,7 @@
     ['/gestao-recebimento/', 'Gestão do Recebimento', 'gestao'],
     [TV + '?mapa', 'Mapa de veículos', 'mapa'],
     [TV + 'etiquetas.html', 'Fila do pátio', 'fila'],
-    ['/ordem-descarga/', 'Ordem de descarga', 'ordem'],
+    ['/ordem-descarga/', 'Composição do recebimento', 'ordem'],
     'Expedição',
     ['/prazo-sc-sc/', 'Prazo SC-SC', 'scsc'],
     ['/prazo-sc-hub/', 'Prazo SC-HUB', 'schub'],

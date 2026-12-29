@@ -52,7 +52,7 @@ function bipes(v, ms) {
   return l;
 }
 
-// ---------- o que sai do CGE, para a Ordem de descarga ----------
+// ---------- o que sai do CGE, para a Composição do recebimento ----------
 /* m = minutos a partir de agora em que a linha sai. v: a viagem do dia: undefined = ainda não criada | número = minutos de diferença para o cadastro | 'cancelada' | 'saiu'. dias/fim/off = linha que não vale hoje */
 const LINHAS = [
   { n: 'CGE-TFL-2200', para: 'DC TFL 001', m: 150, v: 0 }, { n: 'CGE-GVR-1900', para: 'DC GVR', m: 200, v: 30 }, { n: 'CGE-IPN-0000', para: 'DC IPN 001-MG', m: 260 }, { n: 'CGE-VAG-2000', para: 'VAG -MG', m: -90 },

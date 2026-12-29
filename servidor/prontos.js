@@ -63,23 +63,29 @@ function criarKpi(op) {
   };
 }
 
-/** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, relogio? } */
+/** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, daTv()? -> IDs dos veículos que a TV conta como descarregados, relogio? } */
 function criarExp(op) {
-  const agora = op.relogio || Date.now, serie = agora().toString(36), bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], conferiu = 0;
+  const agora = op.relogio || Date.now, serie = agora().toString(36), bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {};
   const br = () => E.agoraBR(agora()), api = (c, rota, { q, corpo } = {}) => op.api(c, corpo || q), V = (id) => bau.ler('v:' + id);
   const com = (t, m) => E.comPlanilha(E.daPlanilha(Object.assign({}, t, { enc: 0 }), m.get(t.id.toUpperCase())), br());
   return {
     async volta() {
-      const cal = br().slice(0, 10), h = E.diaOp(br()), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(m.get(v.id.toUpperCase()));
-      const peso = new Map(lista.map((v) => [v.id, E.prioridade(v, h, h, h)])), fila = lista.filter((v) => { const t = V(v.id); return peso.get(v.id) !== null && E.precisaReler(t && com(t, m), v, br()); }).sort((a, b) => peso.get(a.id) - peso.get(b.id)), primeiras = fila.filter((v) => peso.get(v.id) < 3).length; ids = lista.map((v) => v.id);
+      const cal = br().slice(0, 10), h = E.diaOp(br()), daTv = new Set(op.daTv ? op.daTv() : []), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(m.get(v.id.toUpperCase()));
+      const peso = new Map(lista.map((v) => [v.id, E.prioridade(v, h, h, h) ?? (daTv.has(v.id) ? 3 : null)])), fila = lista.filter((v) => { const t = V(v.id); return peso.get(v.id) !== null && E.precisaReler(t && com(t, m), v, br()); }).sort((a, b) => peso.get(a.id) - peso.get(b.id)), primeiras = fila.filter((v) => peso.get(v.id) < 3).length; ids = lista.map((v) => v.id);
       if (!em) { listou = true; lidas = [0, Math.max(1, primeiras)]; }
       const vivos = new Set(ids); for (const k of bau.chaves()) if (!vivos.has(k.slice(2))) { bau.tirar(k); sabe.delete(k.slice(2)); } for (const k in prazo) if (!vivos.has(k.split('|')[0]) && prazo[k].em < E.somaDia(cal, -8)) delete prazo[k];
       const falhas = await emFila(fila, 3, async (v) => { const t = await E.ler(api, v, V(v.id)); bau.por('v:' + v.id, t); for (const x of E.linhas([com(t, m)], br())) if (x.sit.fase === 'vencido' && !prazo[x.chave]) prazo[x.chave] = { em: t.lidoEm, itens: x.g.itens }; if (peso.get(v.id) < 3 && !em) lidas[0]++; });
       const viagens = ids.map(V).filter(Boolean).map((t) => com(t, m)).map((t) => E.recorte(t, h, h, h)).filter(Boolean);
-      if (op.bipou) for (const t of viagens) { const c = sabe.get(t.id); if (c && E.apareceu(t, c, op.bipou)) bau.por('c:' + t.id, c); }
-      const ruins = await E.conferir({ viagens, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [Math.max(0, Math.max(confere[1], n) - n), Math.max(confere[1], n)]; } }); confere = [0, 0];
-      faltas = falhas + ruins; em = conferiu = agora(); return !faltas;
+      // o dia da TV começa às 22h e o daqui às 06h: os da madrugada e os de ontem também são conferidos, depois dos de hoje, para a TV mostrar o mesmo número (29/12/2026)
+      const outras = ids.filter((id) => daTv.has(id)).map(V).filter(Boolean).map((t) => com(t, m)).map((t) => Object.assign(t, { pernas: t.pernas.filter((p) => p.dir === 'chega') }));
+      if (op.bipou) for (const t of [...viagens, ...outras]) { const c = sabe.get(t.id); if (c && E.apareceu(t, c, op.bipou)) bau.por('c:' + t.id, c); }
+      const conferir = (l) => E.conferir({ viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: op.chegou, avancou: (n) => { confere = [Math.max(0, Math.max(confere[1], n) - n), Math.max(confere[1], n)]; } });
+      faltas = falhas + await conferir(viagens); confere = [0, 0]; em = agora(); const ruins = await conferir(outras); confere = [0, 0]; faltas += ruins;
+      const r = {}; for (const x of outras) { const t = E.comConferencia(x, sabe.get(x.id)), c = t.pernas.length && E.conta(t, t.pernas[0], br()); if (c && !c.aberto && !c.sem) r[t.id] = [c.falta - c.semVer, c.achadas, c.semVer]; } tv = r;
+      return !faltas;
     },
+    /** dos veículos que a TV conta: { ID: [expedidos e não chegaram, chegaram por outro bipe, ainda sem resposta do JMS] }. Quem não está aqui ainda não foi conferido */
+    paraTv: () => tv,
     /** gzip da resposta, montado com as partes que já estavam comprimidas */
     gz(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, desde = cheio ? 0 : marca.ate, pronta = em > 0, d = bau.desde(desde, () => false); return juntar([parte(`{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":[`), ...(pronta ? bau.partes(desde) : []), parte(`],"fora":${JSON.stringify(d.fora)}}`)]); },
     pronta: () => em > 0, estado: () => `${em}|${bau.ultima()}`

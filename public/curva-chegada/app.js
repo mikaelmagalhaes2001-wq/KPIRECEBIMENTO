@@ -45,7 +45,7 @@
     }
     em = Math.min(...ems); perdidas = [...new Set(falhou)]; return true;
   }
-  /** em qual embarque vai cada base: a regra da Ordem de descarga, com o que o JMS diz agora. Enquanto não vem, nada que dependa dela aparece */
+  /** em qual embarque vai cada base: a regra da Composição do recebimento, com o que o JMS diz agora. Enquanto não vem, nada que dependa dela aparece */
   async function lerGrupos() {
     if (lendoG || T.estado() !== 'ok' || Date.now() - gruposEm < 3 * MIN) return; lendoG = true;
     try { for (;;) { const j = await pedir('/api/tv/grupos'); if (j.pronta) { grupo = C.agrupador(window.ORDEM, j.ordem, agoraBR()); gruposEm = Date.now(); andouG = null; grupos = [...new Set(Object.keys((j.ordem.docas || {}).grupos || {}))].sort((a, b) => a.localeCompare(b, 'pt-BR')); desenhar(); lerCargas(); return; } andouG = j; if (!grupo) desenhar(); await dormir(j.erro ? 5e3 : 1500); } }
