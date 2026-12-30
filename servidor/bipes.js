@@ -249,7 +249,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500, calma = () => 1)
     /** a fila de pedidos agora, só em quantidades: em andamento, de quantos, esperando do dia ao vivo, esperando por trás, quantos já saíram, parados do piso já olhados nesta volta, de quantos, e fichas guardadas */
     ritmo: () => [ativos, limite, frente.length + fila.length, fundo.length, feitos, piso.i, piso.l.length, fichas.size],
     /** os pacotes que a viagem mostra sem descarga chegaram mesmo assim? (chegou.js). porTras = a procura do próprio servidor: são centenas de pedidos, e o bloco de bipes de agora ficou 5 min atrás deles (29/12/2026) */
-    chegou: (api, base, lista, porTras) => conferir((tipo, l, p, size) => pedirPagina(porTras ? semPressa(api) : api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p, size), bilNos: l, billType: 1 }), base, lista),
+    chegou: (api, base, lista, porTras, antigo) => conferir((tipo, l, p, size) => pedirPagina(porTras ? semPressa(api) : api, { ...corpoDe(tipo, msBR(agoraBR().slice(0, 10) + ' 00:00:00'), msBR(agoraBR()) + 1000, p, size), bilNos: l, billType: 1 }), base, lista, antigo),
     /** muitos blocos numa resposta só, do que já está na memória (28/12/2026: um aparelho novo fazia 1.095 pedidos). pede = [[tipo, início, total que a página já tem ou -1]]. Cada um sai como sairia sozinho em ler();
         Bloco lido inteiro mais de 3 min depois de acabar sai da memória: o servidor o confere a cada 5 min, e o bipe chega ao JMS em até 2 min (7.166 bipes de 27/12/2026: o mais atrasado, 2,1 min).
         null = não está aqui ou ainda pode ter mudado: a página pede esse sozinho, e aí o JMS é perguntado */

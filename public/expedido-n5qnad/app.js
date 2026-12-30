@@ -107,7 +107,9 @@
   /** hoje vem pronto do servidor, que lê para todos a cada 30 segundos (as remessas que faltam já procuradas). Outro período, ou sem o servidor, é lido por esta página */
   async function doServidor() {
     if (soTotais()) {   // os totais de cada veículo já contados, em poucos KB. As listas são 4 MB, e cada veículo relido mandava a dele de novo: agora só vem a de quem alguém abre (30/12/2026)
-      const x = await window.Prontos.leve(); if (x && x.espera) return primeiraLeitura(x.j);
+      const x = await (ehHoje() ? window.Prontos.leve() : window.Prontos.leve($('de').value, $('ate').value)); if (x && x.espera) { S.semLeve = 0; return primeiraLeitura(x.j); }
+      if (!x && (S.semLeve = (S.semLeve || 0) + 1) < 6) { S.msg = 'o servidor não respondeu; tento de novo'; return 'espera'; }   // as listas inteiras são 4 MB: só se ele não responder mesmo
+      S.semLeve = 0;
       if (x && x.v) { const era = S.leve || new Map(); S.leve = x.v; doDia(x.j); await Promise.all([...S.abertos].filter((id) => JSON.stringify(era.get(id)) !== JSON.stringify(x.v.get(id))).map((id) => abrirLista(id).catch(() => {}))); if (S.vendo && $('ver').open) ver(S.vendo); await procurar(true); return 'leve'; }
     }
     await comGuardado(); const o = { v: S.cache, sabe: S.sabe, prazo: S.prazo, marca: S.marca }, x = await window.Prontos.exp(o); if (!x) { S.leve = null; return ''; } S.marca = o.marca; if (x.espera) return primeiraLeitura(x.j); S.leve = null;
@@ -117,7 +119,9 @@
   /** o servidor ainda está na primeira leitura: mostra o andamento dele */
   function primeiraLeitura({ listou, lidas: [f, n], confere: [falta, tot] }) { S.listou = listou; S.leu = listou ? chaveTela() : ''; S.totVeic = n; S.novos = new Set(Array(n - f).keys()); S.totRem = tot; S.conferindo = falta; return 'espera'; }
   /** a tela de hoje vive dos totais, sem as listas. Os pacotes que este aparelho desconsiderou, o servidor desconta; se forem demais para uma pergunta, vêm as listas inteiras */
-  const codigo = () => { const q = $('busca').value.trim().toUpperCase(); return /^(BR)?\d{7,20}$/.test(q) ? q : ''; }, soTotais = () => $('de').value === hoje() && $('ate').value === hoje() && window.Prontos.meus().length <= 200;
+  const codigo = () => { const q = $('busca').value.trim().toUpperCase(); return /^(BR)?\d{7,20}$/.test(q) ? q : ''; }, ehHoje = () => $('de').value === hoje() && $('ate').value === hoje();
+  /** o servidor lê para todos até 16 dias seguidos, dos últimos 35 */
+  const soTotais = () => window.Prontos.meus().length <= 200 && $('ate').value <= hoje() && E.somaDia($('de').value, 16) > $('ate').value && $('de').value >= E.somaDia(hoje(), -35);
   const aberto = () => String(S.vendo || '').split('|')[0];
   /** as remessas de um veículo, do servidor; ele passa a ser mostrado por elas */
   async function abrirLista(id) { if (S.leve && S.leve.has(id)) { if (!(await window.Prontos.exp1({ v: S.cache, sabe: S.sabe, prazo: S.prazo }, id))) throw new Error('a lista deste veículo ainda não chegou; tente de novo em instantes'); S.abertos.add(id); } }
@@ -126,7 +130,7 @@
   /** remessa ou lote no campo de busca: o servidor diz em que veículos está, e só a lista deles vem */
   async function procurar(deNovo) {
     const q = codigo(); if (!S.leve || !q) { if (S.acha.q) { S.acha = { q: '', ids: [] }; fecharListas(); } return; } if (!deNovo && S.acha.q === q) return;
-    const l = await window.Prontos.acha(q); if (!l || q !== codigo()) return; const ids = l.slice(0, 12); await Promise.all(ids.filter((id) => !S.abertos.has(id)).map((id) => abrirLista(id).catch(() => {}))); if (q !== codigo()) return; S.acha = { q, ids }; fecharListas(); if (S.aba !== 'painel' && S.aba !== 'tv') lista();
+    const l = await (ehHoje() ? window.Prontos.acha(q) : window.Prontos.acha(q, $('de').value, $('ate').value)); if (!l || q !== codigo()) return; const ids = l.slice(0, 12); await Promise.all(ids.filter((id) => !S.abertos.has(id)).map((id) => abrirLista(id).catch(() => {}))); if (q !== codigo()) return; S.acha = { q, ids }; fecharListas(); if (S.aba !== 'painel' && S.aba !== 'tv') lista();
   }
   /** as listas de todos os que têm falta, para a planilha: três por vez */
   async function abrirListas() { const fila = [...new Set(['chega', 'sai'].flatMap((d) => veiculos(d)).filter((v) => v.t.leve && v.c.falta).map((v) => v.t.id))]; await Promise.all([1, 2, 3].map(async () => { while (fila.length) await abrirLista(fila.shift()); })); }
@@ -651,6 +655,6 @@
     $('busca').value = new URLSearchParams(location.search).get('busca') || ''; diaAtual(); await comGuardado(); botaoVoz(); await botaoToken(); desenhar();
     if (!(await salvo())) { $('token').classList.add('falta'); }   // quem pede na entrada é o menu
     ler();
-    setInterval(() => { if (!S.lendo && Date.now() - S.lidoEm >= (soTotais() ? CICLO : S.aba === 'tv' ? 2 * CICLO : 10 * CICLO)) ler(); else if (!S.lendo) desenhar(); }, 15e3);   // hoje, a cada 30 s; dia que já passou, lido inteiro por esta página, a cada 5 min (o botão Atualizar lê na hora)
+    setInterval(() => { if (!S.lendo && Date.now() - S.lidoEm >= (ehHoje() || (soTotais() && $('ate').value >= hoje()) ? CICLO : S.aba === 'tv' ? 2 * CICLO : 10 * CICLO)) ler(); else if (!S.lendo) desenhar(); }, 15e3);   // período que chega até hoje, a cada 30 s; só com dias que já passaram, a cada 5 min (o botão Atualizar lê na hora)
   })();
 })();

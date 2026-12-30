@@ -8,7 +8,7 @@
   async function pegar(nome, versao, marca, mais = '') {
     const tk = (root.TokenJms.ler() || {}).valor; if (!tk) return null; let r, j; const m = marca || {};
     try { r = await fetch(`/api/pronto/${nome}?desde=${m.ate || 0}&serie=${encodeURIComponent(m.serie || '')}${mais}`, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(90e3), headers: { authToken: tk } }); if (r.status === 401) { root.TokenJms.recusado(); return null; } if (!r.ok) return null; j = await r.json(); } catch (_) { return null; }
-    root.TokenJms.valeu(tk); if (j.versao !== versao) return null; if (!j.pronta) { desde[nome] = desde[nome] || Date.now(); return Date.now() - desde[nome] < ESPERA ? { espera: true, j } : null; } delete desde[nome]; return { j, marca: { serie: j.serie, ate: j.ate } };
+    root.TokenJms.valeu(tk); if (j.versao !== versao) return null; const n = nome + mais; if (!j.pronta) { const a = JSON.stringify([j.listou, j.lidas, j.confere]), d = desde[n]; if (!d || d.a !== a) desde[n] = { a, em: Date.now() }; return Date.now() - desde[n].em < ESPERA ? { espera: true, j } : null; } delete desde[n]; return { j, marca: { serie: j.serie, ate: j.ate } };
   }
   const A = () => root.ANREC;
   root.Prontos = {
@@ -22,12 +22,12 @@
     },
     /** KPI só com o que o Início mostra: as viagens de hoje e as que ainda correm. Nada é guardado no aparelho */
     async kpiLeve(o) { const x = await pegar('kpi', A().VERSAO, null, '&leve=1'); if (!x || x.espera) return x; const m = (c) => new Map(x.j.leve.filter((p) => p[0][0] === c).map(([k, v]) => [k.slice(2), v])); o.v = m('v'); o.t = m('t'); return x; },
-    /** Expedido com as remessas só contadas: { j, v: Map id -> viagem }, uns 10 KB. Nada é guardado no aparelho */
-    async leve() { const E = root.ENC, meus = this.meus(), x = await pegar('exp', E.VERSAO, null, '&leve=1' + (meus.length ? '&meus=' + meus.join() : '')); return !x || x.espera ? x : { j: x.j, v: new Map(x.j.leve.map((t) => [t.id, E.daLeve(t)])) }; },
+    /** Expedido com as remessas só contadas: { j, v: Map id -> viagem }, uns 10 KB. de, ate = outros dias (servidor/periodos.js); sem eles, hoje. Nada é guardado no aparelho */
+    async leve(de = '', ate = '') { const E = root.ENC, meus = this.meus(), x = await pegar('exp', E.VERSAO, null, '&leve=1' + (de ? `&de=${de}&ate=${ate}` : '') + (meus.length ? '&meus=' + meus.join() : '')); return !x || x.espera ? x : { j: x.j, v: new Map(x.j.leve.map((t) => [t.id, E.daLeve(t)])) }; },
     /** pacotes desconsiderados só neste aparelho: o servidor desconta na conta que manda para ele */
     meus: () => (root.Expurgo ? [...root.Expurgo.todos().values()].filter((x) => x.fonte === 'aparelho' && x.tipo === 'pacote').map((x) => x.item) : []),
     /** em que veículos está uma remessa ou um lote: [IDs], ou null se o servidor não respondeu */
-    async acha(q) { const tk = (root.TokenJms.ler() || {}).valor; if (!tk) return null; try { const r = await fetch('/api/pronto/exp?acha=' + encodeURIComponent(q), { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(90e3), headers: { authToken: tk } }); return r.ok ? (await r.json()).ids : null; } catch (_) { return null; } },
+    async acha(q, de = '', ate = '') { const tk = (root.TokenJms.ler() || {}).valor; if (!tk) return null; try { const r = await fetch('/api/pronto/exp?acha=' + encodeURIComponent(q) + (de ? `&de=${de}&ate=${ate}` : ''), { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(90e3), headers: { authToken: tk } }); return r.ok ? (await r.json()).ids : null; } catch (_) { return null; } },
     /** Expedido: as remessas de um veículo só, em o.v, o.sabe e o.prazo. false = o servidor não o tem */
     async exp1(o, id) {
       const tk = (root.TokenJms.ler() || {}).valor; if (!tk) return false; const r = await fetch('/api/pronto/exp?so=' + encodeURIComponent(id), { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(90e3), headers: { authToken: tk } }); if (!r.ok) return false;

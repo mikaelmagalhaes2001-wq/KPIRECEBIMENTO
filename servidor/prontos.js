@@ -5,7 +5,7 @@
 const { createHash } = require('node:crypto'), A = require('../public/analiserecebcore.js'), E = require('../public/expedido-n5qnad/core.js'), { linha } = require('./curva.js'), { parte, juntar } = require('./pedacos.js'), VIRGULA = parte(',');
 const MIN = 60e3, JUNTAS = 5, IDS_TECHIS = 40, MESES = 3, SEMANA = 7;
 
-const { solto, emPedacos } = require('./passagem.js');
+const { solto, emPedacos } = require('./passagem.js'), { criarPeriodos } = require('./periodos.js');
 /** f em cada item, n por vez. Token recusado para tudo; outro erro conta como falha e segue */
 async function emFila(l, n, f) { let i = 0, falhas = 0; await Promise.all(Array.from({ length: Math.min(n, l.length) }, async () => { while (i < l.length) { const x = l[i++]; try { await f(x); } catch (e) { if (e.status === 401) { i = l.length; throw e; } falhas++; } } })); return falhas; }
 
@@ -100,6 +100,8 @@ function criarExp(op) {
     }
     posto = `${L.versao()}|${L.orfas()}|${bau.ultima()}`;
   }
+  /* os outros dias: periodos.js */
+  const outros = criarPeriodos({ api, planilha: op.planilha, chegou: op.chegou, relogio: agora, calma: op.calma, fora: op.fora, com, hoje: { ler: V, sabe, por(id, t, c) { if (t) bau.por('v:' + id, t); if (c) bau.por('c:' + id, c); } } });
   const lanc = () => JSON.stringify(op.lancados ? op.lancados.andamento() : null);
   return {
     async volta() {
@@ -120,25 +122,27 @@ function criarExp(op) {
       // Até a primeira acabar, nada é entregue; ela entra na fila do dia de hoje, e as seguintes na de trás
       const procurar = async () => { try { const a = await conferir(viagens); if (!em) em = agora(); confere = [0, 0]; ruins = a + await conferir(outras); paraTv(); } finally { confere = [0, 0]; } };
       if (em) { em = agora(); paraTv(); } if (!procura) procura = procurar().catch(() => { ruins = 1; }).finally(() => { procura = null; });
-      faltas = falhas + ruins; if (!em) { await Promise.race([procura, new Promise((ok) => setImmediate(ok))]); if (!em) return false; } return !faltas;
+      faltas = falhas + ruins; if (!em) { await Promise.race([procura, new Promise((ok) => setImmediate(ok))]); if (!em) return false; } if (!faltas) outros.adiantar(); return !faltas;
     },
     /** dos veículos que a TV conta: { ID: [expedidos e não chegaram, chegaram por outro bipe, ainda sem resposta do JMS] }. Quem não está aqui ainda não foi conferido */
     paraTv: () => tv,
     /** os mesmos veículos com as remessas só contadas: a primeira tela, em poucos KB. O que já foi desconsiderado na planilha (op.fora) sai aqui */
-    leve(meus = []) {   // meus = os pacotes desconsiderados só naquele aparelho
+    leve(meus = [], de = '', ate = '') {   // meus = os pacotes desconsiderados só naquele aparelho; de, ate = outros dias: vêm os veículos deles e os de hoje, por causa dos alertas
+      const p = de && em ? outros.olhar(de, ate) : null; if (de && em && !p) return null;
       const fora = (op.fora ? op.fora() : []).concat(meus), pronta = em > 0, k = `${em}|${bau.ultima()}|${fora.join()}`, qual = meus.join(); let curto = curtos.get(qual) || {}; if (pronta && curto.k !== k) { const s = new Set(fora.map((x) => String(x).trim().toUpperCase())); curto = { k }; curtos.delete(qual); curtos.set(qual, curto); if (curtos.size > 5) curtos.delete(curtos.keys().next().value); curto.l = JSON.stringify(ids.map((id) => V(id) && E.leve(V(id), sabe.get(id), (x) => s.has(x))).filter(Boolean)); }
-      return `{"serie":"${serie}","versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"lanc":${lanc()},"ids":${JSON.stringify(ids)},"leve":${pronta ? curto.l : '[]'}}`;
+      const veio = pronta && (!p || p.em > 0), so = p && veio ? outros.leves(p, fora) : [], l = !veio ? '[]' : so.length ? curto.l.slice(0, -1) + (curto.l.length > 2 ? ',' : '') + so.join() + ']' : curto.l, todos = p ? [...new Set([...ids, ...p.ids])] : ids, x = p || { em, faltas, listou, lidas, confere };
+      return `{"serie":"${serie}","versao":${E.VERSAO},"pronta":${veio},"em":${p && ate >= E.diaOp(br()) && !p.velho() ? em : x.em},"faltas":${x.faltas},"listou":${x.listou},"lidas":${JSON.stringify(veio ? [1, 1] : x.lidas)},"confere":${JSON.stringify(x.confere)},"lanc":${lanc()},"ids":${JSON.stringify(todos)},"leve":${l}}`;
     },
     /** as remessas de um veículo só, para quem abre a lista dele ou o exporta: { m, prazo } */
-    um(id) { if (!em || !V(id)) return null; const c = bau.ler('c:' + id); return JSON.stringify({ m: [['v:' + id, V(id)], ...(c ? [['c:' + id, c]] : [])], prazo: Object.fromEntries(Object.entries(prazo).filter(([k]) => k.split('|')[0] === id)) }); },
+    um(id) { if (!em) return null; if (!V(id)) { const g = outros.um(id); return g && JSON.stringify({ m: [['v:' + id, g[0]], ...(g[1] ? [['c:' + id, g[1]]] : [])], prazo: {} }); } const c = bau.ler('c:' + id); return JSON.stringify({ m: [['v:' + id, V(id)], ...(c ? [['c:' + id, c]] : [])], prazo: Object.fromEntries(Object.entries(prazo).filter(([k]) => k.split('|')[0] === id)) }); },
     /** em que viagens está esta remessa ou este lote */
-    acha(q) { const t = q.toUpperCase(); return JSON.stringify({ ids: em ? ids.filter((id) => { const v = V(id); return v && v.pernas.some((p) => p.grupos.some((g) => g.itens.some((i) => i[0].includes(t) || i[1].includes(t)))); }) : [] }); },
+    acha(q, de = '', ate = '') { const t = q.toUpperCase(); return JSON.stringify({ ids: em ? ids.filter((id) => { const v = V(id); return v && v.pernas.some((p) => p.grupos.some((g) => g.itens.some((i) => i[0].includes(t) || i[1].includes(t)))); }).concat(de ? outros.acha(t, de, ate).filter((id) => !V(id)) : []) : [] }); },
     /** gzip da resposta, montado com as partes que já estavam comprimidas */
     gz(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, desde = cheio ? 0 : marca.ate, pronta = em > 0, d = bau.desde(desde, () => false); return juntar([parte(`{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"lanc":${lanc()},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":[`), ...(pronta ? bau.partes(desde) : []), parte(`],"fora":${JSON.stringify(d.fora)}}`)]); },
     /* passagem.js. sabe e o baú guardam o mesmo objeto da conferência: vai uma vez só */
-    *sair() { if (!em) return; for (const x of bau.sair()) yield { bau: x }; yield { sabe: [...sabe.keys()], prazo, ids, em, faltas, listou, tv, serie }; },
-    entrar(x) { if (x.bau) return bau.entrar(x.bau); for (const id of x.sabe) { const c = bau.ler('c:' + id); if (c) sabe.set(id, c); } Object.assign(prazo, x.prazo); ({ ids, em, faltas, listou, tv, serie } = x); },
-    pronta: () => em > 0, estado: () => `${em}|${bau.ultima()}`
+    *sair() { if (!em) return; for (const x of bau.sair()) yield { bau: x }; yield { sabe: [...sabe.keys()], prazo, ids, em, faltas, listou, tv, serie }; for (const x of outros.sair()) yield { outros: x }; },
+    entrar(x) { if (x.bau) return bau.entrar(x.bau); if (x.outros) return outros.entrar(x.outros); for (const id of x.sabe) { const c = bau.ler('c:' + id); if (c) sabe.set(id, c); } Object.assign(prazo, x.prazo); ({ ids, em, faltas, listou, tv, serie } = x); },
+    pronta: () => em > 0, estado: () => `${em}|${bau.ultima()}`, periodos: outros.medida
   };
 }
 module.exports = { criarKpi, criarExp, criarBau };

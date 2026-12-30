@@ -48,6 +48,7 @@
       let t = await r.text(); const pedaco = !!r.headers.get('x-dif'); if (pedaco) { try { t = g && g.h === h.get('x-tenho') ? montar(g.t, JSON.parse(t)) : ''; } catch (_) { t = ''; } if (resumo(t) !== r.headers.get('x-dif')) { tenho.delete(k); h.set('x-tenho', '-'); const de = await direto(alvo, { ...op, headers: h }); if (!de.ok) return de; t = await de.text(); } }
       /* a TV e a Composição não repetem a parte que não mudou: a resposta curta não toma o lugar da inteira, ou a próxima inteira viria toda de novo */
       if (t.length >= MIN && !(pedaco && g && t.length < 0.8 * g.t.length)) { tenho.delete(k); tenho.set(k, { t, h: resumo(t) }); let soma = 0; for (const [x, y] of [...tenho].reverse()) { soma += y.t.length; if (soma > 24e6) tenho.delete(x); } }
+      if (t.slice(0, 400).includes('"pronta":false')) ultima.delete(k);   // ainda lendo: a página acompanha o andamento sem esperar a vez
       return resposta(t);
     }
   }
