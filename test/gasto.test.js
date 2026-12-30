@@ -1,0 +1,44 @@
+'use strict';
+/* A trava da hospedagem (servidor/gasto.js): 5 GB por mês de tudo o que sai */
+const { test } = require('node:test'), assert = require('node:assert/strict'), http = require('node:http'), { criarGasto, medir, TETO } = require('../servidor/gasto.js'), { pedir } = require('../servidor/pedir.js');
+const MB = 1e6, DIA = 864e5, em = (s) => Date.parse(s + 'Z');
+function mundo(inicio, mais = {}) { let t = em(inicio); const g = criarGasto({ relogio: () => t, rede: () => null, segredo: 's', ...mais }); return { g, anda: (ms) => { t += ms; }, hora: () => t, vai: (s) => { t = em(s); } }; }
+
+test('o mês inteiro, com gente demais ou de menos: o ritmo se ajusta sozinho e o total nunca chega aos 5 GB', () => {
+  for (const [porDia, fixo] of [[100, 0], [330, 0], [1500, 0], [5000, 0], [330, 60]]) {   // MB por dia no ritmo normal; fixo = o que não diminui com a calma
+    const m = mundo('2027-01-01T00:00:00'); m.g.receber(['2027-01', 0, m.hora(), 'outro']); let normal = 0; const passo = 10 * 60e3;
+    for (let t = 0; t < 31 * DIA; t += passo) { const c = m.g.calma(); m.g.conta('jms', ((porDia / c + fixo) * MB * passo) / DIA); if (c === 1) normal++; m.anda(passo); if (t + passo < 31 * DIA) assert.ok(m.g.usado() < 4920 * MB, `${porDia} MB por dia: ${m.g.usado() / MB}`); }
+    if (porDia === 100) assert.equal(normal, 31 * 144, 'dentro da linha, sempre no ritmo normal'); assert.equal(m.g.usado(), 0, 'virou o mês: a conta recomeça'); assert.equal(m.g.calma(), 1);
+  }
+});
+test('passou da linha do mês: lê mais devagar aos poucos; perto do fim do limite, quase para', () => {
+  const m = mundo('2027-02-15T00:00:00'); m.g.receber(['2027-02', TETO / 2, m.hora(), 'outro']); m.g.conta('jms', 100 * MB); assert.equal(m.g.calma(), 1); m.g.conta('jms', 60 * MB); assert.ok(Math.abs(m.g.calma() - 2) < 0.01); m.g.conta('jms', 120 * MB); assert.ok(Math.abs(m.g.calma() - 8) < 0.01); m.g.conta('jms', 1000 * MB); assert.equal(m.g.calma(), 64);
+});
+test('a conta passa de um servidor para o outro e volta no cookie do aparelho; sem notícia, supõe o ritmo do teto', () => {
+  const a = mundo('2027-03-10T00:00:00'); a.g.receber(['2027-03', 500 * MB, a.hora(), 'x']); a.g.conta('jms', 50 * MB); const b = mundo('2027-03-10T00:00:00'), linha = (TETO * 9) / 31; assert.ok(Math.abs(b.g.usado() - linha) < MB, 'ninguém contou: a linha do mês'); b.g.receber(a.g.copia()); assert.equal(Math.round(b.g.usado() / MB), 550); b.g.conta('techis', 5 * MB); assert.equal(Math.round(b.g.usado() / MB), 555);
+  b.g.receber(['2027-03', 900 * MB, b.hora() - DIA, 'velho']); assert.equal(Math.round(b.g.usado() / MB), 555, 'notícia mais velha não vale'); b.g.receber(b.g.copia()); assert.equal(Math.round(b.g.usado() / MB), 555, 'nem a dele mesmo'); b.g.receber(['2027-02', 4000 * MB, b.hora(), 'y']); assert.equal(Math.round(b.g.usado() / MB), 555, 'nem a de outro mês');
+  const ck = a.g.levar({ headers: {} }); assert.match(ck, /^gasto=2027-03\.550000000\.\d+\.[0-9a-f]{12}\.[0-9a-f]{24}; Path=\/api; HttpOnly; SameSite=Strict/); const req = { headers: { cookie: 'x=1; ' + ck.split(';')[0] } }; assert.equal(a.g.levar(req), '', 'uma vez por hora'); a.anda(61 * 60e3); assert.match(a.g.levar(req), /^gasto=/);
+  const c = mundo('2027-03-11T00:00:00'); c.g.abrir({ headers: { cookie: ck.split(';')[0].replace('550000000', '000000001') } }); assert.equal(c.g.ver().sabe, false, 'conta mexida não entra'); c.g.abrir(req); assert.equal(c.g.ver().sabe, true); assert.ok(Math.abs(c.g.usado() / MB - 550 - TETO / MB / 31) < 1, 'do dia que ninguém contou, o ritmo do teto');
+});
+test('a placa de rede é a conta completa, mas a de uma máquina dividida com outros não serve', () => {
+  let rede = 1e9; const m = mundo('2027-03-10T00:00:00', { rede: () => rede }); m.g.receber(['2027-03', 0, m.hora(), 'x']); m.g.conta('jms', 100 * MB); rede += 115 * MB; m.anda(6e3); assert.equal(Math.round(m.g.usado() / MB), 115); rede += 5000 * MB; m.anda(6e3); assert.equal(Math.round(m.g.usado() / MB), 100);
+});
+test('em dezembro de 2026 a conta começou com o aviso de 5 GB já dado: até a virada, lê com calma; fora da hospedagem não há limite', () => {
+  const m = mundo('2026-12-30T15:00:00'); assert.ok(Math.abs(m.g.calma() - 3) < 0.01); m.vai('2027-01-01T00:00:01'); assert.equal(m.g.calma(), 1); const l = mundo('2026-12-30T15:00:00', { ligada: false }); assert.equal(l.g.calma(), 1); assert.equal(l.g.levar({ headers: {} }), '');
+});
+test('conta o que sai de verdade: pedidos, fetch e respostas às páginas', async (T) => {
+  const g = criarGasto({ rede: () => null }), alvo = http.createServer((q, r) => { q.resume(); q.on('end', () => r.end('y'.repeat(5000))); }), srv = medir(g, http.createServer((q, r) => r.end('z'.repeat(300e3)))); for (const s of [alvo, srv]) await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); const por = () => g.ver().por, U = (s) => `http://127.0.0.1:${s.address().port}/`; T.after(() => { for (const s of [alvo, srv]) { s.closeAllConnections(); s.close(); } });
+  for (let i = 0; i < 40; i++) await pedir(U(alvo), { method: 'POST', body: 'a'.repeat(10e3) }); const x = por().outros; assert.ok(x > 0.42 && x < 0.55, 'pedidos: ' + x); await (await fetch(U(srv))).text(); await new Promise((ok) => setTimeout(ok, 30)); const y = por(); assert.ok(y.paginas >= 0.3 && y.paginas < 0.34, 'página: ' + y.paginas);
+  for (let i = 0; i < 40; i++) await (await fetch(U(alvo), { method: 'POST', body: 'a'.repeat(10e3) })).text(); const z = por().outros - x; assert.ok(z > 0.42 && z < 0.6, 'fetch: ' + z); 
+});
+
+test('presença: sem ninguém com página aberta tudo é lido três vezes mais devagar; quem chega acorda a leitura; só com a TV aberta, o que ela não mostra espera', () => {
+  const { criarPresenca } = require('../servidor/presenca.js'), { criarVigia } = require('../servidor/vigia.js'); let t = 1e9, c = 1, acordou = 0; const P = criarPresenca({ relogio: () => t, calma: () => c, acordar: () => { acordou++; } });
+  assert.deepEqual([P.fator(), P.fator(true)], [1, 1], 'ao ligar, ritmo normal'); t += 5 * 60e3; assert.deepEqual([P.fator(), P.fator(true)], [3, 3]); P.veio('/api/tv/estado'); assert.deepEqual([P.fator(), P.fator(true), acordou], [1, 3, 1]);
+  P.veio('/api/pronto/kpi'); P.veio('/api/pronto/kpi'); assert.deepEqual([P.fator(true), acordou], [1, 2], 'acorda uma vez só'); t += 5 * 60e3; c = 16; assert.equal(P.fator(), 1, 'com o mês apertado as páginas perguntam menos: espera mais por elas'); c = 1; assert.equal(P.fator(), 3);
+  assert.equal(criarPresenca({ ligada: false, relogio: () => (t += 1e9) }).fator(true), 1, 'fora da hospedagem não há limite');
+});
+test('vigia: quem chega depois de um tempo sem ninguém não espera o ritmo lento terminar', async () => {
+  const { criarVigia } = require('../servidor/vigia.js'); let t = 1e9, k = 3, n = 0; const V = criarVigia([{ nome: 'a', cada: 30e3, volta: async () => { n++; } }], { pode: () => true, relogio: () => t, calma: (x) => (assert.equal(x.nome, 'a'), k), descanso: 1 }), passa = () => new Promise((ok) => setImmediate(ok));
+  V.olhar(); await passa(); await passa(); t += 40e3; V.olhar(); await passa(); assert.equal(n, 1, 'sozinho: 90 s'); k = 1; V.acordar(); await passa(); await passa(); assert.equal(n, 2); t += 29e3; V.acordar(); assert.equal(n, 2, 'dentro do ritmo normal não repete');
+});

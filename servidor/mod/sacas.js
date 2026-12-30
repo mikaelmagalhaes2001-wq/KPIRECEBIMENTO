@@ -21,7 +21,7 @@ async function daData(api, dia, avisar) {
 const sacas = {
   nome: 'sacas', versao: 2, META, conta, linha, montou, listaDe, periodo: { max: 31, padrao: (h) => [somaDia(h, -6), h] }, nomes: { rafia: 'quem montou as ráfias', quem: 'quem montou cada saca' }, adiantar: ['rafia'],
   marca: async (api, dia) => (await Promise.all([somaDia(dia, -1), dia].map((d) => contar(api, 'sacas', corpo(d))))).join('|'),
-  async ler(api, dia, avisar) { const [de, ate] = janelaOp(dia), v = await daData(api, somaDia(dia, -1)), a = await daData(api, dia, avisar), l = [...v.l, ...a.l].filter((r) => r[1] >= de && r[1] <= ate).sort((x, y) => (x[1] < y[1] ? -1 : 1)); return { total: l.length, faltam: (v.faltam || 0) + (a.faltam || 0), l }; },
+  async ler(api, dia, avisar) { const [de, ate] = janelaOp(dia), v = await daData(api, somaDia(dia, -1)), a = await daData(api, dia, avisar), l = [...v.l, ...a.l].filter((r) => r[1] >= de && r[1] <= ate).sort((x, y) => (x[1] !== y[1] ? (x[1] < y[1] ? -1 : 1) : x[0] < y[0] ? -1 : 1)); return { total: l.length, faltam: (v.faltam || 0) + (a.faltam || 0), l }; },
   partes: {
     /** a ráfia não tem chip, e o registro de armazém só guarda as que têm: vale quem bipou os pacotes para dentro dela */
     async rafia(api, dia, avisar, ctx, d) { const L = listaDe(ctx.unidades, dia), l = d.l.filter((r) => !r[4] && (!L || L.has(r[2]))), o = {}; let n = 0;

@@ -3,20 +3,28 @@
    Recebimento = saiu do CGE (tem bipe de carregamento) e não tem bipe de descarga aqui. Expedição = foi descarregado aqui, apareceu depois em outra base e não tem bipe de carregamento.
    O total e a taxa são os do resumo do JMS; a lista é conferida contra ele. De onde veio, em que saca e em que viagem sai do histórico de bipes de cada pacote. */
 const { lerTudo, lerUma, contar, emFila, linhasDe, soCampos } = require('../relatorios.js'), { somaDia } = require('../../public/analiserecebcore.js'), { chegadas, pc, dom, LISTA } = require('./prazos.js'), { emOrdem } = require('../empate.js');
-const { CGE, SITE, REGIONAL, TS, txt, up, num, pt, turno, mins, soma, razao, mediana, ranking, br, dh, periodo, fmt, plural, historico, ehCarga, HORAS } = require('./comum.js');
-const META = 0.01, PORVEZ = 18, BIPE = ['scanDate', 'scanType', 'inputDept', 'transferCode', 'upOrNextStation', 'belongNo'], corpo = (dia) => ({ startTime: dia + ' 00:00:00', endTime: dia + ' 23:59:59', centerCode: SITE }), semana = { max: 31, padrao: (h) => [somaDia(h, -7), somaDia(h, -1)] };
+const { CGE, SITE, REGIONAL, TS, txt, up, num, pt, turno, mins, soma, razao, mediana, ranking, br, dh, periodo, fmt, plural, historico, ehCarga, HORAS } = require('./comum.js'), { lotePor } = require('../lote.js');
+const META = 0.01, BIPE = ['scanDate', 'scanType', 'inputDept', 'transferCode', 'upOrNextStation', 'belongNo'], corpo = (dia) => ({ startTime: dia + ' 00:00:00', endTime: dia + ' 23:59:59', centerCode: SITE }), semana = { max: 31, padrao: (h) => [somaDia(h, -7), somaDia(h, -1)] };
 const oficial = async (api, dia) => { const r = (await lerUma(api, 'faltaResumo', { ...corpo(dia), dateType: 'day', groupKey: 'centerCode' }))[0] || {}; if (!r.sumBillcode) return null; const rec = num(r.billcodeArrive), exp = num(r.billcodeOut), base = num(r.sumBillcode); return { base: base > rec + exp ? base : 0, rec, exp }; };   // base igual às faltas (visto num feriado): o JMS só publicou os sem bipe, e a % daria 100
 const marca = async (api, dia) => { const o = await oficial(api, dia); return o ? [o.base, o.rec, o.exp].join('|') : 'aberto'; };
 
 /** só os bipes de carregamento de cada pacote, em qualquer base (a tela de rastreio do JMS filtra por tipo): cabem três vezes mais pacotes por consulta */
+const cabe = lotePor(14);
 async function cargas(api, ids, avisar) {
-  const r = new Map(ids.map((b) => [b, []])), lotes = []; for (let i = 0; i < ids.length; i += PORVEZ) lotes.push(ids.slice(i, i + PORVEZ)); let feitos = 0; const pega = soCampos(BIPE);
+  const r = new Map(ids.map((b) => [b, []])), lotes = [], por = cabe(); for (let i = 0; i < ids.length; i += por) lotes.push(ids.slice(i, i + por)); let feitos = 0; const pega = soCampos(BIPE);
   const q = (l, n = 1) => ({ current: n, size: 100, startDates: '2020-01-01 00:00:00', endDates: '2099-12-31 23:59:59', scanSite: REGIONAL, scanType: '装车扫描', sortName: 'scanDate', sortOrder: 'asc', bilNos: l, billType: 1, sendSites: [], reachAddressList: [], querySub: '', countryId: '1' });
   async function traz(l) {
-    const a = await api('scanRecordQuery/listPage', q(l)) || {}, t = num(a.total); let regs = linhasDe(a); if (t > 100) { if (l.length > 1) { const m = l.length >> 1; await traz(l.slice(0, m)); return traz(l.slice(m)); } for (let p = 2; p <= Math.ceil(t / 100); p++) regs = regs.concat(linhasDe(await api('scanRecordQuery/listPage', q(l, p)))); }
+    const a = await api('scanRecordQuery/listPage', q(l)) || {}, t = num(a.total); cabe(l.length, t); let regs = linhasDe(a); if (t > 100) { if (l.length > 1) { const m = l.length >> 1; await traz(l.slice(0, m)); return traz(l.slice(m)); } for (let p = 2; p <= Math.ceil(t / 100); p++) regs = regs.concat(linhasDe(await api('scanRecordQuery/listPage', q(l, p)))); }
     for (const x of regs) { const g = r.get(txt(x.billNo)); if (g) g.push(pega(x)); } feitos += l.length; if (avisar) avisar(feitos, ids.length);
   }
   await emFila(lotes, 4, traz); for (const l of r.values()) l.sort(emOrdem); return r;
+}
+/** empate de hora sempre na mesma ordem: o JMS devolve a lista em ordem qualquer, e a mesma lista parecia outra a cada leitura */
+const porHoraEId = (x, y) => (x[1] !== y[1] ? (x[1] < y[1] ? -1 : 1) : x[0] < y[0] ? -1 : 1);
+/** a lista mudou: o que já se sabia dos pacotes que continuam nela (mesmo pacote, mesma hora) fica, e só os outros são procurados. antes = { d: a lista de antes, p: o que se leu dela } (modulos.js) */
+async function soNovos(d, antes, serve, buscar) {
+  const k = (r) => r[0] + '|' + r[1], sabe = new Map(); if (antes && antes.d.l.length === antes.p.l.length) antes.d.l.forEach((r, i) => { if (serve(antes.p.l[i])) sabe.set(k(r), antes.p.l[i]); });
+  const falta = d.l.filter((r) => !sabe.has(k(r))), h = falta.length ? await buscar(falta.map((r) => r[0])) : new Map(); return (monta) => d.l.map((r) => sabe.get(k(r)) || monta(h.get(r[0]) || [], r[1]));
 }
 /** a lista do dia: só o lado pedido, conferida contra o resumo do JMS */
 async function lista(api, dia, lado, avisar, pega) {
@@ -50,8 +58,8 @@ const aberta = (dias, lado, nome, inicio, falta, { pct }) => { const D = dias.ma
   return { aba: 'geral', avisos: T.avisos, cards: T.cards, filtros: [], blocos: [{ k: 'txt', t: 'O que os números mostram', l: [T.F.length ? `${fmt(T.n)} ${inicio}${parte(T)}` : 'O JMS ainda não fechou nenhum dia do período.', `Cruzando dados: ${falta}, ${pct}% lido no JMS. O resto do resumo e as outras abas entram quando terminar.`] }, porDia(D, lado), diaADia(D, lado, T)] }; };
 const recebimento = {
   nome: 'faltarec', META, vinda, publicado: true, dia: 'data', periodo: semana, marca, nomes: { vinda: 'viagem de cada pacote' }, adiantar: ['vinda'],
-  async ler(api, dia, avisar) { const a = await lista(api, dia, 'rec', avisar, (r) => [txt(r.billcode), txt(r.loadPackageTime), txt(r.nextStop), pt(r.customerName)]); a.l.sort((x, y) => (x[1] < y[1] ? -1 : 1)); return a; },
-  partes: { async vinda(api, dia, avisar, ctx, d) { const c = await cargas(api, d.l.map((r) => r[0]), avisar), l = d.l.map((r) => vinda(c.get(r[0]) || [], r[1])); return { l, V: await chegadas(api, l.map((x) => x[1])) }; } }, precisa: (aba) => (aba === 'saida' ? [] : ['vinda']), parcial: ['', 'geral'],
+  async ler(api, dia, avisar) { const a = await lista(api, dia, 'rec', avisar, (r) => [txt(r.billcode), txt(r.loadPackageTime), txt(r.nextStop), pt(r.customerName)]); a.l.sort(porHoraEId); return a; },
+  partes: { async vinda(api, dia, avisar, ctx, d, antes) { const l = (await soNovos(d, antes, (x) => x[5] !== 'semVinda', (ids) => cargas(api, ids, avisar)))(vinda); return { l, V: await chegadas(api, l.map((x) => x[1])) }; } }, precisa: (aba) => (aba === 'saida' ? [] : ['vinda']), parcial: ['', 'geral'],
   /** no cartão do Início vão só os números de cima, que não dependem das partes */
   montar({ dias, aba, f, de, ate, resumo, parcial }) {
     const frase = `Pacotes que saíram do CGE sem bipe de descarga, ${periodo(de, ate)}`; if (resumo) return { frase, cards: topo(dias.map((d) => ({ dia: d.dia, ...d.abrir() })), 'rec', 'Sem bipe no recebimento').cards }; const abas = [['geral', 'Resumo'], ['viagens', 'Viagens'], ['sacas', 'Sacas fechadas'], ['saida', 'Saída do CGE'], ['lista', 'Pacote a pacote']];
@@ -84,8 +92,8 @@ function destino(h, desc) {
 }
 const expedicao = {
   nome: 'faltaexp', META, destino, publicado: true, dia: 'data', periodo: semana, marca, nomes: { saida: 'para onde cada pacote foi' }, adiantar: ['saida'],
-  async ler(api, dia, avisar) { const a = await lista(api, dia, 'exp', avisar, (r) => [txt(r.billcode), txt(r.unloadArriveTime), txt(r.arriveOrder), txt(r.nextStationScanTime), pt(r.customerName), txt(r.lastStop)]); a.l.sort((x, y) => (x[1] < y[1] ? -1 : 1)); return a; },
-  partes: { async saida(api, dia, avisar, ctx, d) { const h = await historico(api, d.l.map((r) => r[0]), avisar, { porVez: 3, campos: BIPE }); return { l: d.l.map((r) => destino(h.get(r[0]) || [], r[1])) }; } }, precisa: () => ['saida'], parcial: ['', 'geral'],
+  async ler(api, dia, avisar) { const a = await lista(api, dia, 'exp', avisar, (r) => [txt(r.billcode), txt(r.unloadArriveTime), txt(r.arriveOrder), txt(r.nextStationScanTime), pt(r.customerName), txt(r.lastStop)]); a.l.sort(porHoraEId); return a; },
+  partes: { async saida(api, dia, avisar, ctx, d, antes) { return { l: (await soNovos(d, antes, (x) => x[8] !== 'aqui', (ids) => historico(api, ids, avisar, { porVez: 3, campos: BIPE })))(destino) }; } }, precisa: () => ['saida'], parcial: ['', 'geral'],
   montar({ dias, aba, f, de, ate, agora, resumo, parcial }) {
     const frase = `Pacotes descarregados no CGE sem bipe de carregamento, ${periodo(de, ate)}`; if (resumo) return { frase, cards: topo(dias.map((d) => ({ dia: d.dia, ...d.abrir() })), 'exp', 'Sem bipe na expedição').cards }; const abas = [['geral', 'Resumo'], ['destinos', 'Onde apareceu'], ['aqui', 'Procurar no CGE'], ['lista', 'Pacote a pacote']];
     if (parcial) return { ...aberta(dias, 'exp', 'Sem bipe na expedição', 'pacotes foram descarregados no CGE e não têm bipe de carregamento', 'para onde cada pacote foi', parcial), abas, frase, notas: ['**Sem bipe na expedição** é do relatório Varredura Perdida de Chegada e Partida do Centro: tem bipe de descarga no CGE e nenhum de carregamento. O total e a taxa são os do resumo do JMS.', DATA] };

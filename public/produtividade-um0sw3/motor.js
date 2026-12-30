@@ -1,7 +1,7 @@
 // Produtividade · CGE: motor. Roda fora da tela (Web Worker) enquanto a página estiver aberta: lê o JMS, calcula e guarda; a tela só desenha.
 // Veio do background.js da extensão. Mudou o que uma página não pode fazer: a leitura passa pelo servidor da página, com o token do sistema.
 // Os números do sorter também são do JMS (Sistema Polar Dia, em /api/sorter); a planilha que ele exporta ficou opcional.
-importScripts('jms.js', 'guarda.js', 'calculo.js', 'planilha.js');
+importScripts('/rede.js', 'jms.js', 'guarda.js', 'calculo.js', 'planilha.js');
 const JUNTOS = 6, LOTE = 120, DE_NOVO = 15000, RELER = 12000, VOLTAR = 30 * 60e3;   // blocos pedidos ao mesmo tempo; quantos vêm num pedido só, quando o servidor já os tem; de quanto em quanto roda; idade em que o bloco que ainda recebe bipes é perguntado de novo; e a do bloco fechado que o JMS não entregou inteiro
 /** dia fechado com algum bloco que o JMS não entregou inteiro: é lido de novo de meia em meia hora, só esses blocos */
 const furado = (d) => !!(d && d.completo && d.jms && (d.jms.regra !== REGRA || (d.jms.inexatos > 0 && Date.now() - d.at >= VOLTAR)) && d.dia > somaDia(diaAtualOp(), -DIAS_PISO));

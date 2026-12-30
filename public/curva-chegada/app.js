@@ -58,17 +58,18 @@
   function precisa() {
     const s = { hora: ['c', noP(X, F.hora), faltaC], ori: ['d', naOri(X), faltaD], dia: ['c', noP(X, F.dia), faltaC] }, o = {}; for (const k in s) { const [tipo, l, f] = s[k], falta = l.filter(f), chave = k + F[k === 'ori' && !F.ori.de ? 'hora' : k].de + F[k === 'ori' && !F.ori.de ? 'hora' : k].ate; o[k] = { tipo, falta, total: l.filter((x) => (tipo === 'c' ? x.q > 0 : x.dc > 0)).length, chave, pode: falta.length <= AUTO || autorizado.has(chave) }; } return o;
   }
-  let lendoCg = false; const ritmo = { n: 0, t: 0 };
+  /** carga que muda sem parar: a resposta já pode vir com outra conta, então cada viagem só é pedida de novo depois de 30 s (sem isto a página perguntava 33 vezes por segundo, 30/12/2026) */
+  const pedidaEm = new Map(), descansou = (k) => !(Date.now() - pedidaEm.get(k) < 30e3); let lendoCg = false; const ritmo = { n: 0, t: 0 };
   async function lerCargas() {
     if (lendoCg || !Tela.aberta()) return; lendoCg = true;
     try {
       for (;;) {
         if (T.estado() !== 'ok') return; const p = precisa(), quer = new Map(), junta = (tipo, l) => { for (const x of l) if (quer.size < LOTE) quer.set(tipo + ':' + x.id, x); }; for (const k of ['hora', 'ori', 'dia']) if (p[k].pode) junta(p[k].tipo, p[k].falta.slice().sort((a, b) => (a.plan < b.plan ? 1 : -1)));
-        if (!quer.size) { const muda = X.filter((x) => !x.firme && C.toca(x, F.hora.de, F.hora.ate)); for (const x of muda) { if (x.q && Cg.has(x.id) && Cg.get(x.id).k !== x.k) quer.set('c:' + x.id, x); } for (const x of naOri(X)) if (!x.firme && x.dc && Ds.has(x.id) && Ds.get(x.id).k !== x.dc.toString(16)) quer.set('d:' + x.id, x); if (!quer.size) return; }   // carga que mudou desde a última leitura
-        const c = [], d = [], t0 = Date.now(); for (const [k, x] of [...quer].slice(0, LOTE)) (k[0] === 'c' ? c : d).push([x.id, k[0] === 'c' ? x.k : x.dc.toString(16)]);
+        if (!quer.size) { const muda = X.filter((x) => !x.firme && C.toca(x, F.hora.de, F.hora.ate)); for (const x of muda) { if (x.q && Cg.has(x.id) && Cg.get(x.id).k !== x.k && descansou('c:' + x.id)) quer.set('c:' + x.id, x); } for (const x of naOri(X)) if (!x.firme && x.dc && Ds.has(x.id) && Ds.get(x.id).k !== x.dc.toString(16) && descansou('d:' + x.id)) quer.set('d:' + x.id, x); if (!quer.size) return; }   // carga que mudou desde a última leitura
+        const c = [], d = [], t0 = Date.now(); for (const [k, x] of [...quer].slice(0, LOTE)) pedidaEm.set(k, t0), (k[0] === 'c' ? c : d).push([x.id, k[0] === 'c' ? x.k : x.dc.toString(16)]);
         const j = await pedir('/api/curva/cargas', { c, d }), pares = [], n = Object.keys(j.c).length + Object.keys(j.d).length; ritmo.n += n; ritmo.t += Date.now() - t0; erroCg = '';
-        for (const [m, o, l] of [[Cg, j.c, 'c:'], [Ds, j.d, 'd:']]) for (const id in o) { m.set(id, o[id]); const v = V.get(id); if (v && v.st === 4) pares.push([l + id, Object.assign({ dia: (v.plan || v.cheg || v.desl || '').slice(0, 10) }, o[id])]); } for (const k of j.sem) sem.set(k, Date.now() + 5 * MIN); if (pares.length) guardar(pares);
-        desenhar(); if (!n) await dormir(400);
+        for (const [m, o, l] of [[Cg, j.c, 'c:'], [Ds, j.d, 'd:']]) for (const id in o) { m.set(id, o[id]); if (m === Cg && !o[id].q) sem.set('c:' + id, Date.now() + 5 * MIN); const v = V.get(id); if (v && v.st === 4) pares.push([l + id, Object.assign({ dia: (v.plan || v.cheg || v.desl || '').slice(0, 10) }, o[id])]); } for (const k of j.sem) sem.set(k, Date.now() + 5 * MIN); if (pares.length) guardar(pares);
+        desenhar(); if (!n) await dormir(1500);
       }
     } catch (e) { if (!(e instanceof SemToken)) { erroCg = e.message; desenhar(); } } finally { lendoCg = false; }
   }

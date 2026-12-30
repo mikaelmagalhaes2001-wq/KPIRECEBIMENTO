@@ -6,7 +6,7 @@
    Fonte que falha não apaga a última leitura: a tela recebe a hora dela e o motivo da falha. */
 const { createHash } = require('node:crypto');
 const R = require('../public/tv-q7m4xk/regras.js'), { criarViagens } = require('./viagens.js'), { criarDescargas } = require('./descargas.js'), { criarMapbox } = require('./mapbox.js'), { ID } = require('./techis.js'), { criarSaidas, lerLinhas } = require('./saidas.js'), { lerPrazos } = require('./prazos.js'), { criarCargas } = require('./cargas.js'), { criarRecebidos, casar } = require('./recebidos.js'), O = require('../public/ordem-descarga/regras.js');
-const ESPERA_PLANILHA = 2 * 60e3, A_CADA = { planilha: 10e3, techis: 30e3, jms: 30e3, bipes: 20e3, recebidos: 15e3, linhas: 10 * 60e3, prazos: 10 * 60e3, saidas: 30e3, cargas: 30e3, embarques: 30e3, docas: 3 * 60e3 }, VALE = { linhas: 60 * 60e3, prazos: 60 * 60e3, docas: 60 * 60e3, bipes: 8 * 60e3, recebidos: 8 * 60e3, cargas: 8 * 60e3, embarques: 10 * 60e3 }, VALE_RAPIDA = 5 * 60e3, JMS_PARADO = 5 * 60e3, PESADAS = 3, DESCANSO_FALHA = 30e3, VEZES = 3, MAX_RASTRO = 600, NOMES_POR_VEZ = 60;
+const ESPERA_PLANILHA = 2 * 60e3, A_CADA = { planilha: 28e3, techis: 30e3, jms: 30e3, bipes: 28e3, recebidos: 15e3, linhas: 10 * 60e3, prazos: 10 * 60e3, saidas: 30e3, cargas: 30e3, embarques: 30e3, docas: 3 * 60e3 }, VALE = { linhas: 60 * 60e3, prazos: 60 * 60e3, docas: 60 * 60e3, bipes: 8 * 60e3, recebidos: 8 * 60e3, cargas: 8 * 60e3, embarques: 10 * 60e3 }, VALE_RAPIDA = 5 * 60e3, JMS_PARADO = 5 * 60e3, PESADAS = 3, DESCANSO_FALHA = 30e3, VEZES = 3, MAX_RASTRO = 600, NOMES_POR_VEZ = 60;
 const resumo = (s) => createHash('sha256').update(String(s)).digest();
 
 /** op = { chave, cofre, lerPlanilha, techis, api(consulta, dados, token), mapbox?, mapa?, relogio? }; lerPlanilha() -> { linhas da aba REC, aviso }. Falha(status, msg) = erro que vai para a tela */
@@ -22,7 +22,7 @@ function criarTv(op, Falha) {
   /** lê a fonte se já passou a hora; uma leitura por vez */
   function manter(nome, ler) {
     const f = fontes[nome], t = agoraMs(); if (f.lendo || t < (f.proxima || 0)) return;
-    f.lendo = ler().then(() => { f.em = agoraMs(); f.erro = ''; f.proxima = t + A_CADA[nome]; }, (e) => { f.erro = String((e && e.message) || e); f.proxima = agoraMs() + DESCANSO_FALHA; }).finally(() => { f.lendo = null; (DA_ORDEM.has(nome) ? montarOrdem : montar)(); });
+    f.lendo = ler().then(() => { f.em = agoraMs(); f.erro = ''; f.proxima = t + A_CADA[nome] * (op.calma ? op.calma() : 1); }, (e) => { f.erro = String((e && e.message) || e); f.proxima = agoraMs() + DESCANSO_FALHA; }).finally(() => { f.lendo = null; (DA_ORDEM.has(nome) ? montarOrdem : montar)(); });
   }
   /** a planilha não diz a que hora o caminhão foi lançado como finalizado: fica a hora em que o servidor viu a mudança (x.lanc). Na primeira leitura não há com o que comparar, e vale o TÉRMINO DESCARGA dela */
   const lancadas = new Map();
@@ -63,7 +63,7 @@ function criarTv(op, Falha) {
 
   /** f(api) com o token do sistema: cada consulta vai com o que vale agora e, se ele venceu ou não tem acesso a ela, com o de outra pessoa */
   async function comToken(f) {
-    if (!cofre.atual()) throw new Error(cofre.motivo()); const api = (c, d) => cofre.usar((t) => op.api(c, d, t), undefined, c);
+    if (!cofre.atual()) throw new Error(cofre.motivo()); const direta = (c, d) => cofre.usar((t) => op.api(c, d, t), undefined, c), api = op.fonte ? op.fonte.envolver(direta) : direta;
     return f((c, d) => (/scan\/page$/.test(c) && Number(d.size) > 1 ? comVaga(() => api(c, d)) : api(c, d)));
   }
   async function lerJms() {
@@ -103,15 +103,15 @@ function criarTv(op, Falha) {
     const hoje = agoraBR().slice(0, 10), planilha = [...dados.planilha.values()].filter((x) => R.interessa(x, hoje)), techis = {}, jms = {}, sits = situacoes();
     for (const [id, c] of dados.prontas) techis[id] = { achou: c.achou, situacao: 'fim', chegadas: c.chegadas, placas: [], pos: null, km: null, eta: '' };
     for (const [id, v] of dados.techis) techis[id] = dentro.has(id) ? Object.assign({ dentro: dentro.get(id) }, v) : v;
-    for (const [id, v] of dados.jms) jms[id] = v.fora && dados.planilha.has(id) ? Object.assign({}, v, { fora: undefined }) : v;   // acabou de ser lançada na planilha
+    for (const [id, v] of [...dados.jms].sort((a, b) => (a[0] < b[0] ? -1 : 1))) jms[id] = v.fora && dados.planilha.has(id) ? Object.assign({}, v, { fora: undefined }) : v;   // acabou de ser lançada na planilha
     const conta = contaDoDia(), bipes = bipesDe(conta); for (const [id, b] of Object.entries(bipes)) { const c = sits.get(id), fim = c && R.acabou(c.s) ? R.fimDe(c.s) : ''; if (fim && b.visto >= fim) b.fechado = true; if (!b.velho) delete b.visto; }   // fechado: conferido depois do fim da descarga, então está completo
     const lidas = Object.fromEntries(Object.entries(cargas.cargas()).filter(([, c]) => c.d).map(([id, c]) => [id, c.q]));   // pacotes que descem no CGE, contados um a um na carga
-    texto = JSON.stringify({ planilha, jms, techis, bipes, naoChegou: op.naoChegou ? op.naoChegou() : {}, recebidos: conta, cargas: lidas, outras: cargas.outras(), foraIds: Object.keys(jms).filter((id) => jms[id].fora), ...(agoraMs() - fontes.jms.em > JMS_PARADO && { jmsParado: true }) }); versao = resumo(texto).toString('hex').slice(0, 16);
+    texto = JSON.stringify({ planilha, jms, techis, bipes, naoChegou: op.naoChegou ? op.naoChegou() : {}, recebidos: conta, cargas: lidas, outras: cargas.outras(), foraIds: Object.keys(jms).filter((id) => jms[id].fora).sort(), ...(agoraMs() - fontes.jms.em > JMS_PARADO * folga() && { jmsParado: true }) }); versao = resumo(texto).toString('hex').slice(0, 16);
   }
   // ---------- Composição do recebimento ----------
   async function lerCadastro() { dados.linhas = await comToken((api) => lerLinhas(api)); }
   async function lerIdeais() { dados.prazos = await comToken((api) => lerPrazos(api, agoraBR().slice(0, 10))); }
-  async function lerSaidas() { dados.saidas = await comToken((api) => saidas.ler(api, agoraBR())); if (!fontes.embarques.em) fontes.embarques.proxima = 0; }
+  async function lerSaidas() { dados.saidas = (await comToken((api) => saidas.ler(api, agoraBR()))).sort((a, b) => (a.t !== b.t ? (a.t < b.t ? -1 : 1) : a.id < b.id ? -1 : 1)); if (!fontes.embarques.em) fontes.embarques.proxima = 0; }
   /** carga dos veículos do dia, na ordem em que interessa: no pátio, na doca, quem chega antes, quem já terminou, quem ainda carrega na origem, quem vem outro dia e os finalizados de ontem.
       Os de ontem (a TV volta um dia) vêm por último e não seguram a tela */
   function alvosCargas() {
@@ -132,13 +132,15 @@ function criarTv(op, Falha) {
       Leitura velha não conta: depois de um tempo sem ninguém na página, quem abre espera a renovação em vez de ver o número antigo */
   /* A ÚLTIMA LEITURA COMPLETA. Um caminhão que acaba de aparecer deixa a leitura incompleta até ser contado, e quem abria a página nesse instante esperava por ele (29/12/2026: Plano de docas e Gestão fechados por 1 de 32).
      Quem chega sem nada na tela recebe a última em que tudo estava lido e cruzado, de no máximo 4 min atrás (o mesmo que a página aberta segura), com a hora dela; a volta seguinte da página já traz o caminhão novo. rota 'ordem' com o recebido do dia (rec) tem tudo o que as outras têm */
+  /** com a hospedagem perto do limite do mês as leituras são mais espaçadas de propósito: o que era velho deixa de ser na mesma medida */
+  function folga() { return Math.max(1, (op.calma ? op.calma() : 1) / 3); } const valeAte = (k) => (VALE[k] || VALE_RAPIDA) * folga();
   const boas = new Map(), VALE_BOA = 4 * 60e3, chaveBoa = (rota, rec) => rota + (rec ? 1 : 0);
-  function ultimaBoa(rota, rec) { let b = null; for (const [k, x] of boas) if ((rota !== 'ordem' || k.startsWith('ordem')) && (!rec || k.endsWith('1')) && agoraMs() - x.em < VALE_BOA && (!b || x.em > b.em)) b = x; return b; }
+  function ultimaBoa(rota, rec) { let b = null; for (const [k, x] of boas) if ((rota !== 'ordem' || k.startsWith('ordem')) && (!rec || k.endsWith('1')) && agoraMs() - x.em < VALE_BOA * folga() && (!b || x.em > b.em)) b = x; return b; }
   function leitura(rota, rec) {
     const x = passosDa(rota, rec); if (x.completa && versao && (rota !== 'ordem' || ordem.versao)) boas.set(chaveBoa(rota, rec), { em: agoraMs(), lidoEm: agoraBR(), texto, versao, ordem: { ...ordem }, passos: x.passos }); return x;
   }
   function passosDa(rota, rec) {
-    const F = {}, velha = (k) => !!fontes[k].em && agoraMs() - fontes[k].em > (VALE[k] || VALE_RAPIDA), menos = (n, k) => (velha(k) ? Math.max(0, n - 1) : n); for (const k in fontes) F[k] = { em: velha(k) ? 0 : fontes[k].em, erro: fontes[k].erro };
+    const F = {}, velha = (k) => !!fontes[k].em && agoraMs() - fontes[k].em > valeAte(k), menos = (n, k) => (velha(k) ? Math.max(0, n - 1) : n); for (const k in fontes) F[k] = { em: velha(k) ? 0 : fontes[k].em, erro: fontes[k].erro };
     const sits = situacoes(), bs = descargas.todas(), cs = cargas.cargas(), lido = (k) => (F[k].em ? 1 : 0), passo = (n, feito, de, erro, livre) => ({ n, feito, de, erro: feito < de ? erro || '' : '', livre: !!livre }), quais = (l) => l.slice(0, 3).join(', ') + (l.length > 3 ? ` e mais ${l.length - 3}` : '');
     const ids = [...sits.keys()].filter((id) => ID.test(id)), tem = ids.filter((id) => dados.techis.has(id) || dados.prontas.has(id)), bp = alvosBipes(sits), okB = bp.filter((a) => bs[a.id] && !bs[a.id].velho && !(a.ate && bs[a.id].visto < a.ate)), ca = F.jms.em ? alvosCargas().filter((x) => x.p < 7).map((x) => x.v.id) : [], semC = ca.filter((id) => !cs[id] || cs[id].erro), ruins = semC.filter((id) => cs[id]), semB = bp.filter((a) => !okB.includes(a)).map((a) => a.id);
     const l = [passo('Viagens no JMS', F.jms.em && !dados.semDetalhe ? 1 : 0, 1, F.jms.erro || (dados.semDetalhe ? dados.semDetalhe + ' viagens sem detalhe, tentando de novo' : '')), passo('Controle de pátio', lido('planilha'), 1, F.planilha.erro, true), passo('Chegada e posição na Techis', op.techis && F.jms.em ? menos(tem.length, 'techis') : 0, F.jms.em && op.techis ? ids.length : 1, op.techis ? F.techis.erro : 'Techis desligada no servidor', true),
@@ -159,6 +161,8 @@ function criarTv(op, Falha) {
   const estadoDe = (f) => ({ em: f.em, erro: f.erro, lendo: !!f.lendo, ...(f.aviso && { aviso: f.aviso }) });
 
   /** o sistema passou a usar outro token: lê tudo de novo já */
+  /** chegou alguém depois de um tempo sem ninguém: a próxima leitura volta ao ritmo normal */
+  function acordar() { for (const k in A_CADA) if (!fontes[k].erro && fontes[k].em) fontes[k].proxima = Math.min(fontes[k].proxima, fontes[k].em + A_CADA[k] * (op.calma ? op.calma() : 1)); }
   function recomecar() { for (const k of ['jms', 'bipes', 'recebidos', 'linhas', 'prazos', 'saidas', 'cargas', 'embarques']) { fontes[k].proxima = 0; fontes[k].erro = ''; } }
 
   /** caminho de um caminhão: o que falta pela estrada com o trânsito de agora, o provável desde a origem, o visto pelo GPS e a cidade onde está. Só para viagem que a TV acompanha */
@@ -201,7 +205,7 @@ function criarTv(op, Falha) {
     if (rota === 'caminho') { const id = R.up(u.searchParams.get('id')); if (!ID.test(id)) throw new Falha(400, 'pedido inválido'); return s.json(200, JSON.stringify(await caminho(id))); }
     if (rota === 'rastros') return s.json(200, JSON.stringify(Object.fromEntries([...rastros].map(([id, l]) => [id, l.map((p) => [p.lat, p.lng])]))));
     if (rota === 'grupos') {   // só o que decide em qual embarque vai cada base (o mesmo da Composição do recebimento), sem ligar a leitura dos caminhões
-      manterOrdem(); const pede = ['docas', 'linhas', 'prazos', 'saidas', 'embarques'], ok = (k) => fontes[k].em && agoraMs() - fontes[k].em < (VALE[k] || VALE_RAPIDA) && !(k === 'embarques' && dados.embFaltam), n = pede.filter(ok).length, ruim = pede.find((k) => !ok(k) && fontes[k].erro);
+      manterOrdem(); const pede = ['docas', 'linhas', 'prazos', 'saidas', 'embarques'], ok = (k) => fontes[k].em && agoraMs() - fontes[k].em < valeAte(k) && !(k === 'embarques' && dados.embFaltam), n = pede.filter(ok).length, ruim = pede.find((k) => !ok(k) && fontes[k].erro);
       return s.json(200, JSON.stringify(n < pede.length ? { pronta: false, lidos: [n, pede.length], erro: ruim ? fontes[ruim].erro : '' } : { pronta: true, ordem: { linhas: dados.linhas.linhas, prazos: dados.prazos.l, saidas: dados.saidas, embarques: cargas.embarques(), docas: dados.docas } }));
     }
     if (rota !== 'estado' && rota !== 'ordem') throw new Falha(404, 'consulta não permitida'); const querRec = !!recebidos && u.searchParams.get('r') === '1';   // só a TV e o Início mostram o recebido do dia
@@ -235,7 +239,7 @@ function criarTv(op, Falha) {
   function descendo() { if (!fontes.jms.em) return []; if (!versao) montar(); return R.juntar(JSON.parse(texto), agoraBR()).filter((v) => v.cedo && v.cedo.segue).map((v) => v.id); }
   /** o que se sabe da chegada de uma viagem, para a Curva usar a mesma regra: linha do controle de pátio, viagem do JMS e resposta da Techis (null = a TV não acompanha) */
   function rastro(id) { const p = dados.prontas.get(id); return { x: dados.planilha.get(id) || null, j: dados.jms.get(id) || null, t: comGps(id) || (p ? { achou: p.achou, situacao: 'fim', chegadas: p.chegadas, pos: null, km: null, eta: '' } : null) }; }
-  return { atualizar: montar, rastro, fonteTechis: () => ({ em: fontes.techis.em, erro: fontes.techis.erro }), descarregados, descendo, tratar, recomecar, jaEstavam, velhasDe, nomesDoDia, bipou, passagem, vigiar, leituraDeAgora, ordemDeAgora };
+  return { atualizar: montar, rastro, fonteTechis: () => ({ em: fontes.techis.em, erro: fontes.techis.erro }), descarregados, descendo, tratar, acordar, recomecar, jaEstavam, velhasDe, nomesDoDia, bipou, passagem, vigiar, leituraDeAgora, ordemDeAgora };
 }
 
 module.exports = { criarTv };

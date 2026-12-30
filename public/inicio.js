@@ -78,8 +78,8 @@
     const g = await G.tudo(), D = S.exp; D.v = new Map(Object.entries(g).filter(([k, t]) => k.startsWith('v:') && t.v === E.VERSAO).map(([k, t]) => [k.slice(2), t])); D.sabe = new Map(Object.entries(g).filter(([k]) => k.startsWith('c:') && D.v.has(k.slice(2))).map(([k, c]) => [k.slice(2), c]));
     Object.assign(D, { ids: g.ids || [], enc: g.enc || {}, prazo: g.regra === E.VERSAO ? g.prazo || {} : {}, em: Math.max(g.lidoEm || 0, (g.srv || {}).em || 0), lendoEm: g.lendoEm || 0, marca: g.srv });
   }
-  /** pacote desconsiderado só neste aparelho muda a conta: aí precisa das listas inteiras */
-  const soMeus = () => [...X.todos().values()].some((x) => x.fonte === 'aparelho' && x.tipo === 'pacote');
+  /** pacotes desconsiderados só neste aparelho: o servidor desconta; se forem demais para uma pergunta, precisa das listas inteiras */
+  const soMeus = () => window.Prontos.meus().length > 200;
   async function lerExp() {
     const D = S.exp, cal = E.agoraBR().slice(0, 10), h = hojeExp(), plano = S.plan.pedido; let s = soMeus() ? null : await window.Prontos.leve(); if (s && s.v) { D.v = s.v; D.sabe = new Map(); D.leve = true; }
     if (!s) { if (D.leve || !D.guardou) { D.leve = false; D.guardou = true; await guardadosExp().catch(() => {}); } s = await window.Prontos.exp(D); }

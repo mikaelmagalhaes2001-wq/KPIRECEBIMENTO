@@ -307,7 +307,7 @@
     $('vivo').className = 'live' + (lendo ? ' ler' : par ? ' par' : ''); $('liveTxt').textContent = lendo ? 'LENDO O JMS…' : par ? 'SEM LEITURA' : 'ATUALIZADO';
     $('progBox').classList.toggle('off', !S.lendo && !S.fundo); $('prog').style.width = Math.round(S.prog * 100) + '%';
     $('erro').textContent = S.erro; botoesTk();
-    $('frescor').innerHTML = [S.msg && esc(S.msg), !S.lendo && doPeriodo() && S.lidoEm && `Lido às <b>${A.agoraBR(S.lidoEm).slice(11, 16)}</b>` + (S.ate >= hoje() ? ` · relê sozinho a cada ${S.srv.ok ? "30 s" : CICLO_MIN + " min"}` : ''), S.erro && S.cache.size && 'mostrando o que já estava guardado neste navegador', S.erroFundo && `<span class="erro">Meses anteriores não lidos: ${esc(S.erroFundo)}</span>`, S.falhas && `<span class="erro">${nf(S.falhas)} ${S.falhas === 1 ? 'viagem não lida' : 'viagens não lidas'}: clique em Atualizar</span>`, planilhaTxt()].filter(Boolean).join(' · ');
+    $('frescor').innerHTML = [S.msg && esc(S.msg), !S.lendo && doPeriodo() && S.lidoEm && `Lido às <b>${A.agoraBR(S.lidoEm).slice(11, 16)}</b>` + (S.ate >= hoje() ? ` · relê sozinho a cada ${S.srv.ok ? window.ritmoDaLeitura() : CICLO_MIN + " min"}` : ''), S.erro && S.cache.size && 'mostrando o que já estava guardado neste navegador', S.erroFundo && `<span class="erro">Meses anteriores não lidos: ${esc(S.erroFundo)}</span>`, S.falhas && `<span class="erro">${nf(S.falhas)} ${S.falhas === 1 ? 'viagem não lida' : 'viagens não lidas'}: clique em Atualizar</span>`, planilhaTxt()].filter(Boolean).join(' · ');
   }
   function desenhar() {
     andamento();

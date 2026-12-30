@@ -14,7 +14,7 @@
   const ORDEM = { alerta: 0, vencido: 1, concluido: 2, prazo: 3, enc: 4, transito: 5, ok: 6 };
   const cartoes = matchMedia('(max-width:900px)');   // celular e tablet: cada veículo é um cartão
   const CICLO = 30e3, PARALELO = 3;
-  const S = { aba: 'chega', cache: new Map(), ids: [], lendo: false, vez: 0, prog: 0, msg: '', erro: '', lidoEm: 0, avisados: {}, enc: {}, tocando: [], fimAlerta: 0, prazo: {}, vendo: null, voz: true, forcar: 0, listou: false, novos: new Set(), plan: {}, planErro: '', mostra: 30, sabe: new Map(), conferindo: 0, lanc: null };
+  const S = { aba: 'chega', cache: new Map(), ids: [], lendo: false, vez: 0, prog: 0, msg: '', erro: '', lidoEm: 0, avisados: {}, enc: {}, tocando: [], fimAlerta: 0, prazo: {}, vendo: null, voz: true, forcar: 0, listou: false, novos: new Set(), plan: {}, planErro: '', mostra: 30, sabe: new Map(), conferindo: 0, lanc: null, abertos: new Set(), acha: { q: '', ids: [] } };
 
   // ---------- JMS (somente consulta) ----------
   class SemSessao extends Error {}
@@ -45,7 +45,7 @@
   // ---------- leitura ----------
   /** a viagem com o que a planilha do Feishu completa: deslacre e término da descarga, cada um só quando o JMS não tem */
   const completar = (t) => E.comPlanilha(E.daPlanilha(t, S.plan[t.id]));
-  const lidas = () => S.ids.map((id) => (S.leve && S.leve.get(id)) || S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); });
+  const lidas = () => S.ids.map((id) => (S.leve && !S.abertos.has(id) && S.leve.get(id)) || S.cache.get(id)).filter(Boolean).map((t) => { t.enc = S.enc[t.id] || 0; return completar(t); });
   const todas = () => lidas().map((t) => E.semExpurgo(E.comConferencia(t, S.sabe.get(t.id)), Expurgo.tem)).filter(Boolean);   // tudo o que foi lido, menos o desconsiderado: é o que alimenta o alerta
   // mesma regra em todas as telas (E.recorte); muda só o período: abas = De/Até, Painel = o dia de "Até", TV = hoje
   const corta = (de, ate) => todas().map((t) => E.recorte(t, de, ate, hoje())).filter(Boolean);
@@ -106,17 +106,30 @@
   }
   /** hoje vem pronto do servidor, que lê para todos a cada 30 segundos (as remessas que faltam já procuradas). Outro período, ou sem o servidor, é lido por esta página */
   async function doServidor() {
-    if (!S.aberta && !S.tentouLeve && $('de').value === hoje() && $('ate').value === hoje() && ![...Expurgo.todos().values()].some((x) => x.fonte === 'aparelho' && x.tipo === 'pacote')) {   // primeira tela: os totais de cada veículo já contados, em poucos KB; as listas de remessas vêm em seguida
-      const x = await window.Prontos.leve(); if (x && x.v) { S.tentouLeve = true; S.leve = x.v; doDia(x.j); return 'leve'; } if (x && x.espera) return primeiraLeitura(x.j);
+    if (soTotais()) {   // os totais de cada veículo já contados, em poucos KB. As listas são 4 MB, e cada veículo relido mandava a dele de novo: agora só vem a de quem alguém abre (30/12/2026)
+      const x = await window.Prontos.leve(); if (x && x.espera) return primeiraLeitura(x.j);
+      if (x && x.v) { const era = S.leve || new Map(); S.leve = x.v; doDia(x.j); await Promise.all([...S.abertos].filter((id) => JSON.stringify(era.get(id)) !== JSON.stringify(x.v.get(id))).map((id) => abrirLista(id).catch(() => {}))); if (S.vendo && $('ver').open) ver(S.vendo); await procurar(true); return 'leve'; }
     }
-    await comGuardado(); const o = { v: S.cache, sabe: S.sabe, prazo: S.prazo, marca: S.marca }, x = await window.Prontos.exp(o); if (!x) { if (S.leve && (S.semLista = (S.semLista || 0) + 1) < 5) return 'espera'; S.leve = null; return ''; } S.marca = o.marca; if (x.espera) return primeiraLeitura(x.j); S.leve = null;
+    await comGuardado(); const o = { v: S.cache, sabe: S.sabe, prazo: S.prazo, marca: S.marca }, x = await window.Prontos.exp(o); if (!x) { S.leve = null; return ''; } S.marca = o.marca; if (x.espera) return primeiraLeitura(x.j); S.leve = null;
     if (S.vendo && $('ver').open) setTimeout(() => ver(S.vendo));
     S.ids = x.j.ids; S.falhou = x.j.faltas; S.lidoEm = x.j.em; S.lanc = x.j.lanc; if ($('de').value !== hoje() || $('ate').value !== hoje()) return ''; doDia(x.j); return 'ok';
   }
   /** o servidor ainda está na primeira leitura: mostra o andamento dele */
   function primeiraLeitura({ listou, lidas: [f, n], confere: [falta, tot] }) { S.listou = listou; S.leu = listou ? chaveTela() : ''; S.totVeic = n; S.novos = new Set(Array(n - f).keys()); S.totRem = tot; S.conferindo = falta; return 'espera'; }
-  /** as listas de remessas já chegaram? No máximo 90 s */
-  async function comListas() { for (let i = 0; S.leve && i < 300; i++) await new Promise((ok) => setTimeout(ok, 300)); if (S.leve) throw new Error('as listas de remessas ainda não chegaram; tente de novo em instantes'); }
+  /** a tela de hoje vive dos totais, sem as listas. Os pacotes que este aparelho desconsiderou, o servidor desconta; se forem demais para uma pergunta, vêm as listas inteiras */
+  const codigo = () => { const q = $('busca').value.trim().toUpperCase(); return /^(BR)?\d{7,20}$/.test(q) ? q : ''; }, soTotais = () => $('de').value === hoje() && $('ate').value === hoje() && window.Prontos.meus().length <= 200;
+  const aberto = () => String(S.vendo || '').split('|')[0];
+  /** as remessas de um veículo, do servidor; ele passa a ser mostrado por elas */
+  async function abrirLista(id) { if (S.leve && S.leve.has(id)) { if (!(await window.Prontos.exp1({ v: S.cache, sabe: S.sabe, prazo: S.prazo }, id))) throw new Error('a lista deste veículo ainda não chegou; tente de novo em instantes'); S.abertos.add(id); } }
+  /** de volta aos totais: fica aberta só a lista que está na tela, ou a que tem a remessa procurada */
+  const fecharListas = () => { const fica = new Set([$('ver').open ? aberto() : '', ...(S.acha.q && S.acha.q === codigo() ? S.acha.ids : [])]); for (const id of S.abertos) if (!fica.has(id)) S.abertos.delete(id); };
+  /** remessa ou lote no campo de busca: o servidor diz em que veículos está, e só a lista deles vem */
+  async function procurar(deNovo) {
+    const q = codigo(); if (!S.leve || !q) { if (S.acha.q) { S.acha = { q: '', ids: [] }; fecharListas(); } return; } if (!deNovo && S.acha.q === q) return;
+    const l = await window.Prontos.acha(q); if (!l || q !== codigo()) return; const ids = l.slice(0, 12); await Promise.all(ids.filter((id) => !S.abertos.has(id)).map((id) => abrirLista(id).catch(() => {}))); if (q !== codigo()) return; S.acha = { q, ids }; fecharListas(); if (S.aba !== 'painel' && S.aba !== 'tv') lista();
+  }
+  /** as listas de todos os que têm falta, para a planilha: três por vez */
+  async function abrirListas() { const fila = [...new Set(['chega', 'sai'].flatMap((d) => veiculos(d)).filter((v) => v.t.leve && v.c.falta).map((v) => v.t.id))]; await Promise.all([1, 2, 3].map(async () => { while (fila.length) await abrirLista(fila.shift()); })); }
   /** o dia de hoje está inteiro, como o servidor o leu */
   function doDia(j) {
     S.ids = j.ids; S.falhou = j.faltas; S.lidoEm = j.em; S.lanc = j.lanc; if (!conferencia) S.conferindo = j.confere[0]; const k = chaveTela(); S.listou = true; S.novos = new Set(); S.totVeic = 0; S.leu = S.conferiu = k; S.erro = ''; S.msg = j.faltas ? j.faltas + (j.faltas === 1 ? ' veículo não lido; tento de novo' : ' veículos não lidos; tento de novo') : '';
@@ -128,7 +141,7 @@
     const vez = ++S.vez, vale = () => vez === S.vez;
     if (!tudo && await salvo()) {
       S.lendo = true; if (S.aberta !== chaveTela()) { S.prog = 0.03; S.msg = 'lendo a lista de viagens…'; desenhar(); } if (!S.pediuPlan) { S.pediuPlan = true; S.planVem = pedirPlanilha((await salvo()).valor); S.planVem.catch(() => {}); } const r = await doServidor(); if (!vale()) return;
-      if (r) { S.lendo = false; S.prog = 0; if (r === 'ok' || r === 'leve') { await lerPlanilha(); if (!vale()) return; avisar(); } desenhar(); if (r === 'espera') S.planVem = null; if (r === 'leve') setTimeout(() => { if (vale()) ler(); }, 50); if (r === 'espera') setTimeout(() => { if (vale()) ler(); }, 3e3); return; }
+      if (r) { S.lendo = false; S.prog = 0; if (r === 'ok' || r === 'leve') { await lerPlanilha(); if (!vale()) return; avisar(); } desenhar(); if (r === 'espera') S.planVem = null; if (r === 'espera') setTimeout(() => { if (vale()) ler(); }, 3e3); return; }
     }
     // lê 6 dias antes do período (há viagem que leva quase 4 dias até o deslacre) e sempre os últimos dias, para o alerta não parar
     await comGuardado(); if (!vale()) return; const cal = E.agoraBR().slice(0, 10), ateCal = $('ate').value;
@@ -323,7 +336,7 @@
     $('prog').style.width = Math.round(S.prog * 100) + '%';
     $('erro').textContent = S.erro;
     const fora = Expurgo.todos().size; $('exp').textContent = 'Desconsiderar' + (fora ? ' (' + nf(fora) + ')' : '');
-    $('status').textContent = [S.msg, S.planErro, fora && nf(fora) + (fora === 1 ? ' item desconsiderado' : ' itens desconsiderados'), !S.lendo && S.lidoEm && !S.erro && 'Lido às ' + E.agoraBR(S.lidoEm).slice(11, 16) + ' · atualiza sozinho a cada 30 s'].filter(Boolean).join(' · ');
+    $('status').textContent = [S.msg, S.planErro, fora && nf(fora) + (fora === 1 ? ' item desconsiderado' : ' itens desconsiderados'), !S.lendo && S.lidoEm && !S.erro && 'Lido às ' + E.agoraBR(S.lidoEm).slice(11, 16) + ' · atualiza sozinho a cada ' + window.ritmoDaLeitura()].filter(Boolean).join(' · ');
   }
   function cards(dir) {
     const l = veiculos(dir), f = $('fsit').value, n = (k) => l.filter((v) => v.sit.chave === k).length;
@@ -340,7 +353,7 @@
     const l = filtradas(S.aba), cols = CAB(S.aba).length;
     cards(S.aba);
     const max = cartoes.matches ? S.mostra : 400;
-    $('tabV').innerHTML = cabeca(S.aba) + '<tbody id="corpo">' + (l.slice(0, max).map(linhaVeic).join('') || `<tr><td colspan="${cols}">${S.lendo ? 'Lendo…' : S.erro ? esc(S.erro) : S.leve && $('busca').value.trim().length > 6 ? 'Procurando nas remessas de cada veículo…' : 'Nenhum veículo nesta seleção.'}</td></tr>`) +
+    $('tabV').innerHTML = cabeca(S.aba) + '<tbody id="corpo">' + (l.slice(0, max).map(linhaVeic).join('') || `<tr><td colspan="${cols}">${S.lendo ? 'Lendo…' : S.erro ? esc(S.erro) : S.leve && codigo() && S.acha.q !== codigo() ? 'Procurando nas remessas de cada veículo…' : 'Nenhum veículo nesta seleção.'}</td></tr>`) +
       (l.length > max ? `<tr><td colspan="${cols}">${cartoes.matches ? `<button type="button" data-mais>Mostrar mais ${nf(Math.min(30, l.length - max))} de ${nf(l.length)}</button>` : `Mostrando 400 de ${nf(l.length)}. Use a busca; o Excel leva todos.`}</td></tr>` : '') + '</tbody>';
   }
   const SOMAS = ['carregado', 'recebido', 'aberto', 'falta', 'registro', 'lancar'], vazio = (k) => Object.assign({ k, viagens: 0, lendo: false }, Object.fromEntries(SOMAS.map((x) => [x, 0])));
@@ -543,13 +556,13 @@
   const linhaResumo = (v) => [v.dir === 'chega' ? 'Recebimento' : 'Expedição', rotulo(v.sit.chave, v.dir), v.t.placa, v.t.id, v.t.nome, v.p.origem, v.destinos.join(', '), v.t.saida, v.c.deslacre, E.diaOp(v.c.deslacre), E.turno(v.c.deslacre), v.p.carregado,
     v.c.desl ? v.c.recebido : null, v.c.desl ? v.c.aberto : null, v.c.desl ? v.c.falta : null, v.c.desl && v.c.carregado ? Math.floor((1000 * v.c.recebido) / v.c.carregado) / 10 : null, v.sit.fim || null, v.dir === 'chega' && v.t.enc ? E.agoraBR(v.t.enc) : null, v.c.desl ? v.c.achadas : null, v.c.desl ? v.c.outra : null, ...(v.c.desl && lancLido(v.c, v.dir) ? [v.c.registro, v.c.lancar, v.c.foraLancar, v.dir === 'chega' && comDono(v.c, v.dir) ? v.c.chegouLanc : null, v.c.prim || null, v.c.ult || null] : [null, null, null, null, null, null])];
   async function excelUm(k) {
-    await comListas(); const v = achar(k); if (!v) return;
+    await abrirLista(k.split('|')[0]); const v = achar(k); if (!v) return;
     await comExcel(); const wb = new ExcelJS.Workbook(); folha(wb, 'Veículo', COLV, [linhaResumo(v)]); folha(wb, 'Remessas', COLS, v.ls.flatMap(remessas));
-    await salvar(`NaoChegou_${v.t.placa || ''}_${v.t.id}_${carimbo()}.xlsx`.replace(/[\\/:*?"<>| ]+/g, '_'), wb);
+    fecharListas(); await salvar(`NaoChegou_${v.t.placa || ''}_${v.t.id}_${carimbo()}.xlsx`.replace(/[\\/:*?"<>| ]+/g, '_'), wb);
   }
   const POR_ARQUIVO = 80000;    // linhas de remessa por arquivo: acima disso o Chrome não aguenta montar a planilha
   async function excelTudo() {
-    await comListas();
+    await abrirListas();
     const todos = ['chega', 'sai'].flatMap((d) => veiculos(d).sort(porUrgencia)), l = todos.filter((v) => v.c.falta);   // remessas: só o que já é "expedido e não chegou"
     if (!todos.length) return alert('Nenhum veículo no período.');
     const partes = [[]]; let n = 0;
@@ -572,10 +585,10 @@
         partes[p].forEach((v, i) => folha(wb, abas[i], COLS, v.ls.filter((x) => x.falta && x.g.deslacre).flatMap(remessas)));
         await salvar(`Expedido_nao_chegou_CGE_${quando}${partes.length > 1 ? '_parte' + (p + 1) : ''}.xlsx`, wb);
       }
-    } finally { botao.disabled = false; diz.textContent = 'Excel de todos os veículos'; }
+    } finally { fecharListas(); botao.disabled = false; diz.textContent = 'Excel de todos os veículos'; }
   }
   function ver(k) {
-    const v = achar(k); if (!v) return; S.vendo = k;
+    const v = achar(k); if (!v) return; S.vendo = k; if (v.t.leve) abrirLista(aberto()).then(() => { if (S.vendo === k && $('ver').open) ver(k); }, (e) => { $('verN').textContent = e.message; });
     const lin = (x, i, onde, chegou) => { const h = E.lancadaEm(x.g, i[0]); return [...i.slice(0, 5), onde, h ? hora(h) + (chegou ? ' · mas chegou' : '') : 'falta lançar', chegou ? 3 : h ? 2 : ((x.g.onde || {})[i[0]] || [])[0] === 'o' ? 1 : 0]; };   // primeiro o que falta lançar (sem bipe em lugar nenhum, depois o que está em outra base), depois o lançado, e por fim o lançado que chegou
     const itens = v.ls.flatMap((x) => [...x.g.itens.map((i) => lin(x, i, ondeEsta(x.g, i))), ...(x.g.achou || []).filter((i) => E.lancadaEm(x.g, i[0])).map((i) => lin(x, i, ondeEsta(x.g, i), true)), ...E.lancadasFora(x.g).map(([b]) => lin(x, [b, '', '', '', ''], NA_VIAGEM, true))]).filter(Boolean).sort((a, b) => a[7] - b[7]), quantas = v.ls.reduce((n, x) => n + x.pend, 0);
     $('verT').textContent = `${v.t.placa || v.t.id} · ${v.p.origem} → ${v.destinos.join(', ')} · ${nf(quantas)} remessas ${!v.c.desl ? 'a caminho (sem deslacre)' : v.c.aberto ? 'ainda sem bipe (em descarga)' : 'que não chegaram'}${v.c.falta && lancLido(v.c, v.dir) ? ` · ${nf(v.c.registro)} lançadas no JMS e ${nf(v.c.lancar)} por lançar` : ''}${v.c.chegouLanc ? ` · ${nf(v.c.chegouLanc)} lançadas que chegaram` : ''}`;
@@ -613,7 +626,8 @@
   addEventListener('pointerdown', () => { Aviso.pedir(); if (audio && audio.state === 'suspended') audio.resume(); });
   setInterval(() => { if (S.aba === 'tv') { pagina++; cartoesTv(comTimer()); } }, 15000);
   addEventListener('resize', () => { if (S.aba === 'tv') cartoesTv(comTimer()); });
-  $('busca').oninput = lista; $('fsit').onchange = lista;
+  let digitou = 0; $('busca').oninput = () => { lista(); clearTimeout(digitou); digitou = setTimeout(() => procurar(), 400); }; $('fsit').onchange = lista;
+  $('ver').addEventListener('close', () => { S.vendo = null; fecharListas(); desenhar(); });   // volta aos totais, que são os de agora
   const releia = () => { S.vez++; S.listou = false; S.lendo = false; desenhar(); ler(); };
   for (const id of ['de', 'ate']) $(id).onchange = () => {
     datasMexidas = true;
@@ -637,6 +651,6 @@
     $('busca').value = new URLSearchParams(location.search).get('busca') || ''; diaAtual(); await comGuardado(); botaoVoz(); await botaoToken(); desenhar();
     if (!(await salvo())) { $('token').classList.add('falta'); }   // quem pede na entrada é o menu
     ler();
-    setInterval(() => { if (!S.lendo && Date.now() - S.lidoEm >= CICLO) ler(); else if (!S.lendo) desenhar(); }, 15e3);
+    setInterval(() => { if (!S.lendo && Date.now() - S.lidoEm >= (soTotais() ? CICLO : S.aba === 'tv' ? 2 * CICLO : 10 * CICLO)) ler(); else if (!S.lendo) desenhar(); }, 15e3);   // hoje, a cada 30 s; dia que já passou, lido inteiro por esta página, a cada 5 min (o botão Atualizar lê na hora)
   })();
 })();

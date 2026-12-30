@@ -47,7 +47,7 @@ function criarKpi(op) {
   }
   /** a hora em que o caminhão chegou, pela Techis: de quem chegou de ontem para cá (e quem ainda vem) a cada volta; de quem já terminou, uma vez */
   async function techis(serve) {
-    if (!op.techis) return; const t = agora(), ids = []; for (const k of bau.chaves()) if (k.startsWith('v:')) { const v = bau.ler(k); if (!v || !serve(v)) continue; const x = bau.ler('t:' + v.id), em = tch.get(v.id) || 0, novo = !v.dia || v.dia >= A.somaDia(hoje(), -1); if (!x || t - em > (x.fim && x.chegadas.length ? (novo ? 10 : 6 * 60) * MIN : novo ? 45e3 : 60 * MIN)) ids.push(v.id); }
+    if (!op.techis) return; const t = agora(), ids = []; for (const k of bau.chaves()) if (k.startsWith('v:')) { const v = bau.ler(k); if (!v || !serve(v)) continue; const x = bau.ler('t:' + v.id), em = tch.get(v.id) || 0, novo = !v.dia || v.dia >= A.somaDia(hoje(), -1), velha = !!v.dia && v.dia < A.somaDia(hoje(), -4); if (!x || t - em > (x.fim && x.chegadas.length ? (novo ? 10 : 6 * 60) * MIN : novo ? 45e3 : (velha ? 6 * 60 : 60) * MIN)) ids.push(v.id); }
     try { for (let i = 0; i < ids.length; i += IDS_TECHIS) for (const [id, x] of Object.entries(await op.techis.chegadas(ids.slice(i, i + IDS_TECHIS)))) { const n = { chegadas: x.chegadas, fim: x.fim, achou: x.achou, pos: x.pos }, g = bau.ler('t:' + id); tch.set(id, agora()); if (g && JSON.stringify(Object.assign({}, g, { em: 0 })) === JSON.stringify(Object.assign({}, n, { em: 0 }))) continue; bau.por('t:' + id, Object.assign(n, { em: agora() })); } tcErro = ''; tcEm = agora(); } catch (e) { tcErro = String((e && e.message) || e); }
   }
   const correndo = (v) => { const ontem = A.somaDia(hoje(), -1); return v.dia ? v.dia >= ontem : (v.saida || v.lacre) && (v.saida || v.lacre).slice(0, 10) >= A.somaDia(ontem, 1 - A.ANTES); };
@@ -83,7 +83,7 @@ function criarKpi(op) {
 
 /** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, daTv()? -> IDs dos veículos que a TV conta como descarregados, descendo()? -> IDs dos finalizados no PDA com a descarga em curso, lancados? (lancados.js), relogio? } */
 function criarExp(op) {
-  const agora = op.relogio || Date.now, bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {}, serie = agora().toString(36), curto = { k: '', l: '' }, procura = null, ruins = 0, orfas = null, posto = '';
+  const agora = op.relogio || Date.now, bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {}, serie = agora().toString(36), procura = null, ruins = 0, orfas = null, posto = ''; const curtos = new Map();
   const br = () => E.agoraBR(agora()), api = (c, rota, { q, corpo } = {}) => op.api(c, corpo || q), V = (id) => bau.ler('v:' + id);
   const com = (t, m) => E.comPlanilha(E.daPlanilha(Object.assign({}, t, { enc: 0 }), m.get(t.id.toUpperCase())), br());
   /** c.l = { remessa: hora em que o CGE a lançou como "expedida mas não chegou" } de cada veículo (lancados.js). Refeito quando chega lançamento novo ou uma lista muda */
@@ -125,10 +125,14 @@ function criarExp(op) {
     /** dos veículos que a TV conta: { ID: [expedidos e não chegaram, chegaram por outro bipe, ainda sem resposta do JMS] }. Quem não está aqui ainda não foi conferido */
     paraTv: () => tv,
     /** os mesmos veículos com as remessas só contadas: a primeira tela, em poucos KB. O que já foi desconsiderado na planilha (op.fora) sai aqui */
-    leve() {
-      const fora = op.fora ? op.fora() : [], pronta = em > 0, k = `${em}|${bau.ultima()}|${fora.join()}`; if (pronta && curto.k !== k) { const s = new Set(fora.map((x) => String(x).trim().toUpperCase())); curto.k = k; curto.l = JSON.stringify(ids.map((id) => V(id) && E.leve(V(id), sabe.get(id), (x) => s.has(x))).filter(Boolean)); }
+    leve(meus = []) {   // meus = os pacotes desconsiderados só naquele aparelho
+      const fora = (op.fora ? op.fora() : []).concat(meus), pronta = em > 0, k = `${em}|${bau.ultima()}|${fora.join()}`, qual = meus.join(); let curto = curtos.get(qual) || {}; if (pronta && curto.k !== k) { const s = new Set(fora.map((x) => String(x).trim().toUpperCase())); curto = { k }; curtos.delete(qual); curtos.set(qual, curto); if (curtos.size > 5) curtos.delete(curtos.keys().next().value); curto.l = JSON.stringify(ids.map((id) => V(id) && E.leve(V(id), sabe.get(id), (x) => s.has(x))).filter(Boolean)); }
       return `{"serie":"${serie}","versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"lanc":${lanc()},"ids":${JSON.stringify(ids)},"leve":${pronta ? curto.l : '[]'}}`;
     },
+    /** as remessas de um veículo só, para quem abre a lista dele ou o exporta: { m, prazo } */
+    um(id) { if (!em || !V(id)) return null; const c = bau.ler('c:' + id); return JSON.stringify({ m: [['v:' + id, V(id)], ...(c ? [['c:' + id, c]] : [])], prazo: Object.fromEntries(Object.entries(prazo).filter(([k]) => k.split('|')[0] === id)) }); },
+    /** em que viagens está esta remessa ou este lote */
+    acha(q) { const t = q.toUpperCase(); return JSON.stringify({ ids: em ? ids.filter((id) => { const v = V(id); return v && v.pernas.some((p) => p.grupos.some((g) => g.itens.some((i) => i[0].includes(t) || i[1].includes(t)))); }) : [] }); },
     /** gzip da resposta, montado com as partes que já estavam comprimidas */
     gz(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, desde = cheio ? 0 : marca.ate, pronta = em > 0, d = bau.desde(desde, () => false); return juntar([parte(`{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"lanc":${lanc()},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":[`), ...(pronta ? bau.partes(desde) : []), parte(`],"fora":${JSON.stringify(d.fora)}}`)]); },
     /* passagem.js. sabe e o baú guardam o mesmo objeto da conferência: vai uma vez só */

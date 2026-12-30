@@ -26,11 +26,15 @@ function criarSorter(relogio = Date.now) {
   /** um bloco de 10 minutos: { tot: passadas pelo sorter, abn: rejeito, blk: ciclo máximo excedido }. O pacote que ainda está na esteira conta no total */
   async function bloco(api, bipes, t, agora) {
     const g = vivos.get(t); if (g && (g.final || relogio() - g.em < VALE_VIVO)) return g;
-    const b = await bipes.ler(api, 'd', texto(t)), j = JSON.parse(zlib.gunzipSync(b.gz).toString()), velho = agora - t - BLOCO > PRONTO; if (g && g.total === b.total && g.falta === 0) { g.em = relogio(); g.final = velho; return g; }
-    const ids = [...new Set(j.b.filter((x, i) => /EQUIPAMENTO/.test(j.t[j.e[i]]) && !/^BR/i.test(x)))], partes = []; for (let i = 0; i < ids.length; i += LOTE) partes.push(ids.slice(i, i + LOTE));
-    const de = texto(t), ate = texto(t + BLOCO), vistos = new Set(), com = new Set(), r = { em: relogio(), total: b.total, final: velho, tot: 0, abn: 0, blk: 0, falta: 0 };
-    for (const l of await Promise.all(partes.map((p) => resultados(api, p)))) for (const x of l) { const h = txt(x.scanTime), n = txt(x.waybillNo), k = n + h; if (h < de || h >= ate || vistos.has(k)) continue; vistos.add(k); com.add(n); const porta = txt(x.gridCode); if (!porta) r.falta++; r.tot++; if (porta && !NORMAL.test(porta)) { r.abn++; if (VOLTAS.test(porta)) r.blk++; } }
-    r.falta += ids.length - com.size; r.tot += ids.length - com.size; vivos.delete(t); vivos.set(t, r); if (vivos.size > MAX_VIVOS) vivos.delete(vivos.keys().next().value); return r;
+    const b = await bipes.ler(api, 'd', texto(t)), j = JSON.parse(zlib.gunzipSync(b.gz).toString()), velho = agora - t - BLOCO > PRONTO; if (g && g.total === b.total && g.falta === 0 && !(g.espera && agora - t < 2 * BLOCO)) { g.em = relogio(); g.final = velho; if (velho) delete g.sabe; return g; }
+    const quer = [], de = texto(t), ate = texto(t + BLOCO), sabe = (g && g.sabe) || new Map(), quando = new Map(), r = { em: relogio(), total: b.total, final: velho, tot: 0, abn: 0, blk: 0, falta: 0, espera: 0, sabe };
+    j.b.forEach((x, i) => { if (!/EQUIPAMENTO/.test(j.t[j.e[i]]) || /^BR/i.test(x)) return; const l = quando.get(x); if (l) l.add(j.s[i]); else quando.set(x, new Set([j.s[i]])); });
+    /* sabe: pacote -> [bipes que tinha, passadas, rejeito, ciclo máximo, sem resultado]. Só se pergunta por quem ainda não tem o resultado de todas as passadas: antes ia o bloco inteiro a cada 40 s, uns 7 KB por 400 pacotes (30/12/2026) */
+    for (const [n, h] of quando) { const x = sabe.get(n); if (!x || x[0] !== h.size || x[4] || (x[1] < h.size && agora - t < 2 * BLOCO)) quer.push(n); } const partes = []; for (let i = 0; i < quer.length; i += LOTE) partes.push(quer.slice(i, i + LOTE));
+    const vistos = new Set(), novo = new Map(); for (const n of quer) novo.set(n, [quando.get(n).size, 0, 0, 0, 0]);
+    for (const l of await Promise.all(partes.map((p) => resultados(api, p)))) for (const x of l) { const h = txt(x.scanTime), n = txt(x.waybillNo), k = n + h, y = novo.get(n); if (!y || h < de || h >= ate || vistos.has(k)) continue; vistos.add(k); const porta = txt(x.gridCode); y[1]++; if (!porta) y[4]++; else if (!NORMAL.test(porta)) { y[2]++; if (VOLTAS.test(porta)) y[3]++; } }
+    for (const [n, y] of novo) { if (!y[1]) y[1] = y[4] = 1; sabe.set(n, y); } for (const [n, y] of sabe) if (!quando.has(n)) sabe.delete(n); else { r.tot += y[1]; r.abn += y[2]; r.blk += y[3]; r.falta += y[4]; if (y[1] < y[0]) r.espera++; }
+    if (velho) delete r.sabe; vivos.delete(t); vivos.set(t, r); if (vivos.size > MAX_VIVOS) vivos.delete(vivos.keys().next().value); return r;
   }
   let andando = null;
   return {

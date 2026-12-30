@@ -51,6 +51,15 @@ test('motor: a aba de abertura não espera a parte pesada: abre com o que já fo
   anda(43, 100); assert.deepEqual(ve().tela.blocos, ['lendo', 40]); solta({ ok: 1 }); await passa(); await passa(); const b = ve({ v: a.v }); assert.deepEqual([b.pronta, b.igual, b.tela.blocos], [true, undefined, [1]]);
 });
 
+test('motor: a lista fechada que ganhou pacotes procura só os novos; sem mudar, só é relida inteira de horas em horas', async () => {
+  let t = 1e6, n = 3; const pediu = [], { recebimento } = require('../servidor/mod/faltas.js'), bilhete = (i) => '88800000000' + i, hora = (i) => P('07', '10:0' + i);
+  const api = async (rota, c) => { if (rota === 'faltaResumo') return [{ sumBillcode: 100, billcodeArrive: n, billcodeOut: 0 }]; if (rota === 'faltaDetalhe') return { total: n, records: Array.from({ length: n }, (_, i) => ({ billcode: bilhete(i), loadPackageTime: hora(i), nextStop: 'F A' })).reverse() };
+    if (c.bilNos) { pediu.push([...c.bilNos].sort()); const l = c.bilNos.map((b) => ({ billNo: b, inputDept: 'DC X', upOrNextStation: 'MG CGE', scanDate: P('07', '01:00'), scanType: 'Digitalização de carregamento', transferCode: 'TESTE1' })); return { total: l.length, records: l }; } return { total: 0, records: [] }; };
+  const m = { ...recebimento, periodo: { max: 5, padrao: () => ['2026-03-07', '2026-03-07'] } }, M = criarModulos({ api, agora: () => HOJE, relogio: () => t, lista: [m], ctx: {} }, Falha), anda = async () => { for (let i = 0, q = 0; i < 400 && q < 4; i++) { await passa(); const e = M.estado(); q = e.fila + e.lendo + e.conferindo ? 0 : q + 1; } };
+  const abre = async () => { for (let i = 0; i < 3; i++) { M.ver('faltarec', { aba: 'lista' }); await anda(); } const r = M.ver('faltarec', { aba: 'lista' }); return r.texto ? JSON.parse(r.texto).tela : null; };
+  assert.ok(await abre()); assert.deepEqual(pediu, [[0, 1, 2].map(bilhete)]); n = 5; t += 121 * 60e3; assert.ok(await abre()); assert.deepEqual(pediu.slice(1), [[3, 4].map(bilhete)], 'só os que entraram na lista');
+  t += 3 * 3600e3; await abre(); assert.equal(pediu.length, 2, 'lista igual: três horas depois ainda vale'); t += 14 * 3600e3; await abre(); assert.deepEqual(pediu.slice(2), [[0, 1, 2, 3, 4].map(bilhete)], 'de tempos em tempos, inteira');
+});
 test('falta de bipe: enquanto lê cada pacote, os números do relatório do JMS já aparecem e são os mesmos do fim', () => {
   const F = require('../servidor/mod/faltas.js'), dia = '2026-03-08', of = { base: 1000, rec: 20, exp: 5 }, abrir = () => ({ of, l: [], faltam: 0 });
   for (const [m, n] of [[F.recebimento, 20], [F.expedicao, 5]]) { const x = { dias: [{ dia, abrir: (p) => (p ? { l: [], V: {} } : abrir()) }], aba: '', f: {}, de: dia, ate: dia, agora: HOJE }, a = m.montar({ ...x, parcial: { pct: 35 } }), b = m.montar(x); assert.deepEqual(a.cards, b.cards); assert.deepEqual(a.abas, b.abas); assert.equal(a.cards.find((c) => c.v === n).v, n); assert.match(a.blocos[0].l[1], /Cruzando dados: .*35% lido no JMS/); assert.deepEqual(a.filtros, []); }

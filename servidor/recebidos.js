@@ -39,11 +39,11 @@ function criarRecebidos(bipes, relogio = Date.now, listas = new Map(), primeira 
   }
   /** lê os blocos que faltam ou que ainda podem mudar. avisar() a cada bloco novo */
   async function lerDia(api, d, avisar) {
-    const agora = ms(R.agoraBR(relogio())), t0 = relogio(), l = inicios(d, agora).filter((t) => { const g = d.blocos.get(t); return !g || (!g.fim && (agora - t - BLOCO < CALMO || t0 - g.em > DE_NOVO)); });
+    const agora = ms(R.agoraBR(relogio())), t0 = relogio(), l = inicios(d, agora).filter((t) => { const g = d.blocos.get(t), s = g && bipes.emDia && bipes.emDia('d', hora(t)); return s ? s !== g.marca : !g || (!g.fim && (agora - t - BLOCO < CALMO || t0 - g.em > DE_NOVO)); });
     await emFila(l, JUNTOS, async (t) => {
       const g = d.blocos.get(t), r = await bipes.ler(api, 'd', hora(t), g ? g.total : -1);
       if (!r.igual) colher(d, t, JSON.parse(zlib.gunzipSync(r.gz).toString()));
-      d.blocos.set(t, { total: r.total, em: relogio(), fim: agora >= t + BLOCO + FECHA }); if (!g) avisar();
+      const s = bipes.emDia && bipes.emDia('d', hora(t)); d.blocos.set(t, { total: r.total, em: relogio(), fim: agora >= t + BLOCO + FECHA, marca: s || '' }); if (!g) avisar();
     });
   }
   /** decide pacote por pacote se chegou neste dia e de quem é. viu(veículo, pacote) = segundo do 1º bipe dele na lista do caminhão; 0 = o caminhão é acompanhado e o pacote não está na lista; null = caminhão desconhecido.
