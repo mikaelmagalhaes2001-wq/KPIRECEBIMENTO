@@ -7,6 +7,8 @@
    CGE Controle de Pátio. A viagem secundária não traz esse término no JMS: no que SAI por ela valem as 5 h.
    A lista do JMS só olha o bipe de descarga feito NAQUELA viagem. Quando o veículo fecha, cada remessa dela é procurada no histórico do JMS (servidor/chegou.js): a que tem outro
    bipe no destino depois do carregamento chegou e conta como recebida (g.achou); a que não tem é "expedido e não chegou". Em 23 e 24/12/2026, 84% da lista tinha chegado.
+   LANÇADO (pedido de 30/12/2026): do que não chegou, quanto o destino já registrou no JMS com o bipe de pacote problemático "expedida mas não chegou", e quanto falta lançar. No que CHEGA ele é lido ao vivo, com o veículo de
+   cada um (servidor/lancados.js); no que SAI, vem do histórico de cada remessa. O lançamento não prova que faltou: a lançada que chegou é contada à parte (chegouLanc).
    Prazo com aviso e alerta (só no que CHEGA no CGE): 5 h depois do deslacre REGISTRADO no JMS (bipe de descarga não substitui: há bipe solto antes de o caminhão chegar); aviso a partir de 4h30. Não são lidos nomes de pessoas. */
 (function (root) {
   const BASE = '53102';
@@ -153,10 +155,11 @@
     return Object.assign({}, t, { pernas: t.pernas.map((p) => (!falta(p) ? p : Object.assign({}, p, { grupos: p.grupos.map((g) => (g.deslacre ? g : Object.assign({}, g, posto))) }))) });
   }
   /** viagem sem o que foi desconsiderado: null se a própria viagem está na lista; remessa ou saca da lista sai da falta e do planejado. tem(x) diz se x está na lista */
+  const semEles = (l, tem) => { const r = {}; for (const b in l) if (!tem(b)) r[b] = l[b]; return r; };
   function semExpurgo(t, tem) {
     if (tem(t.id)) return null; let mudou = false;
     const pernas = t.pernas.map((p) => {
-      let n = 0; const grupos = p.grupos.map((g) => { if (g.leve) return g; const itens = g.itens.filter((i) => !tem(i[0]) && !(i[1] && tem(i[1]))); n += g.itens.length - itens.length; return itens.length === g.itens.length ? g : Object.assign({}, g, { itens }); });
+      let n = 0; const grupos = p.grupos.map((g) => { if (g.leve) return g; const itens = g.itens.filter((i) => !tem(i[0]) && !(i[1] && tem(i[1]))); n += g.itens.length - itens.length; return itens.length === g.itens.length ? g : Object.assign({}, g, { itens }, g.lanc && { lanc: semEles(g.lanc, tem) }); });
       if (!n) return p; mudou = true; return Object.assign({}, p, { grupos, carregado: Math.max(0, p.carregado - n), expurgadas: n });
     });
     return mudou ? Object.assign({}, t, { pernas }) : t;
@@ -210,13 +213,13 @@
   function comConferencia(t, c) {
     if (!c || t.leve) return t;
     return Object.assign({}, t, { pernas: t.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => {
-      const m = c.b[norm(g.destino)]; if (!m) return g; const { achou, itens } = partir(g.itens, m, c.n); return Object.assign({}, g, { itens, achou, onde: m, ondeN: c.n });
+      const m = c.b[norm(g.destino)], l = c.l && p.dir === 'chega' && ehCGE(g.destino) && { lanc: c.l }; if (!m) return l ? Object.assign({}, g, l, { ondeN: c.n }) : g; const { achou, itens } = partir(g.itens, m, c.n); return Object.assign({}, g, { itens, achou, onde: m, ondeN: c.n }, l);
     }) })) });
   }
   /** a viagem com as remessas contadas em vez de listadas (uns 300 bytes em vez de centenas de KB): abre a tela na hora, e as listas vêm em seguida. tem(x) = desconsideradas na planilha, que saem da conta aqui, onde a lista está inteira */
   function leve(t, c, tem) {
     const x = semExpurgo(comConferencia(t, c), tem || (() => false)); if (!x) return null;
-    return Object.assign({}, x, { leve: true, pernas: x.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => { const { onde, ondeN, ...r } = g; return Object.assign(r, { itens: g.itens.length, achou: (g.achou || []).length, leve: contar(g) }); }) })) });
+    return Object.assign({}, x, { leve: true, pernas: x.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => { const { onde, ondeN, lanc, ...r } = g; return Object.assign(r, { itens: g.itens.length, achou: (g.achou || []).length, leve: contar(g) }); }) })) });
   }
   /** do lado da página: as listas voltam com o tamanho certo e sem conteúdo, e todas as contas valem como estão */
   const daLeve = (t) => Object.assign({}, t, { pernas: t.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => Object.assign({}, g, { itens: Array(g.itens), achou: Array(g.achou) })) })) });
@@ -245,9 +248,16 @@
     return l;
   }
 
+  /** hora em que a remessa foi lançada como "expedida mas não chegou": a lida ao vivo (g.lanc, do CGE) ou a que o histórico dela mostrou. '' = não foi lançada */
+  const lancadaEm = (g, b) => (g.lanc && g.lanc[b]) || ((g.onde && g.onde[b]) || [])[3] || '';
+  /** as lançadas deste veículo que a viagem não dá mais como faltando: descarregadas nela mesma. [[remessa, hora do lançamento]] */
+  const lancadasFora = (g) => { if (!g.lanc) return []; const na = new Set(); for (const l of [g.itens, g.achou || []]) for (const i of l) na.add(i[0]); return Object.keys(g.lanc).filter((b) => !na.has(b)).map((b) => [b, g.lanc[b]]); };
+  /** do que falta: outra = apareceu em outra base; registro = já lançada no JMS; semVer = ainda não procurada. foraLancar = apareceu em outra base e não foi lançada; chegouLanc = lançada, mas chegou; prim e ult = 1º e último lançamento do veículo */
   function contar(g) {
-    if (g.leve) return g.leve; if (!g.onde) return { outra: 0, registro: 0, semVer: g.itens.length }; const x = contado.get(g.itens); if (x && x.m === g.onde && x.n === g.ondeN) return x.r;
-    const r = { outra: 0, registro: 0, semVer: 0 }; for (const i of g.itens) { const v = g.onde[i[0]]; if (!v) r.semVer++; else { if (v[0] === 'o') r.outra++; if (v[3]) r.registro++; } } contado.set(g.itens, { m: g.onde, n: g.ondeN, r }); return r;
+    if (g.leve) return g.leve; const x = contado.get(g.itens); if (x && x.m === g.onde && x.n === g.ondeN && x.l === g.lanc) return x.r;
+    const r = { outra: 0, registro: 0, semVer: 0, foraLancar: 0, chegouLanc: 0, prim: '', ult: '' }; for (const i of g.itens) { const v = g.onde && g.onde[i[0]], h = lancadaEm(g, i[0]); if (!v) r.semVer++; else if (v[0] === 'o') { r.outra++; if (!h) r.foraLancar++; } if (h) { r.registro++; if (!r.prim || h < r.prim) r.prim = h; if (h > r.ult) r.ult = h; } }
+    if (g.lanc) { let na = 0; for (const i of g.itens) if (g.lanc[i[0]]) na++; for (const b in g.lanc) { const h = g.lanc[b]; r.chegouLanc++; if (!r.prim || h < r.prim) r.prim = h; if (h > r.ult) r.ult = h; } r.chegouLanc -= na; }
+    contado.set(g.itens, { m: g.onde, n: g.ondeN, l: g.lanc, r }); return r;
   }
   /** conta de um veículo SÓ com o que já foi deslacrado: carregado = recebido + aberto (em descarga) + falta (expedido e não chegou).
       O resto (sem deslacre) fica em `sem`, fora do carregado e do pendente */
@@ -255,19 +265,22 @@
     const n = (l) => l.reduce((s, g) => s + g.itens.length, 0), com = p.grupos.filter((g) => g.deslacre);
     const pend = n(com), sem = n(p.grupos) - pend, desl = com.length > 0, falta = n(com.filter((g) => situacao(t, p, g, agora).fechado));
     const carregado = desl ? Math.max(pend, p.carregado - sem) : 0;
-    const c = { achadas: 0, outra: 0, registro: 0, semVer: 0 };   // achadas = chegaram sem bipe na viagem; do que não chegou: em outra base, com registro no JMS e ainda não procuradas
-    for (const g of com) { c.achadas += (g.achou || []).length; if (situacao(t, p, g, agora).fechado) { const x = contar(g); for (const k in x) c[k] += x[k]; } }
-    return { ...c, desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '', deslPlanilha: com.some((g) => g.deslPlanilha), semDesl: com.some((g) => g.semDesl) };
+    const c = { achadas: 0, outra: 0, registro: 0, semVer: 0, foraLancar: 0, lancAberto: 0, chegouLanc: 0, prim: '', ult: '' };   // achadas = chegaram sem bipe na viagem; do que não chegou: em outra base, já lançadas no JMS e ainda não procuradas; lancAberto = lançadas com o veículo ainda em descarga
+    for (const g of com) {
+      const x = contar(g), fechou = situacao(t, p, g, agora).fechado; c.achadas += (g.achou || []).length; c.chegouLanc += x.chegouLanc || 0; if (x.prim && (!c.prim || x.prim < c.prim)) c.prim = x.prim; if (x.ult > c.ult) c.ult = x.ult;
+      if (fechou) { c.outra += x.outra; c.registro += x.registro; c.semVer += x.semVer; c.foraLancar += x.foraLancar || 0; } else c.lancAberto += x.registro;
+    }
+    return { ...c, lancar: falta - c.registro, desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '', deslPlanilha: com.some((g) => g.deslPlanilha), semDesl: com.some((g) => g.semDesl) };
   }
 
   /** soma de um sentido. carregado, recebido, aberto e falta = só veículos deslacrados; semVeic e transito = ainda sem deslacre */
   function somar(viagens, dir, agora) {
-    const s = { viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0, vencido: 0, alerta: 0, prazo: 0, concluido: 0, enc: 0, transito: 0, semVeic: 0, completos: 0, emDescarga: 0, comFalta: 0, achadas: 0, outra: 0, registro: 0, semVer: 0 };
+    const s = { viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0, vencido: 0, alerta: 0, prazo: 0, concluido: 0, enc: 0, transito: 0, semVeic: 0, completos: 0, emDescarga: 0, comFalta: 0, achadas: 0, outra: 0, registro: 0, semVer: 0, lancar: 0, foraLancar: 0, lancAberto: 0, chegouLanc: 0, porLancar: 0, comChegouLanc: 0, ult: '' };   // porLancar e comChegouLanc = quantos veículos
     for (const t of viagens) for (const p of t.pernas) {
       if (p.dir !== dir) continue;
       const c = conta(t, p, agora);
       if (!c.desl) s.semVeic++; else { s.viagens++; if (c.falta) s.comFalta++; else if (c.aberto) s.emDescarga++; else s.completos++; }
-      for (const k of ['achadas', 'outra', 'registro', 'semVer']) s[k] += c[k];
+      for (const k of ['achadas', 'outra', 'registro', 'semVer', 'lancar', 'foraLancar', 'lancAberto', 'chegouLanc']) s[k] += c[k]; if (c.lancar) s.porLancar++; if (c.chegouLanc) s.comChegouLanc++; if (c.ult > s.ult) s.ult = c.ult;
       s.carregado += c.carregado; s.recebido += c.recebido; s.aberto += c.aberto; s.falta += c.falta;
       for (const g of p.grupos) { const k = situacao(t, p, g, agora).chave; if (k !== 'ok') s[k] += g.itens.length; }
     }
@@ -314,7 +327,7 @@
     return horasSaida < 96 ? idade >= 15 : idade >= 240;
   }
 
-  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, daPlanilha, deslDaPlanilha, comPlanilha, paraConferir, apareceu, conferir, comConferencia, leve, daLeve, contar, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
+  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, daPlanilha, deslDaPlanilha, comPlanilha, paraConferir, apareceu, conferir, comConferencia, leve, daLeve, contar, lancadaEm, lancadasFora, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ENC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

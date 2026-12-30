@@ -27,12 +27,12 @@ function criarChegou(relogio = Date.now) {
       falta = falta.filter(([b, desde]) => {
         const l = (r.get(b) || []).filter((x) => x.d > desde).sort((x, y) => (x.d < y.d ? -1 : 1)), fis = l.filter((x) => !PROBLEMA.test(x.t)), aqui = fis.find((x) => norm(x.b) === base);
         if (aqui) { guardar(b, ['c', aqui.d]); return false; } if (tipo) return true;
-        const u = fis[fis.length - 1], e = l.find((x) => NAO_CHEGOU.test(x.m)); guardar(b, [u ? 'o' : '', u ? u.d : '', u ? u.b : '', e ? e.d : '']); return false;
+        const u = fis[fis.length - 1], e = l.find((x) => NAO_CHEGOU.test(x.m) && norm(x.b) === base); guardar(b, [u ? 'o' : '', u ? u.d : '', u ? u.b : '', e ? e.d : '']); return false;
       });
     }
   }
   /** base = nome do destino; lista = [[remessa, hora do carregamento na origem]]. Devolve { remessa: ['c', hora do 1º bipe no destino] = chegou | ['o', hora, base, registro] = apareceu em outra base |
-      ['', '', '', registro] = nenhum bipe depois do carregamento }. registro = hora do "expedida mas não chegou" lançado no JMS */
+      ['', '', '', registro] = nenhum bipe depois do carregamento }. registro = hora em que o próprio destino lançou "expedida mas não chegou" no JMS */
   async function chegou(pedir, base, lista) {
     base = norm(base); const novas = [], espera = new Set();
     for (const x of lista) { const k = base + '|' + x[0]; if (vale(sabe.get(k), x[1])) continue; if (pedindo.has(k)) espera.add(pedindo.get(k)); else novas.push(x); }
@@ -41,4 +41,4 @@ function criarChegou(relogio = Date.now) {
   }
   return Object.assign(chegou, { sair: () => emPedacos(sabe, 10000), entrar(l) { for (const [k, v] of l) sabe.set(k, v); } });   // passagem.js
 }
-module.exports = { criarChegou };
+module.exports = { criarChegou, NAO_CHEGOU };

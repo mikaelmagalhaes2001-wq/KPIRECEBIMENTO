@@ -81,11 +81,26 @@ function criarKpi(op) {
   };
 }
 
-/** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, daTv()? -> IDs dos veículos que a TV conta como descarregados, descendo()? -> IDs dos finalizados no PDA com a descarga em curso, relogio? } */
+/** op = { api, chegou(base, lista), bipou(remessa, desde)? -> hora do bipe de descarga no CGE (recebidos.js), planilha() -> Map ID -> { deslacre, fim, chegada, feito }, daTv()? -> IDs dos veículos que a TV conta como descarregados, descendo()? -> IDs dos finalizados no PDA com a descarga em curso, lancados? (lancados.js), relogio? } */
 function criarExp(op) {
-  const agora = op.relogio || Date.now, bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {}, serie = agora().toString(36), curto = { k: '', l: '' }, procura = null, ruins = 0;
+  const agora = op.relogio || Date.now, bau = criarBau(agora, true), sabe = new Map(), prazo = {}; let ids = [], em = 0, faltas = 0, lidas = [0, 1], listou = false, confere = [0, 0], tv = {}, serie = agora().toString(36), curto = { k: '', l: '' }, procura = null, ruins = 0, orfas = null, posto = '';
   const br = () => E.agoraBR(agora()), api = (c, rota, { q, corpo } = {}) => op.api(c, corpo || q), V = (id) => bau.ler('v:' + id);
   const com = (t, m) => E.comPlanilha(E.daPlanilha(Object.assign({}, t, { enc: 0 }), m.get(t.id.toUpperCase())), br());
+  /** c.l = { remessa: hora em que o CGE a lançou como "expedida mas não chegou" } de cada veículo (lancados.js). Refeito quando chega lançamento novo ou uma lista muda */
+  function marcar(m) {
+    const L = op.lancados; if (!L || !L.versao() || posto === `${L.versao()}|${L.orfas()}|${bau.ultima()}`) return; const vs = ids.filter((id) => V(id)), cargas = new Map(), tinha = new Map(), todos = new Set(ids), CG = E.norm('MG CGE');
+    for (const id of vs) {
+      const t = com(V(id), m), c = sabe.get(id), r = (c && c.b[CG]) || {}; if (c && c.l) for (const b in c.l) (tinha.get(b) || tinha.set(b, []).get(b)).push([id, c.l[b]]);
+      for (const p of t.pernas) if (p.dir === 'chega') for (const g of p.grupos) if (g.deslacre && E.ehCGE(g.destino)) for (const i of g.itens) if (i[2] && L.tem(i[0])) (cargas.get(i[0]) || cargas.set(i[0], []).get(i[0])).push([id, i[2], !(r[i[0]] && r[i[0]][0] === 'c')]);
+    }
+    const novo = L.donos(cargas, (b, h) => (tinha.get(b) || []).filter((x) => x[1] === h).map((x) => x[0]), todos), desde = L.desde();
+    for (const id of vs) {
+      let c = sabe.get(id); const antes = (c && c.l) || {}, l = novo.get(id) || {}; for (const b in antes) if (!l[b] && antes[b] < desde) l[b] = antes[b];   // de antes do que a leitura alcança: fica
+      const k = Object.keys(l); if (k.length === Object.keys(antes).length && k.every((b) => antes[b] === l[b])) continue; if (!c) { c = { b: {}, em: {} }; sabe.set(id, c); } c.l = l; c.n = (c.n || 0) + 1; bau.por('c:' + id, c);
+    }
+    posto = `${L.versao()}|${L.orfas()}|${bau.ultima()}`;
+  }
+  const lanc = () => JSON.stringify(op.lancados ? op.lancados.andamento() : null);
   return {
     async volta() {
       if (!em && procura) return false; const cal = br().slice(0, 10), h = E.diaOp(br()), daTv = new Set(op.daTv ? op.daTv() : []), desce = new Set(op.descendo ? op.descendo() : []), m = await op.planilha(), lista = await E.listar(api, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(m.get(v.id.toUpperCase()));
@@ -98,6 +113,7 @@ function criarExp(op) {
       // a TV conta o veículo no dia do fim da descarga e aqui é no do deslacre: quem atravessa a virada também é conferido, depois dos de hoje, para a TV mostrar o mesmo número
       const outras = ids.filter((id) => daTv.has(id)).map(V).filter(Boolean).map((t) => com(t, m)).map((t) => Object.assign(t, { pernas: t.pernas.filter((p) => p.dir === 'chega') }));
       if (op.bipou) for (const t of [...viagens, ...outras]) { const c = sabe.get(t.id); if (c && E.apareceu(t, c, op.bipou)) bau.por('c:' + t.id, c); }
+      marcar(m); if (op.lancados && em && !orfas && op.lancados.orfas()) orfas = op.lancados.procurar(op.api).catch(() => {}).finally(() => { orfas = null; });   // as que não estão na lista de nenhum veículo
       const conferir = (l) => E.conferir({ relogio: agora, viagens: l, sabe, vale: () => true, gravar: async (id, c) => { bau.por('c:' + id, c); }, pedir: (base, x) => op.chegou(base, x, em > 0), avancou: (n) => { confere = [n, Math.max(confere[1], n)]; } });   // [quantas faltam procurar, de quantas], como as telas leem
       const paraTv = () => { const r = {}; for (const x of outras) { const t = E.comConferencia(x, sabe.get(x.id)), c = t.pernas.length && E.conta(t, t.pernas[0], br()); if (c && !c.aberto && !c.sem) r[t.id] = [c.falta - c.semVer, c.achadas, c.semVer]; } tv = r; };
       // a procura de cada pacote pode levar minutos (veículo que fecha com milhares sem bipe) e anda por trás: a lista de veículos, o KPI e os bipes de hoje seguem no ritmo deles. Numa partida do zero eram 10 mil, e tudo esperava (29/12/2026).
@@ -111,10 +127,10 @@ function criarExp(op) {
     /** os mesmos veículos com as remessas só contadas: a primeira tela, em poucos KB. O que já foi desconsiderado na planilha (op.fora) sai aqui */
     leve() {
       const fora = op.fora ? op.fora() : [], pronta = em > 0, k = `${em}|${bau.ultima()}|${fora.join()}`; if (pronta && curto.k !== k) { const s = new Set(fora.map((x) => String(x).trim().toUpperCase())); curto.k = k; curto.l = JSON.stringify(ids.map((id) => V(id) && E.leve(V(id), sabe.get(id), (x) => s.has(x))).filter(Boolean)); }
-      return `{"serie":"${serie}","versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"ids":${JSON.stringify(ids)},"leve":${pronta ? curto.l : '[]'}}`;
+      return `{"serie":"${serie}","versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"lanc":${lanc()},"ids":${JSON.stringify(ids)},"leve":${pronta ? curto.l : '[]'}}`;
     },
     /** gzip da resposta, montado com as partes que já estavam comprimidas */
-    gz(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, desde = cheio ? 0 : marca.ate, pronta = em > 0, d = bau.desde(desde, () => false); return juntar([parte(`{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":[`), ...(pronta ? bau.partes(desde) : []), parte(`],"fora":${JSON.stringify(d.fora)}}`)]); },
+    gz(marca = {}) { const cheio = marca.serie !== serie || !marca.ate, desde = cheio ? 0 : marca.ate, pronta = em > 0, d = bau.desde(desde, () => false); return juntar([parte(`{"serie":"${serie}","cheio":${cheio},"versao":${E.VERSAO},"pronta":${pronta},"em":${em},"faltas":${faltas},"listou":${listou},"lidas":${JSON.stringify(pronta ? [1, 1] : lidas)},"confere":${JSON.stringify(confere)},"lanc":${lanc()},"ids":${JSON.stringify(ids)},"prazo":${pronta ? JSON.stringify(prazo) : '{}'},"ate":${d.agora},"m":[`), ...(pronta ? bau.partes(desde) : []), parte(`],"fora":${JSON.stringify(d.fora)}}`)]); },
     /* passagem.js. sabe e o baú guardam o mesmo objeto da conferência: vai uma vez só */
     *sair() { if (!em) return; for (const x of bau.sair()) yield { bau: x }; yield { sabe: [...sabe.keys()], prazo, ids, em, faltas, listou, tv, serie }; },
     entrar(x) { if (x.bau) return bau.entrar(x.bau); for (const id of x.sabe) { const c = bau.ler('c:' + id); if (c) sabe.set(id, c); } Object.assign(prazo, x.prazo); ({ ids, em, faltas, listou, tv, serie } = x); },

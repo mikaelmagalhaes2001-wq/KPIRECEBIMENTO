@@ -84,7 +84,7 @@
     const D = S.exp, cal = E.agoraBR().slice(0, 10), h = hojeExp(), plano = S.plan.pedido; let s = soMeus() ? null : await window.Prontos.leve(); if (s && s.v) { D.v = s.v; D.sabe = new Map(); D.leve = true; }
     if (!s) { if (D.leve || !D.guardou) { D.leve = false; D.guardou = true; await guardadosExp().catch(() => {}); } s = await window.Prontos.exp(D); }
     if (s && s.espera) { D.listou = s.j.listou; D.lidas = s.j.lidas; [D.falta, D.totRem] = s.j.confere; D.so = true; desenhar(); return; } D.so = false;
-    if (s) { D.listou = true; D.lidas = [1, 1]; D.falta = 0; D.procura = s.j.confere[0]; D.ids = s.j.ids; D.erro = s.j.faltas ? plural(s.j.faltas, 'veículo não lido', 'veículos não lidos') + '; tento de novo' : ''; D.em = s.j.em; D.conferiu = Date.now(); desenhar(); return; }
+    if (s) { D.lanc = s.j.lanc; D.listou = true; D.lidas = [1, 1]; D.falta = 0; D.procura = s.j.confere[0]; D.ids = s.j.ids; D.erro = s.j.faltas ? plural(s.j.faltas, 'veículo não lido', 'veículos não lidos') + '; tento de novo' : ''; D.em = s.j.em; D.conferiu = Date.now(); desenhar(); return; }
     D.lendo = 'lendo a lista de veículos…'; desenhar();
     try {
       await G.gravar({ lendoEm: Date.now() }); await plano; const lista = await E.listar(jmsExp, E.somaDia(cal, -6), cal); for (const v of lista) v.deslPlan = E.deslDaPlanilha(S.plan.mapa && S.plan.mapa.get(v.id.toUpperCase()));
@@ -194,11 +194,14 @@
   }
   /** a página dele relê cada veículo de 2 em 2 minutos; a contagem de descarga da TV é ao vivo e do mesmo caminhão: o que ela já viu entrar sai do "em descarga" aqui também */
   function vivoExp(r, l) { const c = Object.assign({}, r.chega); for (const { id, s } of r.descendo) { const v = l && l.find((y) => y.id === id.toUpperCase()), a = v ? Math.max(0, Math.min(s.aberto, v.receb.q - s.recebido)) : 0; c.recebido += a; c.aberto -= a; } return c; }
+  /** os lançamentos "expedida mas não chegou" do dia operacional já foram todos lidos? (servidor/lancados.js) */
+  const lancLidos = (D) => !D.lanc || !D.lanc[2] || (!!D.lanc[1] && D.lanc[1] <= E.somaDia(hojeExp(), -1) + ' 22:00:00');
   function quadroExp(r, l, x) {
     const el = corpo('exp'), D = S.exp; if (!temToken()) return por(el, semToken()); if (!D.em && !D.v.size) return por(el, nada(D.lendo || (D.erro ? 'Não leu: ' + esc(D.erro) : 'lendo…')));
     const fimPda = r.descendo.filter(({ id }) => (l || []).some((v) => v.id === id.toUpperCase() && R.acabou(v))).length;   // a TV já não conta como descarregando quem tem o fim da operação
     const c = vivoExp(r, l), antes = (x ? x.doca : []).filter((v) => !r.ids.has(v.id)), resta = antes.reduce((n, v) => n + Math.max(0, v.prev - v.receb.q), 0), h = l && R.diaOp(R.agoraBR()), daTv = (l || []).filter((v) => !r.ids.has(v.id) && v.exp && R.acabou(v) && R.conta(v) && R.pertence(v, h, 'DIA', h)), nTv = daTv.reduce((n, v) => n + R.partesDe(v).naoChegou, 0);   // a TV conta no dia do fim da descarga; aqui é no do deslacre
     por(el, `<div class="ns">${num(fmtN(c.falta), 'não chegaram', (D.falta || D.procura) && c.semVer ? `procurando ${fmtN(c.semVer)} no JMS` : plural(c.comFalta, 'veículo', 'veículos'), c.falta ? 'ruim' : '')}${num(fmtN(c.recebido), 'recebidas', 'de ' + fmtN(c.carregado))}${num(fmtN(c.aberto), 'em descarga', fimPda ? `${fmtN(c.emDescarga - fimPda)} descarregando e ${fmtN(fimPda)} ${fimPda === 1 ? 'finalizado' : 'finalizados'}, em conferência` : plural(c.emDescarga, 'veículo', 'veículos'))}</div><p class="lin">${r.alerta.length || r.vencido.length ? `<b>${plural(r.alerta.length, 'veículo em pré-alerta', 'veículos em pré-alerta')}</b> <span>· ${fmtN(r.vencido.length)} com as 5 h vencidas na última hora</span>` : '<span>Nenhum veículo perto das 5 h.</span>'}</p>`
+      + (c.falta && lancLidos(D) ? `<p class="lin"><span>Lançado no JMS:</span> <b>${fmtN(c.registro)}</b> <span>de ${fmtN(c.falta)} ·</span> ${c.lancar ? `<b class="mau">${plural(c.lancar, 'falta lançar', 'faltam lançar')}</b>` : '<span>nada por lançar</span>'}</p>` : '')
       + `<p class="lin"><span>Conta ${c.viagens === 1 ? 'o veículo deslacrado' : `os <b>${fmtN(c.viagens)}</b> veículos deslacrados`} desde as 22:00 de ${dm(E.somaDia(hojeExp(), -1))}.${antes.length ? ` Na doca há mais <b>${fmtN(antes.length)}</b>, de antes das 22:00 (${esc(antes.map((v) => nomeV(v)).join(', '))}), com ${fmtN(resta)} pacotes por bipar.` : ''}${nTv ? ` Deslacrados antes das 22:00 e terminados depois, que a TV conta hoje: <b>${fmtN(nTv)}</b> não ${nTv === 1 ? 'chegou' : 'chegaram'}, em ${plural(daTv.length, 'veículo', 'veículos')}.` : ''}</span></p>` + pe(D, `remessas de ${dm(hojeExp())}, ${Dia.frase(hojeExp())}`));
   }
   function quadroProd(l, x, hoje) {

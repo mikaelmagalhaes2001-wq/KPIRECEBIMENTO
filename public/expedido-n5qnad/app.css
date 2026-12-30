@@ -45,11 +45,15 @@ main{padding:var(--gap) 0}
 .leg em{font-style:normal;color:var(--mut)}
 #geral>.pc{margin-bottom:var(--gap)}
 .fora{margin:10px 0 0;text-align:center;color:var(--mut)}.fora b{color:var(--ink)}
-.pl{font-size:14px}.q{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}.q small{font-weight:400}.q.rec{color:var(--ok)}.q.nao{color:var(--bad)}.q.abe{color:var(--abe)}
+.pl{font-size:14px}.q{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}.q small{font-weight:400}.q.rec{color:var(--ok)}.q.nao{color:var(--bad)}.q.abe{color:var(--abe)}.lcr{color:var(--bad)}.lcr.ok{color:var(--ok)}.q.lch{color:var(--mut)}.q.lch.tem{color:#A65200}
+/* quanto do que não chegou já foi lançado no JMS */
+.lanc{margin-top:16px;padding-top:12px;border-top:1px solid var(--rule)}.lanc h2{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 8px;margin:0 0 10px;font-size:15.5px}.lanc h2 svg{width:20px;height:20px}.lanc h2 small{color:var(--mut);font-size:12.5px;font-weight:400}
+.lq{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}.lq.tres{grid-template-columns:repeat(3,minmax(0,1fr))}.lq>div{display:grid;grid-template-rows:auto auto 1fr;padding:2px 12px;text-align:center;min-width:0}.lq>div+div{border-left:1px solid var(--rule)}
+.lq h3{margin:0;font-size:13.5px}.lq b{font-size:26px;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}.lq .lcr b{color:var(--bad)}.lq .lcr.ok b{color:var(--ok)}.lq .lch.tem b{color:#A65200}.lq span{color:var(--mut)}
 .chips{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
 .chip{display:flex;align-items:center;justify-content:center;gap:7px;height:40px}.chip b{font-size:15.500px}.chip.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .chip i,.leg i{width:11px;height:11px;border-radius:3px;flex:none}
-i.ok{background:var(--ok)}i.vencido,.chip.vencido i{background:var(--bad)}i.alerta,.chip.alerta i{background:var(--warn)}i.prazo,.chip.prazo i{background:#2F6FDB}i.concluido,.chip.concluido i{background:var(--conc)}i.enc,.chip.enc i{background:var(--enc)}i.transito,.chip.transito i{background:#B6BCC4}.chip.ok i{background:var(--ok)}
+i.ok{background:var(--ok)}i.vencido,.chip.vencido i{background:var(--bad)}i.alerta,.chip.alerta i{background:var(--warn)}i.prazo,.chip.prazo i{background:#2F6FDB}i.concluido,.chip.concluido i{background:var(--conc)}i.enc,.chip.enc i{background:var(--enc)}i.transito,.chip.transito i{background:#B6BCC4}.chip.ok i{background:var(--ok)}.chip.lancar i{background:none;border:3px solid var(--bad)}
 .filtros{display:grid;grid-template-columns:minmax(0,1fr) 280px auto;gap:var(--gap);margin:var(--gap) 0}
 .filtros input,.filtros select{width:100%;height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:9px;background:#fff}
 .tbl{background:var(--card);border:1px solid var(--rule);border-radius:12px;overflow:auto;max-height:calc(68vh/var(--escala))}
@@ -171,11 +175,12 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:man
   .veics tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 6px;align-content:start;padding:12px;border:1px solid var(--rule);border-top:4px solid #B6BCC4;border-radius:14px;background:var(--card)}
   .veics tr.vencido{border-top-color:var(--bad)}.veics tr.alerta{border-top-color:var(--warn)}.veics tr.prazo{border-top-color:#2F6FDB}.veics tr.concluido{border-top-color:var(--conc)}.veics tr.enc{border-top-color:var(--enc)}.veics tr.ok{border-top-color:var(--ok)}
   .veics td,.rems td{min-width:0;padding:0;border:0;overflow-wrap:anywhere}.veics td small{font-size:12.5px}.veics td:empty{display:none}
-  .veics td:nth-child(1),.veics td:nth-child(3),.veics td:nth-child(9),.veics td:nth-child(10),.veics td[colspan]{grid-column:1/-1}.veics td:nth-child(2),.veics td:nth-child(4){grid-column:span 2}
-  .veics td:nth-child(2){order:-2;text-align:left}.veics td:nth-child(4){order:-1;text-align:right;font-weight:700}.veics td:nth-child(4) small{display:inline;margin-left:6px;font-weight:400}
-  .veics td:nth-child(2) .pl{font-size:17px}.veics td .tag{min-width:190px;font-size:13px}.veics .q{font-size:16px}.veics .med{display:flex}.veics .med .barra{flex:1}
+  .veics .cSit,.veics .cRot,.veics .cMed,.veics .cBot,.veics td[colspan]{grid-column:1/-1}.veics .cVei,.veics .cDes{grid-column:span 2}.veics .lan{grid-column:1/3}
+  .lq,.lq.tres{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 0}.lq>div:nth-child(odd){border-left:0}.lq.tres>:last-child{grid-column:1/-1}.lanc h2 small{flex-basis:100%;text-align:center}
+  .veics .cVei{order:-2;text-align:left}.veics .cDes{order:-1;text-align:right;font-weight:700}.veics .cDes small{display:inline;margin-left:6px;font-weight:400}
+  .veics .cVei .pl{font-size:17px}.veics td .tag{min-width:190px;font-size:13px}.veics .q{font-size:16px}.veics .med{display:flex}.veics .med .barra{flex:1}
   td[data-l]::before{content:attr(data-l);display:block;color:var(--mut);font-size:12.5px;font-weight:400}
-  .veics td:nth-child(10){display:flex;flex-wrap:wrap;gap:8px}.veics td:nth-child(10):empty{display:none}.veics td:nth-child(10) button{flex:1;margin:0;padding:0 8px}
+  .veics .cBot{display:flex;flex-wrap:wrap;gap:8px}.veics .cBot:empty{display:none}.veics .cBot button{flex:1;margin:0;padding:0 8px}
   .veics td[colspan]{padding:14px 0}
   dialog,#ver{max-height:calc(100dvh - 20px);overflow:auto}
   .turnos .esp{display:none}.turnos p{margin-bottom:4px}.chip:last-child:nth-child(odd){grid-column:1/-1}.tc .tcN span,.tc .tcI,.tc .tcF{font-size:max(11.5px,calc(11px*var(--e)))}
@@ -204,7 +209,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:man
 }
 @media (max-width:600px){
   .soma,.soma tbody,.soma tfoot{display:block}.soma thead{display:none}#geral .duas .tbl{max-height:430px}
-  .soma tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 6px;padding:10px 12px;border-bottom:1px solid var(--rule)}.soma.s4 tr{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .soma tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 6px;padding:10px 12px;border-bottom:1px solid var(--rule)}.soma.s4 tr{grid-template-columns:repeat(3,minmax(0,1fr))}
   .soma td{min-width:0;padding:0;border:0;font-size:14px}.soma td:first-child,.soma td[colspan]{grid-column:1/-1;text-align:left}.soma td:first-child{font-weight:700}.soma .med .barra{display:none}
   .soma tfoot{position:sticky;bottom:0;background:#ECEEF1;border-top:2px solid #C9CED5}.soma tfoot td{position:static;background:none}
 }
