@@ -24,7 +24,10 @@
 
   /** troca o fetch da página: nada muda para quem chama */
   function ligar(w) {
-    const direto = w.fetch.bind(w), tenho = new Map(), ultima = new Map(), indo = new Map(), MIN = 1500, ESCONDIDA = 5 * 60e3, FORA = /^(v|o|desde|serie|total)$/; let calma = 1, sumiu = 0;
+    const cru = w.fetch.bind(w), daqui = (a) => { try { return typeof a === 'string' && new URL(a, w.location.href).origin === w.location.origin; } catch (_) { return false; } };
+    /** toda pergunta ao servidor diz que vem de uma página com esta economia: aba aberta antes dela tem cota (servidor/antigas.js) */
+    const direto = (a, op = {}) => { if (!daqui(a)) return cru(a, op); const h = new w.Headers(op.headers || {}); h.set('x-rede', '1'); return cru(a, { ...op, headers: h }); };
+    const tenho = new Map(), ultima = new Map(), indo = new Map(), MIN = 1500, ESCONDIDA = 5 * 60e3, FORA = /^(v|o|desde|serie|total)$/; let calma = 1, sumiu = 0;
     const doc = w.document || { addEventListener() {}, removeEventListener() {}, hidden: false };   // no Worker da Produtividade não há documento
     doc.addEventListener('visibilitychange', () => { sumiu = doc.hidden ? Date.now() : 0; }); const naTv = /^\/tv-/.test(w.location.pathname);   // a TV fala mesmo atrás de outra janela
     const esperar = (ms, sinal, volta) => new Promise((ok, nao) => { let t = 0; const fim = () => { clearTimeout(t); doc.removeEventListener('visibilitychange', ve); if (sinal) sinal.removeEventListener('abort', cai); }, ve = () => { if (volta && !doc.hidden) { fim(); ok(); } }, cai = () => { fim(); nao(sinal.reason); }; if (sinal) { if (sinal.aborted) return nao(sinal.reason); sinal.addEventListener('abort', cai); } if (volta) doc.addEventListener('visibilitychange', ve); if (ms !== Infinity) t = setTimeout(() => { fim(); ok(); }, ms); });

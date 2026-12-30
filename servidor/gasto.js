@@ -52,11 +52,11 @@ function criarGasto({ ligada = true, relogio = Date.now, rede = ligada ? daRede 
 }
 
 /** liga a conta ao que sai deste processo: pedir.js, os fetch (Feishu, mapa, visita) e as respostas do servidor web */
-function medir(gasto, srv, tipoDe = () => 'paginas') {
+function medir(gasto, srv, tipoDe = () => 'paginas', depois = () => {}) {
   observar((host, ida, volta, novo) => gasto.pedido(host, ida, volta, novo));
   const idas = new WeakMap(); canal.subscribe('undici:client:sendHeaders', ({ request, headers }) => { try { idas.set(request, headers.length + (Number(request.contentLength) || 0)); } catch (_) { /* só a conta */ } });
   canal.subscribe('undici:request:headers', ({ request, response }) => { try { const l = response.headers, i = l.findIndex((x, k) => k % 2 === 0 && /^content-length$/i.test(String(x))); gasto.pedido(new URL(String(request.origin)).hostname, idas.get(request) || 600, i < 0 ? 20e3 : Number(String(l[i + 1])) || 0, false); } catch (_) { /* só a conta */ } });
-  const contado = new WeakMap(); srv.on('request', (req, res) => { const s = req.socket; res.on('close', () => { const n = s.bytesWritten, a = contado.get(s) || 0; contado.set(s, n); gasto.pagina(tipoDe(req), n - a); }); });
+  const contado = new WeakMap(); srv.on('request', (req, res) => { const s = req.socket; res.on('close', () => { const n = s.bytesWritten, a = contado.get(s) || 0; contado.set(s, n); gasto.pagina(tipoDe(req), n - a); depois(req, n - a); }); });
   return srv;
 }
 module.exports = { criarGasto, medir, TETO };

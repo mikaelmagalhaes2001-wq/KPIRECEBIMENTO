@@ -42,3 +42,10 @@ test('vigia: quem chega depois de um tempo sem ninguém não espera o ritmo lent
   const { criarVigia } = require('../servidor/vigia.js'); let t = 1e9, k = 3, n = 0; const V = criarVigia([{ nome: 'a', cada: 30e3, volta: async () => { n++; } }], { pode: () => true, relogio: () => t, calma: (x) => (assert.equal(x.nome, 'a'), k), descanso: 1 }), passa = () => new Promise((ok) => setImmediate(ok));
   V.olhar(); await passa(); await passa(); t += 40e3; V.olhar(); await passa(); assert.equal(n, 1, 'sozinho: 90 s'); k = 1; V.acordar(); await passa(); await passa(); assert.equal(n, 2); t += 29e3; V.acordar(); assert.equal(n, 2, 'dentro do ritmo normal não repete');
 });
+
+test('aba aberta antes da atualização tem cota: passou dela, a resposta espera e manda recarregar; a página nova não tem', async () => {
+  const { criarAntigas } = require('../servidor/antigas.js'); let t = Date.parse('2026-12-30T17:00:00Z'); const a = criarAntigas({ relogio: () => t, segura: 5 }), req = (url, mais = {}) => ({ url, headers: { 'x-forwarded-for': '10.0.0.1, 10.0.0.9', 'user-agent': 'X', ...mais } }), velha = req('/api/curva/cargas');
+  assert.equal(await a.pode(velha), true); a.levou(velha, 4 * MB); assert.equal(await a.pode(velha), true); a.levou(velha, 3 * MB); assert.equal(await a.pode(velha), false); assert.equal(a.recusadas(), 1);
+  assert.equal(await a.pode(req('/api/curva/cargas', { 'x-rede': '1' })), true, 'página nova'); assert.equal(await a.pode(req('/api/token')), true, 'o token sempre passa'); assert.equal(await a.pode(req('/curva-chegada/')), true, 'recarregar sempre dá'); assert.equal(await a.pode(req('/api/curva', { 'x-forwarded-for': '10.0.0.2' })), true, 'outro aparelho');
+  t += 2 * 3600e3; assert.equal(await a.pode(velha), true, 'a cota volta aos poucos'); const l = criarAntigas({ ligada: false }); l.levou(velha, 50 * MB); assert.equal(await l.pode(velha), true, 'fora da hospedagem não há limite');
+});
