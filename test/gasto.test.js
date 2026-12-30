@@ -20,8 +20,8 @@ test('a conta passa de um servidor para o outro e volta no cookie do aparelho; s
   const ck = a.g.levar({ headers: {} }); assert.match(ck, /^gasto=2027-03\.550000000\.\d+\.[0-9a-f]{12}\.[0-9a-f]{24}; Path=\/api; HttpOnly; SameSite=Strict/); const req = { headers: { cookie: 'x=1; ' + ck.split(';')[0] } }; assert.equal(a.g.levar(req), '', 'uma vez por hora'); a.anda(61 * 60e3); assert.match(a.g.levar(req), /^gasto=/);
   const c = mundo('2027-03-11T00:00:00'); c.g.abrir({ headers: { cookie: ck.split(';')[0].replace('550000000', '000000001') } }); assert.equal(c.g.ver().sabe, false, 'conta mexida não entra'); c.g.abrir(req); assert.equal(c.g.ver().sabe, true); assert.ok(Math.abs(c.g.usado() / MB - 550 - TETO / MB / 31) < 1, 'do dia que ninguém contou, o ritmo do teto');
 });
-test('a placa de rede é a conta completa, mas a de uma máquina dividida com outros não serve', () => {
-  let rede = 1e9; const m = mundo('2027-03-10T00:00:00', { rede: () => rede }); m.g.receber(['2027-03', 0, m.hora(), 'x']); m.g.conta('jms', 100 * MB); rede += 115 * MB; m.anda(6e3); assert.equal(Math.round(m.g.usado() / MB), 115); rede += 5000 * MB; m.anda(6e3); assert.equal(Math.round(m.g.usado() / MB), 100);
+test('a placa de rede só informa: o trânsito interno da hospedagem não freia a leitura', () => {
+  let rede = 1e9; const m = mundo('2027-03-10T00:00:00', { rede: () => rede }); m.g.receber(['2027-03', 0, m.hora(), 'x']); m.g.conta('jms', 100 * MB); rede += 300 * MB; m.anda(6e3); assert.equal(Math.round(m.g.usado() / MB), 100); assert.equal(m.g.ver().rede, 300);
 });
 test('em dezembro de 2026 a conta começou com o aviso de 5 GB já dado: até a virada, lê com calma; fora da hospedagem não há limite', () => {
   const m = mundo('2026-12-30T15:00:00'); assert.ok(Math.abs(m.g.calma() - 3) < 0.01); m.vai('2027-01-01T00:00:01'); assert.equal(m.g.calma(), 1); const l = mundo('2026-12-30T15:00:00', { ligada: false }); assert.equal(l.g.calma(), 1); assert.equal(l.g.levar({ headers: {} }), '');

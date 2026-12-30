@@ -238,6 +238,7 @@ function criarServidor(op = {}) {
       if (post ? req.method !== 'POST' : req.method !== 'GET' && req.method !== 'HEAD') throw new Falha(405, 'só consulta');
       const token = String(req.headers.authtoken || '').trim() || (/^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '') || [])[1] || '', agente = req.headers['user-agent'], entrar = () => (token === SISTEMA ? cofre.usar((t) => exigirToken(t, agente)) : exigirToken(token, agente));
       if (u.pathname === ROTA) { if (await passagem.entregar(req, res)) return; throw new Falha(404, 'não encontrado'); }
+      if (u.pathname === '/saude' && (/^Render\//i.test(req.headers['user-agent'] || '') || (!req.headers['x-forwarded-for'] && !/^(127\.|localhost)/.test(req.headers.host || '')))) return responder(req, res, 200, '{"ok":true}');   // a hospedagem confere a cada 5 s se o site está vivo: o relatório inteiro gastaria 45 MB por dia
       if (u.pathname === '/saude') return responder(req, res, 200, JSON.stringify({ ok: true, ...estado, techis: lerTechis ? 'ligado' : 'desligado', token: cofre.estado().estado, ...medida(), modulos: modulos.estado(), bipes: bipes.ritmo(), piso: producao.medida(), passagem: recebida, gasto: gasto.ver(), fonte: fonte.medida(), difs: difs.medida(), ...escapados() }));
       if (u.pathname === '/api/pronto/piso') { await entrar(); vigia.olhar(); if (!producao.pronta()) throw new Falha(503, 'o servidor ainda está lendo o dia'); return responder(req, res, 200, { gz: producao.lista() }); }   // o piso remessa por remessa
       if (['/api/pronto/kpi', '/api/pronto/exp', '/api/pronto/prod'].includes(u.pathname)) {   // o que mudou desde a última vez que este aparelho perguntou
@@ -312,7 +313,7 @@ function criarServidor(op = {}) {
       if (!res.headersSent) responder(req, res, e instanceof Falha ? e.status : 500, JSON.stringify({ erro: e instanceof Falha ? e.message : 'erro no servidor da página' }));
     }
   });
-  if (op.publico || op.medir) medir(gasto, srv, (req) => (req.url.startsWith(ROTA) ? 'passagem' : req.url.startsWith('/api/') ? 'telas' : 'arquivos')); return Object.assign(srv, { passar });
+  if (op.publico || op.medir) medir(gasto, srv, (req) => (req.url.startsWith(ROTA) ? 'passagem' : req.url.startsWith('/api/') ? 'telas' : req.url.startsWith('/saude') ? 'saude' : 'arquivos')); return Object.assign(srv, { passar });
 }
 
 module.exports = { criarServidor };

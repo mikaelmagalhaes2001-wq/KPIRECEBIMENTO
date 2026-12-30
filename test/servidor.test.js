@@ -128,6 +128,7 @@ test('/saude diz se a planilha abriu, sem dados nem segredo', async () => {
   assert.deepEqual(await saude({ aquecer: true }), { ok: true, planilha: 'lida', techis: 'desligado' });
   assert.deepEqual(await saude({ aquecer: true, secret: 'errado' }), { ok: true, planilha: 'erro', codigo: 10014, techis: 'desligado' });
   assert.deepEqual(await saude({ aquecer: true, secret: '' }), { ok: true, planilha: 'desligada', techis: 'desligado' });
+  { const b = await abrir(cfg({})), r = await fetch(b + '/saude', { headers: { 'User-Agent': 'Render/1.0' } }); assert.equal(r.status, 200); assert.equal(await r.text(), '{"ok":true}', 'a hospedagem pergunta a cada 5 s: só se está vivo'); }
 });
 
 test('JMS fora do ar vira mensagem clara', async () => {

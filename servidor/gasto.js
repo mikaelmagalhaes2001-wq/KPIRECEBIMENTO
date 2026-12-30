@@ -24,9 +24,10 @@ function criarGasto({ ligada = true, relogio = Date.now, rede = ligada ? daRede 
   let mes = mesDe(relogio()), base = null, baseEm = 0, desde = relogio(), por = {}, meu = 0, rede0 = rede(), redeVista = 0, redeEm = 0;   // base: o que o mês já tinha quando este servidor começou a contar (desde)
   const linha = (t) => (teto * (t - comeco(mes))) / (fimDe(mes) - comeco(mes)), suposto = () => linha(desde) + (JA_GASTO[mes] || 0) * k;
   function virar() { const m = mesDe(relogio()); if (m === mes) return; mes = m; base = 0; baseEm = desde = comeco(m); por = {}; meu = 0; rede0 = rede(); redeVista = 0; }
-  /** a placa de rede é a conta mais completa; mas numa máquina dividida ela pode trazer o gasto dos vizinhos, e aí não serve */
-  function daPlaca() { const t = relogio(); if (t - redeEm >= REDE_CADA) { redeEm = t; const n = rede(); redeVista = n === null || rede0 === null ? 0 : n - rede0; } return redeVista < 3 * meu + 20 * MB ? redeVista : 0; }
-  const aqui = () => Math.max(meu, daPlaca()), usado = () => { virar(); return (base ?? suposto()) + aqui(); };
+  /** A placa de rede só informa, em /saude. No Render ela marca 1,6 KB por segundo sem leitura nenhuma (30/12/2026: 140 MB por dia, do trânsito interno da hospedagem): somada, frearia o sistema à toa.
+      A conta feita aqui, medida contra a placa numa máquina sem esse trânsito, deu de 5% a 15% a mais do que saiu: erra para o lado seguro */
+  function daPlaca() { const t = relogio(); if (t - redeEm >= REDE_CADA) { redeEm = t; const n = rede(); redeVista = n === null || rede0 === null ? 0 : n - rede0; } return redeVista; }
+  const aqui = () => meu, usado = () => { virar(); return (base ?? suposto()) + aqui(); };
   function conta(tipo, n) { if (!(n > 0)) return; virar(); por[tipo] = (por[tipo] || 0) + n; meu += n; }
   /** quantas vezes mais devagar ler: 1 = ritmo normal */
   function calma() { if (!ligada) return 1; const u = usado(); if (u >= FREIO * k) return MAX_CALMA; const demais = u - linha(relogio()) - FOLGA * k; return demais <= 0 ? 1 : Math.min(MAX_CALMA, 2 ** (demais / (DOBRA * k))); }
@@ -46,7 +47,7 @@ function criarGasto({ ligada = true, relogio = Date.now, rede = ligada ? daRede 
     abrir(req) { const c = doCookie(req).split('.'); if (c.length === 5 && assina(c.slice(0, 4).join('.')) === c[4]) receber([c[0], Number(c[1]), Number(c[2]), c[3]]); },
     levar(req) { if (!ligada) return ''; const c = doCookie(req).split('.'); if (c[0] === mes && relogio() - Number(c[2]) < 3600e3) return ''; const t = copia().join('.'); return `gasto=${t}.${assina(t)}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=${32 * 86400}${/https/.test(req.headers['x-forwarded-proto'] || '') ? '; Secure' : ''}`; },
     /** para /saude: só números, em MB */
-    ver() { const r = (n) => Math.round(n / 1e4) / 100, u = usado(), h = (relogio() - desde) / 3600e3; return { mes, usado: r(u), teto: r(teto), linha: r(linha(relogio())), sabe: base !== null, porDia: h > 0.05 ? r((aqui() / h) * 24) : null, calma: Math.round(calma() * 10) / 10, aqui: r(aqui()), rede: r(redeVista), por: Object.fromEntries(Object.entries(por).map(([x, n]) => [x, r(n)])) }; }
+    ver() { const r = (n) => Math.round(n / 1e4) / 100, u = usado(), h = (relogio() - desde) / 3600e3; return { mes, usado: r(u), teto: r(teto), linha: r(linha(relogio())), sabe: base !== null, porDia: h > 0.05 ? r((aqui() / h) * 24) : null, calma: Math.round(calma() * 10) / 10, aqui: r(aqui()), rede: r(daPlaca()), por: Object.fromEntries(Object.entries(por).map(([x, n]) => [x, r(n)])) }; }
   };
 }
 
