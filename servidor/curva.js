@@ -52,7 +52,7 @@ async function lerDescarga(api, id, sec) {
 
 const { emPedacos } = require('./passagem.js');
 /** agoraDe() = hora de Brasília em texto. api(consulta, dados) devolve o "data" do JMS e estoura com status 401 se o token não vale.
-    rastro(id) = o que a TV e o KPI já sabem da viagem: { x: linha do controle de pátio, j: viagem da TV, t: resposta da Techis, saiu }; techis(ids) = pergunta à Techis; fonte() -> { em, erro } da última leitura dela. Sem rastro (testes), a chegada é a do JMS */
+    rastro(id) = o que a TV e o KPI já sabem da viagem: { x: linha do controle de pátio, j: viagem da TV, t: resposta da Techis, saiu, tv: a quantidade e o veredito dela }; techis(ids) = pergunta à Techis; fonte() -> { em, erro } da última leitura dela. Sem rastro (testes), a chegada é a do JMS */
 function criarCurva(agoraDe, relogio = Date.now, { rastro = null, techis = null, fonte = () => ({ em: 0, erro: '' }) } = {}) {
   const blocos = new Map(), lidas = new Map(), fila = new Map(), falhas = new Map(), pesos = new Map(), filaP = new Map(), filaC = new Map(); let api = null, barrado = null;
   const barrou = (e) => { if (e.status === 401) barrado = e; return e.status === 401; };
@@ -84,11 +84,13 @@ function criarCurva(agoraDe, relogio = Date.now, { rastro = null, techis = null,
     for (const id of tcs.keys()) { if (tcs.size <= 2500) break; tcs.delete(id); }
   }
   const velhaT = (g, f) => relogio() - g.em > (g.t.chegadas.length ? (g.t.fim ? 360 : 10) : f ? 60 : 1) * MIN;
+  /** a quantidade e o veredito da TV: tq = carga prevista, tm = por que não conta ('' = conta), tk = o que a viagem é hoje. Cancelada ou com problema só na planilha vale enquanto o JMS não diz que saiu */
+  function daTv(y, v, saiu) { if (!y) return null; if (y.q === undefined) return v.st >= 3 || saiu || v.cheg || v.desl ? null : { tm: y.m }; return { tq: y.q, tm: y.m, ...(y.k ? { tk: y.k } : {}) }; }
   /** [hora, fonte, km] da chegada de v; ['', 'longe', km] = fez o check-in e o rastreador o mostra na estrada; ['', ''] = ninguém diz que chegou. prev = previsão rastreada de quem ainda vem */
   function chegou(v, saiu, agora) {
     const m = achar(v.id), j = Object.assign({}, m.j, { saiu: m.saiu || saiu || '', deslacre: v.desl, chegou: v.cheg, plan: v.plan, fim: v.fim }), t = m.t || null, c = R.chegadaDe(m.x || null, j, t, agora);
-    const longe = !v.dc && /^(viaj|outro|problema)$/.test(R.situar(m.x || null, j, null, agora).sit) ? R.checkinLonge(c, t, agora) : 0; if (longe) return { cg: ['', 'longe', longe] };
-    const e = !c.h && m.j ? R.previsao(v, j, t, agora) : null; return Object.assign({ cg: [c.h, c.f] }, e && R.rastreada(e) && !e.vencida && { prev: e.h });
+    const longe = !v.dc && /^(viaj|outro|problema)$/.test(R.situar(m.x || null, j, null, agora).sit) ? R.checkinLonge(c, t, agora) : 0; if (longe) return { cg: ['', 'longe', longe], ...daTv(m.tv, v, saiu) };
+    const e = !c.h && m.j ? R.previsao(v, j, t, agora) : null; return Object.assign({ cg: [c.h, c.f] }, daTv(m.tv, v, saiu), e && R.rastreada(e) && !e.vencida && { prev: e.h });
   }
   const desistiu = (k) => { const g = falhas.get(k); if (g && g.n >= DESISTE && relogio() - g.em > 5 * MIN) falhas.delete(k); return (falhas.get(k) || { n: 0 }).n >= DESISTE; };
 

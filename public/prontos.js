@@ -23,7 +23,7 @@
     /** KPI só com o que o Início mostra: as viagens de hoje e as que ainda correm. Nada é guardado no aparelho */
     async kpiLeve(o) { const x = await pegar('kpi', A().VERSAO, null, '&leve=1'); if (!x || x.espera) return x; const m = (c) => new Map(x.j.leve.filter((p) => p[0][0] === c).map(([k, v]) => [k.slice(2), v])); o.v = m('v'); o.t = m('t'); return x; },
     /** Expedido com as remessas só contadas: { j, v: Map id -> viagem }, uns 10 KB. de, ate = outros dias (servidor/periodos.js); sem eles, hoje. Nada é guardado no aparelho */
-    async leve(de = '', ate = '') { const E = root.ENC, meus = this.meus(), x = await pegar('exp', E.VERSAO, null, '&leve=1' + (de ? `&de=${de}&ate=${ate}` : '') + (meus.length ? '&meus=' + meus.join() : '')); return !x || x.espera ? x : { j: x.j, v: new Map(x.j.leve.map((t) => [t.id, E.daLeve(t)])) }; },
+    async leve(de = '', ate = '') { const E = root.ENC, meus = this.meus(), x = await pegar('exp', E.VERSAO, null, '&leve=1' + (de ? `&de=${de}&ate=${ate}` : '') + (meus.length ? '&meus=' + meus.join() : '')); return !x || x.espera ? x : { j: x.j, v: new Map(x.j.leve.map((t) => [t.id, E.daLeve(t, x.j.vivo)])) }; },
     /** pacotes desconsiderados só neste aparelho: o servidor desconta na conta que manda para ele */
     meus: () => (root.Expurgo ? [...root.Expurgo.todos().values()].filter((x) => x.fonte === 'aparelho' && x.tipo === 'pacote').map((x) => x.item) : []),
     /** em que veículos está uma remessa ou um lote: [IDs], ou null se o servidor não respondeu */

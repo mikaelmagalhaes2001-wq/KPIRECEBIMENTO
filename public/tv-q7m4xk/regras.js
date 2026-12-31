@@ -197,7 +197,11 @@
   /** VEÍCULO DO DIA, uma definição só para todos os módulos (pedido de 29/12/2026: TV dizia 15, Composição 17 e Curva 16 no mesmo instante). Conta quem está ou esteve aqui, quem saiu da origem e quem já tem carga.
       Programado sem nenhum pacote que não saiu não conta ('vazia'); também não conta o que o controle de pátio marcou com problema antes de sair. Até 29/12/2026 só contava com quantidade e depois de sair da origem */
   const saiu = (v) => !!(v.partiu || v.encerrada), aqui = (v) => v.sit === 'feito' || v.sit === 'patio' || v.sit === 'descg';
-  const conta = (v) => v.sit !== 'cancel' && !(v.cancelada && !aqui(v)) && (aqui(v) || saiu(v) || (v.prev > 0 && v.sit !== 'problema'));
+  /** linha secundária de um ponto do próprio CGE que o JMS não diz que saiu nem que chegou: não é caminhão vindo (31/12/2026: a TV contava 16 pacotes de uma e a Curva não) */
+  const interna = (v) => /^S[ER]TR/i.test(v.id) && /\bCGE\b/i.test(v.origem || '') && !aqui(v) && !saiu(v);
+  /** por que não conta como veículo ('' = conta) */
+  const motivo = (v) => (v.sit === 'cancel' || (v.cancelada && !aqui(v)) ? 'cancel' : interna(v) ? 'interna' : aqui(v) || saiu(v) ? '' : v.sit === 'problema' ? 'problema' : v.prev > 0 ? '' : 'vazia');
+  const conta = (v) => !motivo(v);
   /** chega hoje, mesmo planejada para depois? já chegou, ou a previsão rastreada (não o plano) cai no dia */
   const vemHoje = (v, dia) => (v.chegou ? diaOp(v.chegou) === dia : /^(Techis|JMS)$/.test(v.eta.f) && !v.eta.vencida && diaOp(v.eta.h) === dia);
   /** atrasada que o rastreamento só traz em outro dia: está a caminho, mas o volume não é de hoje */
@@ -210,6 +214,8 @@
     if (dia === hoje && saiu(v) && ((p < dia && p >= somaDia(dia, -ATRASO_DIAS) && !soDepois(v, dia)) || (p > dia && vemHoje(v, dia)))) return esc === 'DIA' || turno(v.esperada || v.plan) === esc;
     return p === dia && (esc === 'DIA' || turno(v.plan) === esc);
   }
+  /** o turno em que o veículo do dia conta: quem terminou, no do fim da descarga; os outros, no da chegada */
+  const turnoDoDia = (v, dia, hoje) => ['T3', 'T1', 'T2'].find((t) => pertence(v, dia, t, hoje)) || '';
   /** o que o veículo é hoje: 'plano' = planejado para hoje | 'adiantado' = planejado para depois e já é de hoje (chegou, ou chega hoje pelo rastreamento) | 'atrasado' = de dia anterior, ainda por terminar ou terminado hoje | 'aqui' = sem plano
       | 'antes' = planejado para hoje, mas descarregado antes das 22h: é do dia anterior | 'depois' = na estrada, com carga de outro dia | 'vazia' = programado para hoje, na origem e sem carga | '' = não é do dia */
   function classe(v, hoje) {
@@ -234,19 +240,31 @@
     const o = [], por = new Map(l.map((v) => [v.id, v])); for (const id in g.v) { const v = por.get(id) || null, q = deTurno(g.v[id], esc) - (aqui.get(id) || 0), n = (g.nomes || {})[id] || [], h = v ? fimDe(v) || v.chegou || v.plan || '' : ''; if (q > 0) o.push({ q, id, v, nome: (v && v.rota) || n[0] || '', origem: (v && v.origem) || n[1] || '', dia: h ? diaOp(h) : n[2] || '', tipo: v && !v.prev ? 'semq' : v && !acabou(v) && v.sit !== 'descg' && !v.naFila ? 'longe' : aqui.has(id) ? 'mais' : 'outro' }); }
     for (const b in g.b) { const q = deTurno(g.b[b], esc); if (q) o.push({ q, base: b, tipo: 'base' }); } const q = deTurno(g.n || [], esc); if (q) o.push({ q, tipo: 'nada' }); return o.sort((a, b) => b.q - a.q);
   }
-  /** a carga prevista de um caminhão, repartida: veio (bipada na descarga dele) + outroBipe + pendente + naoChegou + conferindo = prev */
+  /** a carga prevista de um caminhão, repartida: veio (bipada na descarga dele) + outroBipe + pendente + naoChegou + conferindo = prev. emDescarga = a parte do pendente que já está sendo descarregada; o resto ainda vem.
+      Caminhão deslacrado se reparte pela conta do Expedido e Não Chegou (v.exp), remessa a remessa, com o que foi bipado depois da leitura dele descontado: as duas telas mostram o mesmo número.
+      Finalizado no PDA com os bipes ainda entrando: o que falta dele é "em descarga", nas duas */
   function partesDe(v) {
-    const x = { veio: Math.min(v.prev, v.receb.q), outroBipe: 0, pendente: 0, naoChegou: 0, conferindo: 0 }; if (!acabou(v)) { x.pendente = v.prev - x.veio; return x; } if (!v.exp) { x.conferindo = v.prev - x.veio; return x; }
-    let resta = v.prev; const tira = (n) => { const q = Math.max(0, Math.min(resta, n)); resta -= q; return q; }; x.naoChegou = tira(v.exp[0]); x.conferindo = tira(v.exp[2]); x.outroBipe = tira(v.exp[1]); x.veio = Math.min(resta, v.receb.q); x.outroBipe += resta - x.veio; return x;
+    const x = { veio: Math.min(v.prev, v.receb.q), outroBipe: 0, pendente: 0, emDescarga: 0, naoChegou: 0, conferindo: 0 }, e = v.exp, feito = acabou(v), aberto = !feito || !!(v.cedo && v.cedo.segue);
+    if (!e || (e.length < 4 && !feito)) { x[aberto ? 'pendente' : 'conferindo'] = v.prev - x.veio; if (feito || v.sit === 'descg') x.emDescarga = x.pendente; return x; }
+    let resta = v.prev; const tira = (n) => { const q = Math.max(0, Math.min(resta, n)); resta -= q; return q; }; x.naoChegou = tira(e[0]); x.conferindo = tira(e[2]); x.pendente = x.emDescarga = tira((e[3] || 0) - Math.max(0, v.receb.q - (e[4] || 0))); x.outroBipe = tira(e[1]); x.veio = Math.min(resta, v.receb.q); x.outroBipe += resta - x.veio; return x;
   }
   function cartoes(l, dia, esc, hoje, geral) {
-    const doDia = l.filter((v) => conta(v) && pertence(v, dia, esc, hoje)), feitos = doDia.filter(acabou), abertas = doDia.filter((v) => !acabou(v)), entrou = l.filter((v) => recebidoEm(v, dia, esc) > 0), previsto = total(doDia, 'prev'), k = { antes: 0, noPrevisto: 0, outroBipe: 0, pendente: 0, naoChegou: 0, conferindo: 0 }, veioDe = new Map();
-    for (const v of doDia) { const x = partesDe(v), aqui = Math.max(0, Math.min(x.veio, recebidoEm(v, dia, esc))); k.antes += x.veio - aqui; k.noPrevisto += aqui; veioDe.set(v.id, aqui); for (const c of ['outroBipe', 'pendente', 'naoChegou', 'conferindo']) k[c] += x[c]; }
+    const doDia = l.filter((v) => conta(v) && pertence(v, dia, esc, hoje)), feitos = doDia.filter(acabou), abertas = doDia.filter((v) => !acabou(v)), entrou = l.filter((v) => recebidoEm(v, dia, esc) > 0), previsto = total(doDia, 'prev'), k = { antes: 0, noPrevisto: 0, outroBipe: 0, pendente: 0, emDescarga: 0, naoChegou: 0, conferindo: 0 }, veioDe = new Map(), finalizando = [];
+    for (const v of doDia) { const x = partesDe(v), aqui = Math.max(0, Math.min(x.veio, recebidoEm(v, dia, esc))); k.antes += x.veio - aqui; k.noPrevisto += aqui; veioDe.set(v.id, aqui); if (x.emDescarga && acabou(v)) finalizando.push(v); for (const c of ['outroBipe', 'pendente', 'emDescarga', 'naoChegou', 'conferindo']) k[c] += x[c]; }
     const soma = entrou.reduce((n, v) => n + recebidoEm(v, dia, esc), 0), g = geral && geral[dia], recebido = g ? Math.max(k.noPrevisto, esc === 'DIA' ? g.total : g.turnos[esc]) : soma, descg = abertas.filter((v) => v.sit === 'descg'), fila = abertas.filter((v) => v.naFila);
-    return Object.assign(k, { doDia, feitos, previsto, recebido, unico: !!g, fora: recebido - k.noPrevisto, deFora: g && g.v ? deForaDe(g, esc, l, veioDe) : [], pendentes: abertas.length, repetidos: l.reduce((n, v) => n + repetidoEm(v, dia, esc), 0), entrou: k.antes + k.noPrevisto + k.outroBipe, pct: previsto ? 100 * (k.antes + k.noPrevisto + k.outroBipe) / previsto : 0, descg, fila, vindo: abertas.filter((v) => v.sit !== 'descg' && !v.naFila && saiu(v)), origem: abertas.filter((v) => v.sit !== 'descg' && !v.naFila && !saiu(v)), semCarga: doDia.filter((v) => !(v.prev > 0)),
+    return Object.assign(k, { doDia, feitos, previsto, recebido, unico: !!g, fora: recebido - k.noPrevisto, deFora: g && g.v ? deForaDe(g, esc, l, veioDe) : [], pendentes: abertas.length + finalizando.length, finalizando, porVir: k.pendente - k.emDescarga, repetidos: l.reduce((n, v) => n + repetidoEm(v, dia, esc), 0), entrou: k.antes + k.noPrevisto + k.outroBipe, pct: previsto ? 100 * (k.antes + k.noPrevisto + k.outroBipe) / previsto : 0, descg, fila, vindo: abertas.filter((v) => v.sit !== 'descg' && !v.naFila && saiu(v)), origem: abertas.filter((v) => v.sit !== 'descg' && !v.naFila && !saiu(v)), semCarga: doDia.filter((v) => !(v.prev > 0)),
       tipos: doDia.reduce((n, v) => { const d = v.plan ? diaOp(v.plan) : '', k = !d ? 'aqui' : d === dia ? 'plano' : d > dia ? 'adiantado' : 'atrasado'; n[k]++; return n; }, { plano: 0, adiantado: 0, atrasado: 0, aqui: 0 }), antesDoDia: esc === 'DIA' && dia === hoje ? l.filter((v) => classe(v, hoje) === 'antes') : [],
       semRec: feitos.filter((v) => !v.receb.q && !v.receb.nada), peloJms: entrou.filter((v) => v.receb.f === 'JMS').length, pelaPlanilha: entrou.filter((v) => v.receb.f === 'planilha').length,
       semQtd: l.filter((v) => !v.prev && !v.prevF && v.sit !== 'outro' && v.partiu && pertence(v, dia, esc, hoje)) });
+  }
+  /** a conta do dia em poucos números, para os outros módulos mostrarem a mesma. c = { d: dia, p: previsto, v: veículos, e: já entraram, x: em descarga, f: por vir, n: não chegaram, c: conferindo, r: bipados no dia, vf vd vp vv vo: veículos descarregados,
+      descarregando, no pátio, a caminho e na origem, q: [veículos, pacotes] por dia do plano (p de hoje, a adiantado, t de dia anterior, s sem plano; b = de hoje, descarregado antes das 22h) }.
+      vs = os veículos dela: [[ID, origem, rota, chegada planejada, previsto, ainda por vir, onde está, plano (p a t s), turno, chegada ou previsão, placas]] */
+  function contaDoDia(l, hoje, geral) {
+    const c = cartoes(l, hoje, 'DIA', hoje, geral), tipo = (v) => { const d = v.plan ? diaOp(v.plan) : ''; return !d ? 's' : d === hoje ? 'p' : d > hoje ? 'a' : 't'; }, soma = (g) => [g.length, total(g, 'prev')], q = { b: soma(c.antesDoDia) }; for (const x of 'pats') q[x] = soma(c.doDia.filter((v) => tipo(v) === x));
+    const onde = (v) => (acabou(v) ? 'feito' : v.sit === 'descg' ? 'descg' : v.naFila ? 'patio' : saiu(v) ? 'vem' : 'origem');
+    return { c: { d: hoje, p: c.previsto, v: c.doDia.length, e: c.entrou, x: c.emDescarga, f: c.porVir, n: c.naoChegou, c: c.conferindo, vf: c.feitos.length, vd: c.descg.length, vp: c.fila.length, vv: c.vindo.length, vo: c.origem.length, r: c.recebido, q },
+      vs: c.doDia.map((v) => { const y = partesDe(v); return [v.id, v.origem || v.rota || '', v.rota || '', v.plan || '', v.prev, y.pendente - y.emDescarga, onde(v), tipo(v), turnoDoDia(v, hoje, hoje), v.chegou || (v.eta.vencida ? '' : v.eta.h) || '', v.placas.join(' + ')]; }) };
   }
   /** a carga do caminhão em palavras. O que vem para outra parada da viagem não é nosso, mas explica o caminhão sem pacote para o CGE */
   const carga = (v) => (v.prev ? v.prev.toLocaleString('pt-BR') + ' pacotes' : v.outra ? `0 para o CGE, ${v.outra[1].toLocaleString('pt-BR')} para ${v.outra[0]}` : 'sem quantidade');
@@ -362,6 +380,6 @@
     return [...m.values()];
   }
 
-  const API = { CEDO_BIPES, cedoDe, partesDe, situar, bipeDesde, DOCA_BIPES, semPda, carga, controleDe, acabou, fimDe, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, checkinLonge, previsao, juntar, conta, classe, saiu, pertence, cartoes, aCaminho, agoraNoCge, fila, daCHV, foraDaPlanilha, cruzar, conhecem, durar, alertas };
+  const API = { turnoDoDia, contaDoDia, motivo, CEDO_BIPES, cedoDe, partesDe, situar, bipeDesde, DOCA_BIPES, semPda, carga, controleDe, acabou, fimDe, porVeiculo, turnoNoDia, CGE, RAIO_KM, RAIO_BASE_KM, SLA_MIN, RECEB_MAX_MIN, SINAL_VELHO_MIN, SEM_CHECKIN_MIN, ESQUECIDA_DIAS, txt, up, num, ms, soma, entre, somaDia, agoraBR, km, naEstrada, rastreada, diaOp, turno, noDia, janela, hora, situacao, recebidoDe, recebidoEm, zap, foneBonito, daPlanilha, interessa, chegadaDe, checkinLonge, previsao, juntar, conta, classe, saiu, pertence, cartoes, aCaminho, agoraNoCge, fila, daCHV, foraDaPlanilha, cruzar, conhecem, durar, alertas };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.TV = API;
 })(typeof window !== 'undefined' ? window : globalThis);

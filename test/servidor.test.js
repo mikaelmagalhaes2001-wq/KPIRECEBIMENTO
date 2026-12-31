@@ -99,7 +99,7 @@ test('pedido direto: abre o que vier comprimido, respeita o prazo, não segue re
 
 test('arquivos de tela: o endereço leva a versão, e só a versão certa pode ser guardada de vez', async () => {
   const fs = require('node:fs'), path = require('node:path'), PUB = path.join(__dirname, '..', 'public'), pags = fs.readdirSync(PUB, { recursive: true }).filter((x) => x.endsWith('.html')).map((x) => '/' + x.split(path.sep).join('/')); let n = 0;
-  for (const p of pags) { const url = base + p.replace(/index\.html$/, ''), t = await (await fetch(url)).text(); assert.equal(t.replace(/\?v=[0-9a-f]{20}"/g, '"'), fs.readFileSync(path.join(PUB, p), 'utf8'), p + ': só muda o endereço');
+  for (const p of pags) { const url = base + p.replace(/index\.html$/, ''), t = await (await fetch(url)).text(); assert.equal(t.replace(/\?v=[0-9a-f]{20}"/g, '"').replace(/<meta name="versao" content="[0-9a-f]{12}">/, ''), fs.readFileSync(path.join(PUB, p), 'utf8'), p + ': só muda o endereço');
     for (const [, ref] of t.matchAll(/(?:src|href)="([^"]+\.(?:js|css)[^"]*)"/g)) { assert.match(ref, /\?v=[0-9a-f]{20}$/, p + ' ' + ref); if (p === '/index.html' || p.startsWith('/tv-')) { const r = await fetch(new URL(ref, url)); n++; assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'public, max-age=31536000, immutable', ref); await r.arrayBuffer(); } } }
   assert.ok(n > 20); for (const v of ['0'.repeat(20), '', 'x']) { const r = await fetch(base + '/menu.js?v=' + v); assert.deepEqual([r.status, r.headers.get('cache-control')], [200, 'no-cache'], 'versão de outro servidor não fica guardada'); await r.arrayBuffer(); } assert.equal((await fetch(base + '/')).headers.get('cache-control'), 'no-cache', 'a página é sempre conferida');
 });

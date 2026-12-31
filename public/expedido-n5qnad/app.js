@@ -51,6 +51,20 @@
   const corta = (de, ate) => todas().map((t) => E.recorte(t, de, ate, hoje())).filter(Boolean);
   const diaTela = () => (S.aba === 'tv' ? hoje() : $('ate').value);
   const viagens = () => (S.aba === 'painel' || S.aba === 'tv' ? corta(diaTela(), diaTela()) : corta($('de').value, $('ate').value));
+  /* O PLANEJADO É O DA TV (pedido de 31/12/2026: "tem que bater o planejado com a TV, com os atrasados e adiantados; a quantidade recebida também"). O dia de hoje tem, além dos deslacrados, quem está no pátio, a caminho e na origem: a lista e a conta vêm do servidor, prontas (S.dia, tv.js: diaInteiro).
+     Só o "expedido e não chegou" é desta tela, e é daqui que a TV o tira */
+  const temHoje = () => !!S.dia && S.dia.c.d === hoje() && (S.aba === 'tv' || (diaTela() >= hoje() && (S.aba === 'painel' ? diaTela() : $('de').value) <= hoje())), soHoje = () => temHoje() && (S.aba === 'painel' || S.aba === 'tv' || $('de').value === hoje());
+  /** quem é do dia e ainda não foi deslacrado: [{ id, o: origem, rota, plan, prev, falta, onde, tipo, turno, h, placa }] */
+  const porVir = () => (temHoje() ? S.dia.vs.filter((v) => v[6] !== 'feito' && v[6] !== 'descg').map(([id, o, rota, plan, prev, falta, onde, tipo, turno, h, placa]) => ({ id, o, rota, plan, prev, falta, onde, tipo, turno, h, placa })) : []);
+  /** a soma de um sentido, com tudo o que é do período: planejado = recebido + aberto (em descarga) + vir + falta (menos semVer, ainda em conferência) + semVer. Só hoje: são os números da conta do dia, os mesmos de todos os módulos */
+  function soma(dir) {
+    const s = E.somar(viagens(), dir); s.vir = 0; s.nVir = 0; s.planejado = s.carregado; s.nao = s.falta - s.semVer; s.veiculos = s.viagens; if (dir !== 'chega') return s;
+    for (const v of porVir()) { s.vir += v.falta; s.nVir++; s.veiculos++; s.planejado += v.prev; s.recebido += v.prev - v.falta; }
+    if (soHoje()) { const c = S.dia.c; Object.assign(s, { planejado: c.p, veiculos: c.v, recebido: c.e, aberto: c.x, vir: c.f, nao: c.n, semVer: c.c, bipado: c.r }); } return s;
+  }
+  const TIPO = { a: 'Adiantado', t: 'Atrasado', s: 'Sem plano' }, ONDE = { patio: 'No pátio', vem: 'A caminho', origem: 'Na origem' };
+  /** adiantado ou atrasado em relação ao dia do plano, para quem é do dia de hoje */
+  const doPlano = (tipo, plan) => (TIPO[tipo] ? `<small class="tp ${tipo}">${TIPO[tipo]}${plan ? ' · plano ' + dm(E.diaOp(plan)) : ''}</small>` : ''), planoDe = (id) => { const v = temHoje() && S.dia.vs.find((x) => x[0] === id.toUpperCase()); return v ? doPlano(v[7], v[3]) : ''; };
   let datasMexidas = false;   // sem escolha do usuário, as datas acompanham o dia atual
   const diaAtual = () => { if (!datasMexidas) $('de').value = $('ate').value = hoje(); };
   const botaoToken = async () => { $('token').hidden = !!(await salvo()) && !$('token').classList.contains('falta'); };
@@ -136,6 +150,7 @@
   async function abrirListas() { const fila = [...new Set(['chega', 'sai'].flatMap((d) => veiculos(d)).filter((v) => v.t.leve && v.c.falta).map((v) => v.t.id))]; await Promise.all([1, 2, 3].map(async () => { while (fila.length) await abrirLista(fila.shift()); })); }
   /** o dia de hoje está inteiro, como o servidor o leu */
   function doDia(j) {
+    S.dia = j.dia || null;
     S.ids = j.ids; S.falhou = j.faltas; S.lidoEm = j.em; S.lanc = j.lanc; if (!conferencia) S.conferindo = j.confere[0]; const k = chaveTela(); S.listou = true; S.novos = new Set(); S.totVeic = 0; S.leu = S.conferiu = k; S.erro = ''; S.msg = j.faltas ? j.faltas + (j.faltas === 1 ? ' veículo não lido; tento de novo' : ' veículos não lidos; tento de novo') : '';
   }
   async function ler(tudo) {
@@ -314,10 +329,10 @@
     const { t, p, c, sit } = v, resta = E.PRAZO_MIN - sit.min, relogio5 = ['prazo', 'alerta', 'vencido'].includes(sit.chave) || !!sit.fase, varios = v.ls.filter((x) => x.pend).length > 1;
     const quase = v.dir === 'chega' && c.falta > 0.9 * p.carregado, lido = lancLido(c, v.dir), dono = comDono(c, v.dir), q = (ok, n) => (!c.desl ? '—' : ok ? nf(n) : '…');
     return `<tr class="${sit.chave}"><td class="cSit"><span class="tag ${sit.chave}">${rotulo(sit.chave, v.dir)}</span>${relogio5 ? `<small>${resta > 0 ? (sit.fim || sit.feito ? 'prazo de 5 h acaba em ' : 'faltam ') + dur(resta) : (sit.fim || sit.feito ? 'passou das 5 h ' : '') + 'há ' + dur(-resta)}</small>` : sit.chave === 'enc' ? `<small>${quandoEnc(t, c)}</small>` : ''}${sit.fim ? `<small>fim da descarga ${hora(sit.fim)}${sit.planilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(sit.fim, t.fimPlan, sit.planilha) : ''}` : sit.feito ? '<small title="O JMS não tem o término da operação. Na planilha a viagem está FINALIZADO, sem a hora do término">finalizado na planilha, sem hora</small>' : ''}</td>
-      <td class="cVei"><b class="pl">${esc(t.placa || '—')}</b><small>${esc(t.id)}</small></td><td class="cRot">${esc(p.origem)} → <b>${esc(v.destinos.join(', '))}</b><small>${esc(t.nome)}</small></td>
+      <td class="cVei"><b class="pl">${esc(t.placa || '—')}</b><small>${esc(t.id)}</small></td><td class="cRot">${esc(p.origem)} → <b>${esc(v.destinos.join(', '))}</b><small>${esc(t.nome)}</small>${v.dir === 'chega' ? planoDe(t.id) : ''}</td>
       <td class="cDes" data-l="Deslacre">${c.semDesl ? '—<small title="Sem deslacre no JMS e na planilha. A viagem conta porque está finalizada na planilha">sem deslacre · finalizada no Feishu</small>' : c.desl ? hora(c.deslacre) + `<small>${E.turno(c.deslacre)}${c.deslPlanilha ? ' · Feishu' : ''}</small>${v.dir === 'chega' ? difere(c.deslacre, t.deslPlan, c.deslPlanilha) : ''}` : '—'}</td><td class="q" data-l="Planejado">${nf(p.carregado)}</td>
       <td class="q rec" data-l="Recebido">${c.desl ? nf(c.recebido) + (c.achadas ? `<small>${nf(c.achadas)} sem bipe na viagem</small>` : '') : '—'}${!c.desl && p.carregado > c.sem ? `<small>${nf(p.carregado - c.sem)} já bipadas, falta o deslacre</small>` : ''}</td>
-      <td class="q abe" data-l="Em descarga">${c.desl ? nf(c.aberto) : '—'}</td><td class="q nao" data-l="Não chegou">${c.desl ? nf(c.falta) : '—'}${quase ? '<small>quase nada bipado na descarga</small>' : ''}${c.desl && c.semVer && S.conferindo ? '<small>procurando no JMS…</small>' : c.desl && c.achadas ? `<small>JMS mostra ${nf(c.pend + c.achadas)}</small>` : ''}${varios ? `<small>${v.ls.filter((x) => x.pend).map((x) => esc(x.destino) + ' ' + nf(x.pend)).join(' · ')}</small>` : ''}</td>
+      <td class="q abe" data-l="Em descarga">${c.desl ? nf(c.aberto) : '—'}</td><td class="q nao" data-l="Não chegou">${c.desl ? nf(c.falta - c.semVer) : '—'}${quase ? '<small>quase nada bipado na descarga</small>' : ''}${c.desl && c.semVer ? `<small>mais ${nf(c.semVer)} conferindo no JMS</small>` : c.desl && c.achadas ? `<small>JMS mostra ${nf(c.pend + c.achadas)}</small>` : ''}${varios ? `<small>${v.ls.filter((x) => x.pend).map((x) => esc(x.destino) + ' ' + nf(x.pend)).join(' · ')}</small>` : ''}</td>
       <td class="q lan" data-l="Lançado">${q(lido, c.registro)}${c.desl && lido ? (c.lancAberto ? `<small>${nf(c.lancAberto)} já ${c.lancAberto === 1 ? 'lançada' : 'lançadas'}, em descarga</small>` : '') + (c.ult ? `<small>último ${hora(c.ult)}</small>` : '') : ''}</td>
       <td class="q${corLancar(c)}" data-l="Falta lançar">${q(lido, c.lancar)}${lido && c.falta && !c.lancar ? '<small>tudo lançado</small>' : lido && c.foraLancar ? `<small title="Ainda não lançadas, com bipe em outra base depois do carregamento">${nf(c.foraLancar)} em outra base</small>` : ''}</td>${v.dir === 'chega' ? `<td class="q lch${c.chegouLanc ? ' tem' : ''}" data-l="Lançado, mas chegou" title="Lançadas no JMS como “expedida mas não chegou” e bipadas no CGE, antes ou depois do lançamento">${q(dono, c.chegouLanc)}</td>` : ''}
       <td class="cMed">${c.desl ? medidor(c.recebido, c.carregado) : '—'}</td>
@@ -360,10 +375,10 @@
     $('tabV').innerHTML = cabeca(S.aba) + '<tbody id="corpo">' + (l.slice(0, max).map(linhaVeic).join('') || `<tr><td colspan="${cols}">${S.lendo ? 'Lendo…' : S.erro ? esc(S.erro) : S.leve && codigo() && S.acha.q !== codigo() ? 'Procurando nas remessas de cada veículo…' : 'Nenhum veículo nesta seleção.'}</td></tr>`) +
       (l.length > max ? `<tr><td colspan="${cols}">${cartoes.matches ? `<button type="button" data-mais>Mostrar mais ${nf(Math.min(30, l.length - max))} de ${nf(l.length)}</button>` : `Mostrando 400 de ${nf(l.length)}. Use a busca; o Excel leva todos.`}</td></tr>` : '') + '</tbody>';
   }
-  const SOMAS = ['carregado', 'recebido', 'aberto', 'falta', 'registro', 'lancar'], vazio = (k) => Object.assign({ k, viagens: 0, lendo: false }, Object.fromEntries(SOMAS.map((x) => [x, 0])));
-  /** agrupa só o que já foi deslacrado */
-  function agrupar(dir, chaveDe) {
-    const m = new Map();
+  const SOMAS = ['carregado', 'recebido', 'aberto', 'vir', 'falta', 'semVer', 'registro', 'lancar'], vazio = (k) => Object.assign({ k, viagens: 0, lendo: false }, Object.fromEntries(SOMAS.map((x) => [x, 0])));
+  /** agrupa os deslacrados e, com deVir, quem é do dia e ainda vem */
+  function agrupar(dir, chaveDe, deVir) {
+    const m = new Map(); if (deVir) for (const v of porVir()) { const k = deVir(v), g = m.get(k) || m.set(k, vazio(k)).get(k); g.viagens++; g.carregado += v.prev; g.recebido += v.prev - v.falta; g.vir += v.falta; }
     for (const t of viagens()) for (const p of t.pernas) {
       if (p.dir !== dir) continue; const c = E.conta(t, p); if (!c.desl) continue;
       for (const [k, n] of chaveDe(t, p, c)) {
@@ -377,40 +392,49 @@
   const medidor = (a, b) => (b ? `<span class="med"><span class="barra"><i style="width:${Math.max(0, Math.min(100, (100 * a) / b))}%"></i></span>${pc1(a, b)}</span>` : '—');
   /** tabela gerencial, com a linha de total */
   const tabela = (titulo, col, l, comCarga) => {
-    const t = vazio(); for (const g of l) { t.lendo = t.lendo || g.lendo; for (const x of ['viagens', ...SOMAS]) t[x] += g[x]; }
-    const linha = (g, k) => g.espera && !g.viagens ? `<tr><td>${k}</td><td colspan="8" class="esp">${g.espera}</td></tr>` : `<tr><td>${k}</td><td class="n" data-l="Veículos">${nf(g.viagens)}</td>${comCarga ? `<td class="n" data-l="Planejado">${nf(g.carregado)}</td><td class="n" data-l="Recebido">${nf(g.recebido)}</td>` : ''}<td class="n" data-l="Em descarga">${nf(g.aberto)}</td><td class="n" data-l="Não chegou"><b>${nf(g.falta)}</b></td><td class="n" data-l="Lançado">${g.lendo ? '…' : nf(g.registro)}</td><td class="n${corLancar(g)}" data-l="Falta lançar"><b>${g.lendo ? '…' : nf(g.lancar)}</b></td><td data-l="${comCarga ? '% recebido' : '% do total'}">${comCarga ? medidor(g.recebido, g.carregado) : pc1(g.falta, t.falta)}</td></tr>`;
-    return `<div><h2>${titulo}</h2><div class="tbl"><table class="soma${comCarga ? '' : ' s4'}"><thead><tr><th>${col}</th><th>Veículos</th>${comCarga ? '<th>Planejado</th><th>Recebido</th>' : ''}<th>Em descarga</th><th>Expedido e não chegou</th><th>Lançado no JMS</th><th>Falta lançar</th><th>${comCarga ? '% recebido' : '% do total'}</th></tr></thead><tbody>${l.map((g) => linha(g, esc(g.k))).join('') || '<tr><td colspan="9">Nada no período.</td></tr>'}</tbody>${l.length > 1 && comCarga ? `<tfoot>${linha(t, 'Total')}</tfoot>` : ''}</table></div></div>`;
+    const comVir = l.some((g) => g.vir), t = vazio(); for (const g of l) { t.lendo = t.lendo || g.lendo; for (const x of ['viagens', ...SOMAS]) t[x] += g[x]; }
+    const linha = (g, k) => g.espera && !g.viagens ? `<tr><td>${k}</td><td colspan="9" class="esp">${g.espera}</td></tr>` : `<tr><td>${k}</td><td class="n" data-l="Veículos">${nf(g.viagens)}</td>${comCarga ? `<td class="n" data-l="Planejado">${nf(g.carregado)}</td><td class="n" data-l="Recebido">${nf(g.recebido)}</td>` : ''}<td class="n" data-l="Em descarga">${nf(g.aberto)}</td>${comVir ? `<td class="n" data-l="Ainda por vir">${nf(g.vir)}</td>` : ''}<td class="n" data-l="Não chegou"><b>${nf(g.falta - g.semVer)}</b></td><td class="n" data-l="Lançado">${g.lendo ? '…' : nf(g.registro)}</td><td class="n${corLancar(g)}" data-l="Falta lançar"><b>${g.lendo ? '…' : nf(g.lancar)}</b></td><td data-l="${comCarga ? '% recebido' : '% do total'}">${comCarga ? medidor(g.recebido, g.carregado) : pc1(g.falta, t.falta)}</td></tr>`;
+    return `<div><h2>${titulo}</h2><div class="tbl"><table class="soma${comCarga ? '' : ' s4'}"><thead><tr><th>${col}</th><th>Veículos</th>${comCarga ? '<th>Planejado</th><th>Recebido</th>' : ''}<th>Em descarga</th>${comVir ? '<th>Ainda por vir</th>' : ''}<th>Expedido e não chegou</th><th>Lançado no JMS</th><th>Falta lançar</th><th>${comCarga ? '% recebido' : '% do total'}</th></tr></thead><tbody>${l.map((g) => linha(g, esc(g.k))).join('') || '<tr><td colspan="10">Nada no período.</td></tr>'}</tbody>${l.length > 1 && comCarga ? `<tfoot>${linha(t, 'Total')}</tfoot>` : ''}</table></div></div>`;
   };
-  const porDia = (dir) => agrupar(dir, (t, p, c) => [[E.diaOp(c.deslacre), c]]).sort((x, y) => y.k.localeCompare(x.k)).map((g) => Object.assign(g, { k: dm(g.k) }));
-  /** os três turnos sempre na tela, pela hora do deslacre */
-  const porTurno = (dir) => { const l = agrupar(dir, (t, p, c) => [[E.turno(c.deslacre), c]]); return E.TURNOS.map(([k, h]) => Object.assign(l.find((g) => g.k === k) || vazio(), { k: k + ' · ' + h, espera: naoComecou(k) })); };
+  const porDia = (dir) => agrupar(dir, (t, p, c) => [[E.diaDe(t, p, hoje(), c), c]], dir === 'chega' && (() => hoje())).sort((x, y) => y.k.localeCompare(x.k)).map((g) => Object.assign(g, { k: dm(g.k) }));
+  /** os três turnos sempre na tela. No que chega, o mesmo turno da TV: quem terminou, no do fim da descarga; os outros, no da chegada. No que sai, o do deslacre no destino */
+  const porTurno = (dir) => { const l = agrupar(dir, (t, p, c) => [[E.turnoDe(t, p, c), c]], dir === 'chega' && ((v) => v.turno)); return E.TURNOS.map(([k, h]) => Object.assign(l.find((g) => g.k === k) || vazio(), { k: k + ' · ' + h, espera: naoComecou(k) })); };
   /** olhando só o dia de hoje: turno que ainda vai abrir (o dia abre às 22:00 da véspera com o T3, depois vêm o T1 e o T2) */
   const naoComecou = (k) => { const h = hoje(), um = S.aba === 'tv' || (diaTela() === h && (S.aba === 'painel' || $('de').value === h)); const ordem = (t) => E.TURNOS.findIndex((x) => x[0] === t); return um && ordem(k) > ordem(E.turno(E.agoraBR())) ? 'começa às ' + E.TURNOS[ordem(k)][1].slice(0, 5) : ''; };
   const ord = (l) => l.sort((x, y) => y.falta - x.falta || y.aberto - x.aberto);
-  const porOrigem = () => ord(agrupar('chega', (t, p, c) => [[p.origem, c]]));
+  const porOrigem = () => ord(agrupar('chega', (t, p, c) => [[p.origem, c]], (v) => v.o));
   const porDestino = () => ord(agrupar('sai', (t, p) => p.grupos.filter((g) => g.deslacre).map((g) => { const n = g.itens.length, r = E.contar(g).registro; return [g.destino, E.situacao(t, p, g).fechado ? { falta: n, registro: r, lancar: n - r } : { aberto: n }]; }))).filter((g) => g.falta || g.aberto);
   const veic = (n) => nf(n) + (n === 1 ? ' veículo' : ' veículos');
+  /** de que hora a que hora é o que está na tela: o dia abre às 22:00 da véspera e, se ainda não acabou, vai até a última leitura */
+  function consultado(dir) {
+    const a = diaTela(), de = S.aba === 'painel' || S.aba === 'tv' || !$('de').value ? a : $('de').value; if (!a) return ''; const vivo = a >= hoje(), fim = vivo ? E.agoraBR(S.lidoEm || Date.now()) : Dia.fim(a), h = (x) => `${dm(x.slice(0, 10))} às ${x.slice(11, 16)}`;
+    return `<p class="janela"><b>De ${h(Dia.inicio(de))} a ${h(fim)}</b><span>${vivo ? 'até a última leitura · ' : ''}${dir === 'chega' ? 'descarregado conta no dia em que terminou; aberto, conta hoje' : 'pela hora do deslacre no destino'}</span></p>`;
+  }
   /** o MESMO quadro em todas as telas, em remessas e em veículos deslacrados no período: Planejado = Recebido + Em descarga (falta bipe,
       mas o veículo ainda não fechou) + Expedido e não chegou */
   function trio(s, dir) {
     const q = (cls, t, d, v, n) => `<div class="qd ${cls}"><h3>${t}</h3><p>${d}</p><b>${nf(v)}</b><span>remessas</span><div>${n}</div></div>`, st = (n) => `<strong>${nf(n)}</strong>`;
-    return parcial() + `<div class="trio">${q('plan', 'Planejado', dir === 'chega' ? 'carregado para o CGE nos veículos deslacrados' : 'carregado no CGE nos veículos deslacrados', s.carregado, `${st(s.viagens)} ${s.viagens === 1 ? 'veículo deslacrado' : 'veículos deslacrados'}`)}<i>=</i>${
-      q('rec', 'Recebido', 'já descarregado desses veículos', s.recebido, `${st(s.completos)} de ${nf(s.viagens)} completos`)}<i>+</i>${
-      q('abe', 'Em descarga', 'falta bipar, veículo ainda não concluído', s.aberto, `${st(s.emDescarga)} de ${nf(s.viagens)} em descarga`)}<i>+</i>${
-      q('nao', 'Expedido e não chegou', 'descarga concluída ou 5 h do deslacre', s.falta, `${st(s.comFalta)} de ${nf(s.viagens)} com falta`)}</div>${explica(s, dir)}`;
+    const fim = s.finJms + s.finPlan, sem = s.viagens - fim - s.emDescarga, chega = dir === 'chega', de = [s.finJms && `${nf(s.finJms)} no JMS`, s.finPlan && `${nf(s.finPlan)} só no Feishu`, sem > 0 && `${nf(sem)} sem finalização`].filter(Boolean).join(' · ');
+    const q5 = chega && s.vir + s.nVir > 0, plano = temHoje() && soHoje() ? S.dia.c.q : null, pl = (n, um, muitos) => `${nf(n)} ${n === 1 ? um : muitos}`;
+    const quais = plano ? [plano.p[0] && `${nf(plano.p[0])} do plano do dia`, plano.a[0] && pl(plano.a[0], 'adiantado', 'adiantados'), plano.t[0] && pl(plano.t[0], 'atrasado', 'atrasados'), plano.s[0] && `${nf(plano.s[0])} sem plano`].filter(Boolean).join(' · ') : '', vir = porVir(), conta = (o) => vir.filter((v) => v.onde === o).length, onde = ['patio', 'vem', 'origem'].filter(conta).map((o) => `${nf(conta(o))} ${ONDE[o].toLowerCase()}`).join(' · ');
+    return consultado(dir) + parcial() + `<div class="trio${q5 ? ' cinco' : ''}">${q('plan', 'Planejado', chega ? (temHoje() ? 'previsão do dia, a mesma da TV' : 'carregado para o CGE') : 'carregado no CGE nos veículos deslacrados', s.planejado, `${st(s.veiculos)} ${s.veiculos === 1 ? 'veículo' : 'veículos'}${chega ? '' : s.veiculos === 1 ? ' deslacrado' : ' deslacrados'}${quais ? `<small>${quais}</small>` : ''}`)}<i>=</i>${
+      q('rec', 'Recebido', chega ? 'do planejado, o que já entrou' : 'já descarregado desses veículos', s.recebido, `${st(fim)} de ${nf(s.viagens)} ${chega ? 'deslacrados já ' : ''}finalizados<small title="Término da descarga pela operação no JMS${chega ? '. Sem ele, o FINALIZADO da planilha do Feishu' : ', no destino'}">${de || (chega ? 'nenhum no JMS nem no Feishu' : 'nenhum no JMS')}</small>`)}<i>+</i>${
+      q('abe', 'Em descarga', 'falta bipar, veículo ainda não concluído', s.aberto, `${st(s.emDescarga)} de ${nf(s.viagens)} em descarga${s.cedo ? `<small title="A operação finalizou no PDA, mas os bipes de descarga ainda estão entrando">${nf(s.cedo)} já ${s.cedo === 1 ? 'finalizado' : 'finalizados'} no JMS, com bipe entrando</small>` : ''}`)}<i>+</i>${
+      q5 ? q('vir', 'Ainda por vir', 'veículo ainda não deslacrado no CGE', s.vir, `${st(s.nVir)} ${s.nVir === 1 ? 'veículo' : 'veículos'}<small>${onde}</small>`) + '<i>+</i>' : ''}${
+      q('nao', 'Expedido e não chegou', 'descarga concluída ou 5 h do deslacre', s.nao, `${st(s.comFalta)} de ${nf(s.viagens)} com falta${s.semVer ? `<small>+ ${nf(s.semVer)} ainda conferindo no JMS, fora deste número</small>` : ''}`)}</div>${s.bipado ? `<p class="fora">Bipados na descarga hoje, de qualquer viagem: <b>${nf(s.bipado)}</b>, o mesmo número da TV.</p>` : ''}${explica(s, dir)}`;
   }
   /** por que o número não é o da coluna do JMS */
   function explica(s, dir) {
     const la = dir === 'chega' ? 'no CGE' : 'no destino', vendo = S.conferindo > 0 && s.semVer > 0; if (!s.achadas && !s.semVer) return '';
     return (vendo ? `<p class="parcial">Procurando no JMS, uma a uma, ${nf(s.semVer)} remessas: “não chegou” ainda vai baixar.</p>` : '') +
-      (s.achadas ? `<p class="fora">O JMS mostra <b>${nf(s.falta + s.aberto + s.achadas)}</b> sem descarga nestas viagens. <b>${nf(s.achadas)}</b> têm outro bipe ${la}: chegaram, e contam como recebidas.${s.falta ? ` Das <b>${nf(s.falta)}</b> que não chegaram, ${[s.outra && `<b>${nf(s.outra)}</b> ${s.outra === 1 ? 'apareceu' : 'apareceram'} em outra base`, !vendo && s.semVer && `<b>${nf(s.semVer)}</b> ainda não foram procuradas`].filter(Boolean).join(' e ') || 'nenhuma tem outro bipe'}.` : ''}</p>` : '');
+      (s.achadas ? `<p class="fora">O JMS mostra <b>${nf(s.falta + s.aberto + s.achadas)}</b> sem descarga nestas viagens. <b>${nf(s.achadas)}</b> têm outro bipe ${la}: chegaram, e contam como recebidas.${s.falta - s.semVer ? ` Das <b>${nf(s.falta - s.semVer)}</b> que não chegaram, ${[s.outra && `<b>${nf(s.outra)}</b> ${s.outra === 1 ? 'apareceu' : 'apareceram'} em outra base`].filter(Boolean).join(' e ') || 'nenhuma tem outro bipe'}.` : ''}${!vendo && s.semVer ? ` Mais <b>${nf(s.semVer)}</b> ainda não foram procuradas.` : ''}</p>` : '');
   }
   /** quanto do que não chegou já foi lançado no JMS (bipe de pacote problemático "expedida mas não chegou") e quanto falta: a soma dos veículos da lista */
   function lancamento(s, dir) {
     if (!s.viagens) return ''; const rec = dir === 'chega', l = veiculos(dir).filter((v) => v.c.desl), lido = l.every((v) => lancLido(v.c, dir)), dono = l.every((v) => comDono(v.c, dir));
     const q = (cls, t, v, n) => `<div class="${cls}"><h3>${t}</h3><b>${v}</b><span>${n}</span></div>`, em = (n) => (n ? 'em ' + veic(n) : 'nenhum veículo');
     return `<section class="lanc"><h2>${Icone('lancar')} Lançamento no JMS <small>pacote problemático “expedida mas não chegou”, registrado ${rec ? 'pelo CGE' : 'pelo destino'}</small></h2><div class="lq${rec ? '' : ' tres'}">${
-      q('lan', 'Lançado', lido ? nf(s.registro) : '…', lido ? (s.falta ? `${pc1(s.registro, s.falta)} de ${nf(s.falta)} que não chegaram` : 'nada a lançar') : 'lendo os lançamentos')}${
+      q('lan', 'Lançado', lido ? nf(s.registro) : '…', lido ? (s.falta ? `${pc1(s.registro, s.falta)} de ${nf(s.falta)}${s.semVer ? `: ${nf(s.falta - s.semVer)} que não chegaram e ${nf(s.semVer)} em conferência` : ' que não chegaram'}` : 'nada a lançar') : 'lendo os lançamentos')}${
       q(corLancar(s), 'Falta lançar', lido ? nf(s.lancar) : '…', lido ? (s.lancar ? em(s.porLancar) + (s.foraLancar ? ` · ${nf(s.foraLancar)} em outra base` : '') : s.falta ? 'tudo lançado' : 'nada a lançar') : 'lendo os lançamentos')}${
       rec ? q('lch' + (s.chegouLanc ? ' tem' : ''), 'Lançado, mas chegou', dono ? nf(s.chegouLanc) : '…', dono ? em(s.comChegouLanc) : 'procurando o veículo de cada um') : ''}${
       q('', 'Último lançamento', !lido ? '…' : s.ult ? s.ult.slice(11, 16) : '—', !lido ? 'lendo os lançamentos' : s.ult ? 'em ' + dm(s.ult) : 'nenhum no período')}</div>${lido && s.lancAberto ? `<p class="fora">Mais <b>${nf(s.lancAberto)}</b> ${s.lancAberto === 1 ? 'lançada' : 'lançadas'} em veículos ainda em descarga.</p>` : ''}</section>`;
@@ -422,16 +446,22 @@
     if (S.erro) return '<p class="parcial">A leitura parou: os números estão incompletos.</p>';
     return `<p class="parcial">${!S.listou ? 'Lendo o JMS: os números ainda estão incompletos.' : S.lendo ? 'Lendo o JMS: ' + (n === 1 ? 'falta 1 veículo' : 'faltam ' + nf(n) + ' veículos') + '. Os números ainda vão subir.' : (n === 1 ? '1 veículo não foi lido' : nf(n) + ' veículos não foram lidos') + ': os números estão incompletos. Tento de novo sozinho.'}</p>`;
   }
-  const fora = (s, dir) => (s.semVeic ? `<p class="fora">Fora da conta: <b>${veic(s.semVeic)}</b> sem deslacre registrado ${dir === 'chega' ? 'no CGE' : 'no destino'}, com <b>${nf(s.transito)}</b> remessas ainda não descarregadas.</p>` : '');
+  const fora = (s, dir) => (s.semVeic && !(dir === 'chega' && temHoje()) ? `<p class="fora">Fora da conta: <b>${veic(s.semVeic)}</b> sem deslacre registrado ${dir === 'chega' ? 'no CGE' : 'no destino'}, com <b>${nf(s.transito)}</b> remessas ainda não descarregadas.</p>` : '');
   /** barra dividida por situação, com a legenda dizendo nome e valor de cada parte */
   const pilha = (partes) => `<div class="pilha">${partes.filter((p) => p[2]).map(([k, t, v]) => `<i class="${k}" style="flex:${v}" title="${t}: ${nf(v)}"></i>`).join('')}</div><div class="leg">${partes.map(([k, t, v, n]) => `<span><i class="${k}"></i>${t} <b>${nf(v)}</b>${n == null ? '' : `<em>${veic(n)}</em>`}</span>`).join('')}</div>`;
-  const partesDe = (s, dir) => ([['ok', 'Recebido', s.recebido], ['prazo', 'Em descarga', s.prazo], ['alerta', 'Em descarga, pré-alerta 4h30', s.alerta], ['concluido', 'Não chegou, descarga concluída', s.concluido], ['vencido', dir === 'sai' ? 'Não chegou, passou de 5 h' : 'Não chegou, tempo esgotado', s.vencido], ['enc', 'Não chegou, ENC marcado', s.enc]].filter((p) => dir === 'chega' || !['alerta', 'enc'].includes(p[0])));
+  /** a barra fecha com os cinco números de cima: o que ainda está sendo procurado no JMS fica à parte, e não dentro do que não chegou */
+  const partesDe = (y, dir) => { const s = { ...y }; let r = s.semVer || 0; for (const k of ['concluido', 'vencido', 'enc']) { const q = Math.min(r, s[k]); s[k] -= q; r -= q; } return ([['ok', 'Recebido', s.recebido], ['prazo', 'Em descarga', s.prazo], ['alerta', 'Em descarga, pré-alerta 4h30', s.alerta], ...(s.vir ? [['vir', 'Ainda por vir', s.vir]] : []), ['concluido', 'Não chegou, descarga concluída', s.concluido], ['vencido', dir === 'sai' ? 'Não chegou, passou de 5 h' : 'Não chegou, tempo esgotado', s.vencido], ['enc', 'Não chegou, ENC marcado', s.enc], ...(s.semVer ? [['ver', 'Conferindo no JMS', s.semVer]] : [])].filter((p) => dir === 'chega' || !['alerta', 'enc'].includes(p[0]))); };
+  /** quem é do dia e ainda não foi deslacrado: está no planejado, como na TV */
+  function tabVir() {
+    const l = porVir(); if (!l.length) return ''; const ordem = { patio: 0, vem: 1, origem: 2 }; l.sort((a, b) => ordem[a.onde] - ordem[b.onde] || (a.h || '9').localeCompare(b.h || '9'));
+    return `<h2>Ainda por vir ou por deslacrar</h2><div class="tbl"><table class="soma vir"><thead><tr><th>Veículo</th><th>Origem</th><th>Onde está</th><th>Chegada planejada</th><th>Chegada ou previsão</th><th>Planejado</th></tr></thead><tbody>${l.map((v) => `<tr><td><b>${esc(v.placa || '—')}</b><small>${esc(v.id)}</small></td><td data-l="Origem">${esc(v.o)}<small>${esc(v.rota)}</small></td><td data-l="Onde está">${ONDE[v.onde]}${doPlano(v.tipo, v.plan)}</td><td data-l="Chegada planejada">${v.plan ? hora(v.plan) : '—'}</td><td data-l="Chegada ou previsão">${v.h ? hora(v.h) : 'sem previsão'}</td><td class="n" data-l="Planejado"><b>${nf(v.prev)}</b></td></tr>`).join('')}</tbody><tfoot><tr><td colspan="5">${veic(l.length)}</td><td class="n"><b>${nf(l.reduce((n, v) => n + v.prev, 0))}</b></td></tr></tfoot></table></div>`;
+  }
   // resumo de um sentido, acima da lista de veículos
   function geral(dir) {
-    const s = E.somar(viagens(), dir), rec = dir === 'chega';
+    const s = soma(dir), rec = dir === 'chega';
     $('geral').innerHTML = `<div class="pc">${trio(s, dir)}${pilha(partesDe(s, dir))}${fora(s, dir)}${lancamento(s, dir)}</div>` +
-      `<div class="duas">${$('de').value !== $('ate').value ? tabela('Por dia do deslacre (22:00 da véspera às 21:59)', 'Dia', porDia(dir), true) : ''}${tabela('Por turno do deslacre', 'Turno', porTurno(dir), true)}${rec ? tabela('Por origem', 'Origem', porOrigem(), true) : tabela('Por destino', 'Destino', porDestino(), false)}</div>` +
-      '<h2>Veículo a veículo</h2>';
+      `<div class="duas">${$('de').value !== $('ate').value ? tabela(rec ? 'Por dia (22:00 da véspera às 21:59)' : 'Por dia do deslacre (22:00 da véspera às 21:59)', 'Dia', porDia(dir), true) : ''}${tabela(rec ? 'Por turno' : 'Por turno do deslacre', 'Turno', porTurno(dir), true)}${rec ? tabela('Por origem', 'Origem', porOrigem(), true) : tabela('Por destino', 'Destino', porDestino(), false)}</div>` +
+      (rec ? tabVir() : '') + `<h2>${rec && porVir().length ? 'Já deslacrados, veículo a veículo' : 'Veículo a veículo'}</h2>`;
   }
   function porId(dir) {
     const l = veiculos(dir).sort(porUrgencia);
@@ -445,12 +475,12 @@
     const top = l.filter((g) => g.falta).slice(0, 8), max = Math.max(1, ...top.map((g) => g.falta));
     return `<div class="pc"><h2>${titulo}</h2>${top.map((g) => `<div class="bh" title="${esc(g.k)}: ${nf(g.falta)} remessas em ${nf(g.viagens)} viagens"><span>${esc(g.k)}</span><div><i style="width:${(100 * g.falta) / max}%"></i></div><b>${nf(g.falta)}</b></div>`).join('') || '<p class="vazio">Nada pendente.</p>'}${l.length > 8 ? `<p class="vazio">8 maiores de ${nf(l.length)}</p>` : ''}</div>`;
   };
-  const turnos = (dir) => `<div class="turnos">${porTurno(dir).map((g) => `<div${S.aba === 'tv' && g.k.startsWith(E.turno(E.agoraBR())) ? ' class="agora"' : ''}><h3>${g.k}</h3><p>${g.espera && !g.viagens ? g.espera : veic(g.viagens)}</p><div${g.espera && !g.viagens ? ' class="esp"' : ''}><span>Planejado<b>${nf(g.carregado)}</b></span><span class="rec">Recebido<b>${nf(g.recebido)}</b></span><span class="abe">Em descarga<b>${nf(g.aberto)}</b></span><span class="nao">Não chegou<b>${nf(g.falta)}</b></span></div></div>`).join('')}</div>`;
+  const turnos = (dir) => `<div class="turnos">${porTurno(dir).map((g) => `<div${S.aba === 'tv' && g.k.startsWith(E.turno(E.agoraBR())) ? ' class="agora"' : ''}><h3>${g.k}</h3><p>${g.espera && !g.viagens ? g.espera : veic(g.viagens)}</p><div${g.espera && !g.viagens ? ' class="esp"' : ''}><span>Planejado<b>${nf(g.carregado)}</b></span><span class="rec">Recebido<b>${nf(g.recebido)}</b></span><span class="abe">Em descarga<b>${nf(g.aberto)}</b></span>${g.vir ? `<span>Por vir<b>${nf(g.vir)}</b></span>` : ''}<span class="nao">Não chegou<b>${nf(g.falta - g.semVer)}</b></span></div></div>`).join('')}</div>`;
   function painel() {
     const dia = diaTela();
     const quadro = (dir, titulo) => {
-      const s = E.somar(viagens(), dir);
-      return `<div class="pc"><h2>${titulo}</h2><div class="pcG">${rosca(s.recebido, s.carregado)}${trio(s, dir)}</div>${pilha(partesDe(s, dir))}${fora(s, dir)}${lancamento(s, dir)}${turnos(dir)}</div>`;
+      const s = soma(dir);
+      return `<div class="pc"><h2>${titulo}</h2><div class="pcG">${rosca(s.recebido, s.planejado)}${trio(s, dir)}</div>${pilha(partesDe(s, dir))}${fora(s, dir)}${lancamento(s, dir)}${turnos(dir)}</div>`;
     };
     $('secPainel').innerHTML = `<div class="pDia">Dia ${dm(dia)}${dia === hoje() ? ' · hoje' : ''}<small>${Dia.frase(dia)}</small></div>${quadro('chega', 'Recebimento: o que chega no CGE')}${quadro('sai', 'Expedição: o que saiu do CGE')}
       <div class="pares">${barras('Origens com mais remessas que não chegaram', porOrigem())}${barras('Destinos com mais remessas que não chegaram', porDestino())}</div>` + porId('chega') + porId('sai');
@@ -470,8 +500,8 @@
   }
   function tv() {
     const dia = hoje();
-    const r = E.somar(viagens(), 'chega'), l = comTimer(), n = (k) => l.filter((x) => !anterior(x) && x.sit.chave === k).length, ant = l.filter(anterior).length;
-    const partes = partesDe(r, 'chega').map((p) => (p[0] === 'ok' ? p : [p[0], { prazo: 'Em descarga', alerta: 'Pré-alerta', concluido: 'Concluído com falta', vencido: 'Tempo esgotado', enc: 'ENC lançado' }[p[0]], p[2], n(p[0])]));
+    const r = soma('chega'), l = comTimer(), n = (k) => l.filter((x) => !anterior(x) && x.sit.chave === k).length, ant = l.filter(anterior).length;
+    const partes = partesDe(r, 'chega').map((p) => (p[0] === 'ok' ? p : [p[0], { prazo: 'Em descarga', alerta: 'Pré-alerta', vir: 'Ainda por vir', concluido: 'Concluído com falta', vencido: 'Tempo esgotado', enc: 'ENC lançado' }[p[0]], p[2], p[0] === 'vir' ? r.nVir : n(p[0])]));
     $('tvCorpo').innerHTML = `<div class="tvH">${trio(r, 'chega')}${pilha(partes)}</div>${turnos('chega')}
       <div class="tvT"><h2>Veículos em descarga ou com remessas que não chegaram</h2>${ant ? `<span class="ant">+ <b>${nf(ant)}</b> do T3 anterior</span>` : ''}<small id="tvPag"></small></div><div class="tvV" id="tvV"></div>`;
     cartoesTv(l);
@@ -579,12 +609,12 @@
         await new Promise((r) => setTimeout(r, 50));
         const wb = new ExcelJS.Workbook(), usados = new Set(['Totais', 'Turnos', 'Veículos']);
         const abas = partes[p].map((v) => { const base = `${v.dir === 'chega' ? 'R' : 'E'} ${v.t.placa || v.t.id.slice(-8)} ${v.dir === 'chega' ? v.p.origem : v.destinos[0]}`.replace(/[\\/:*?\[\]']/g, ' ').slice(0, 27); let nome = base, k = 1; while (usados.has(nome)) nome = base + ' ' + ++k; usados.add(nome); return nome; });
-        folha(wb, 'Totais', [['Sentido', 16], ['Medida', 12], ['Planejado', 14], ['Recebido', 14], ['Em descarga', 14], ['Expedido e não chegou', 24], ['Sem deslacre (fora da conta)', 28], ['Lançado no JMS', 16], ['Falta lançar', 14], ['Lançado, mas chegou', 20]], ['chega', 'sai'].flatMap((d) => {
-          const s = E.somar(viagens(), d), n = d === 'chega' ? 'Recebimento' : 'Expedição';
-          return [[n, 'Remessas', s.carregado, s.recebido, s.aberto, s.falta, s.transito, s.registro, s.lancar, d === 'chega' ? s.chegouLanc : null], [n, 'Veículos', s.viagens, s.completos, s.emDescarga, s.comFalta, s.semVeic, null, s.porLancar, d === 'chega' ? s.comChegouLanc : null]];
+        folha(wb, 'Totais', [['Sentido', 16], ['Medida', 12], ['Planejado', 14], ['Recebido', 14], ['Em descarga', 14], ['Ainda por vir', 14], ['Expedido e não chegou', 24], ['Conferindo no JMS', 18], ['Lançado no JMS', 16], ['Falta lançar', 14], ['Lançado, mas chegou', 20], ['Finalizados no JMS', 20], ['Finalizados só no Feishu', 24]], ['chega', 'sai'].flatMap((d) => {
+          const s = soma(d), n = d === 'chega' ? 'Recebimento' : 'Expedição';
+          return [[n, 'Remessas', s.planejado, s.recebido, s.aberto, s.vir, s.nao, s.semVer, s.registro, s.lancar, d === 'chega' ? s.chegouLanc : null, null, null], [n, 'Veículos', s.veiculos, s.completos, s.emDescarga, s.nVir, s.comFalta, null, null, s.porLancar, d === 'chega' ? s.comChegouLanc : null, s.finJms, d === 'chega' ? s.finPlan : null]];
         }));
-        folha(wb, 'Turnos', [['Sentido', 16], ['Turno do deslacre', 20], ['Veículos', 12], ['Planejado', 14], ['Recebido', 14], ['Em descarga', 14], ['Expedido e não chegou', 24], ['Lançado no JMS', 16], ['Falta lançar', 14]],
-          ['chega', 'sai'].flatMap((d) => porTurno(d).map((g) => [d === 'chega' ? 'Recebimento' : 'Expedição', g.k, g.viagens, g.carregado, g.recebido, g.aberto, g.falta, g.registro, g.lancar])));
+        folha(wb, 'Turnos', [['Sentido', 16], ['Turno', 20], ['Veículos', 12], ['Planejado', 14], ['Recebido', 14], ['Em descarga', 14], ['Ainda por vir', 14], ['Expedido e não chegou', 24], ['Conferindo no JMS', 18], ['Lançado no JMS', 16], ['Falta lançar', 14]],
+          ['chega', 'sai'].flatMap((d) => porTurno(d).map((g) => [d === 'chega' ? 'Recebimento' : 'Expedição', g.k, g.viagens, g.carregado, g.recebido, g.aberto, g.vir, g.falta - g.semVer, g.semVer, g.registro, g.lancar])));
         folha(wb, 'Veículos', COLV, todos.map(linhaResumo));
         partes[p].forEach((v, i) => folha(wb, abas[i], COLS, v.ls.filter((x) => x.falta && x.g.deslacre).flatMap(remessas)));
         await salvar(`Expedido_nao_chegou_CGE_${quando}${partes.length > 1 ? '_parte' + (p + 1) : ''}.xlsx`, wb);

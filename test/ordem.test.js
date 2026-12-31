@@ -112,6 +112,15 @@ test('servidor: só abre com o sistema tendo token, e nenhum número de pacote, 
   assert.equal((await fetch(base + '/api/tv/ordem')).status, 200, 'quem não colou nada também vê'); const t = JSON.stringify(cheio.ordem); assert.doesNotMatch(t, /8880\d{6}|billCode|waybill|INVENTADO|000\.111/i); for (const c of ['tmsBranchLine/page', 'tmsVehicleLine/page']) assert.equal((await fetch(base + '/api/jms/' + c, { headers: { authToken: TOKEN } })).status, 404, 'o cadastro não sai pela consulta aberta');
   const r = await pedir(`?v=${cheio.versao}&o=${cheio.versaoOrdem}`); assert.equal(r.ordem, undefined, 'sem mudança não manda de novo'); assert.ok(falso.pedidos.filter((p) => p.caminho.startsWith('/transportation/')).every((p) => /\/(page|list|traceDetail)$/.test(p.caminho)), 'só leitura');
 });
+test('servidor: cargo sem a tela dos horários ideais não fecha o Início nem a Composição, e quem já os leu continua com eles', async () => {
+  const f = await subirTv(); f.estado.semPrazos = true; const s = criarServidor(Object.assign({ chaveTv: 'chave-de-teste-da-tv-1234' }, f.op)); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); const b = 'http://127.0.0.1:' + s.address().port;
+  try {
+    await fetch(b + '/api/tv/token', { method: 'POST', body: JSON.stringify({ token: TOKEN }) }); let r; for (let i = 0; i < 150; i++) { r = await (await fetch(b + '/api/tv/ordem')).json(); if (r.leitura.completa) break; await new Promise((ok) => setTimeout(ok, 60)); }
+    assert.equal(r.leitura.completa, true, JSON.stringify(r.leitura.passos.filter((p) => p.feito < p.de))); assert.match(r.fontes.prazos.erro, /não liberou esta consulta/); const p = r.leitura.passos.find((x) => /ideais/.test(x.n)); assert.deepEqual([p.feito, p.de], [2, 3]); assert.match(p.erro, /não liberou/, 'a tela diz o que faltou');
+    let g; for (let i = 0; i < 100; i++) { g = await (await fetch(b + '/api/tv/grupos')).json(); if (g.pronta) break; await new Promise((ok) => setTimeout(ok, 60)); } assert.equal(g.pronta, true); assert.deepEqual(g.ordem.prazos, []);
+    const ag = R.agoraBR(r.agora), o = O.calcular(R.juntar(r.dados, ag, null, true), r.ordem, ag, { mais: true }, []); assert.ok(o.patio.length >= 4); for (const x of [...o.patio, ...o.doca, ...o.caminho]) if (x.lida) assert.equal(x.grupos.reduce((n, y) => n + y.q, 0), x.total, x.v.id);
+  } finally { f.fechar(); s.closeAllConnections(); s.close(); }
+});
 test('servidor: linhas do cadastro inteiro, sem as desligadas, e as que passam pelo CGE', () => {
   const l = cheio.ordem.linhas, n = l.map((x) => x.nome); assert.deepEqual(cheio.ordem.falta, []); assert.ok(!n.includes('CGE-OFF-0100') && !n.includes('BRE-DCX-0100-1')); assert.equal(l.find((x) => x.nome === 'RAO-CGE-CHV-0300-1').passa, true); assert.deepEqual(l.find((x) => x.nome === 'CGE-CHV-0900-1').serve, ['MG CHV']); assert.equal(l.length, 11);
 });

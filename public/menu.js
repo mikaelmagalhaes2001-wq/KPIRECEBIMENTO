@@ -21,6 +21,7 @@
     ['/prazo-sc-hub/', 'Prazo SC-HUB', 'schub'],
     ['/saida-de-veiculos/', 'Saída de veículos', 'saidas'],
     ['/plano-de-docas/', 'Plano de docas', 'docas'],
+    ['/segmentos/', 'Segmentos', 'segmentos'],
     'Produção',
     ['/produtividade-um0sw3/', 'Produtividade', 'produtividade'],
     ['/piso/', 'Piso', 'piso'],

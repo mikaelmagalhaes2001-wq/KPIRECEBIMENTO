@@ -37,13 +37,15 @@ main{padding:var(--gap) 0}
 .trio>i{font-style:normal;font-size:20px;font-weight:700;color:var(--mut);width:34px;height:34px;border-radius:50%;background:var(--bg);display:flex;align-items:center;justify-content:center;justify-self:center}
 .qd{padding:4px 8px;text-align:center;min-width:0}
 .qd h3{margin:0;font-size:15.500px}.qd p{margin:1px 0 4px;color:var(--mut);font-size:12.5px}
-.qd>b{display:block;font-size:34px;line-height:1.08;font-variant-numeric:tabular-nums}.qd.rec>b{color:var(--ok)}.qd.nao>b{color:var(--bad)}.qd.abe>b{color:var(--abe)}
+.qd>b{display:block;font-size:34px;line-height:1.08;font-variant-numeric:tabular-nums}.qd.rec>b{color:var(--ok)}.qd.nao>b{color:var(--bad)}.qd.abe>b{color:var(--abe)}.qd.vir>b{color:#5B6670}
 .qd>span{color:var(--mut);font-weight:600}.qd>div{margin-top:6px;font-size:14px;color:var(--mut)}.qd strong{font-size:17px;color:var(--ink)}
 @media (min-width:901px){.trio{row-gap:0}.trio>.qd{display:grid;grid-template-rows:subgrid;grid-row:span 5;align-self:stretch}.trio>i{grid-row:span 5}}   /* os quatro alinhados, mesmo com título em duas linhas */
 .parcial{margin:0 0 10px;padding:8px 14px;border-radius:10px;background:#FFF4E5;color:#7A3E00;font-weight:700;text-align:center}
 .esp{color:var(--mut)}.turnos .esp{visibility:hidden}
 .leg em{font-style:normal;color:var(--mut)}
 #geral>.pc{margin-bottom:var(--gap)}
+.janela{margin:0 0 12px;text-align:center;font-size:16px}.janela span{display:block;color:var(--mut);font-size:13px;margin-top:1px}.qd>div small{display:block;margin-top:2px;font-size:.92em;line-height:1.3}
+body.tv .janela{margin:0 0 4px;font-size:clamp(14px,1.1vw,22px)}body.tv .janela span{display:inline;margin-left:10px;font-size:.85em}
 .fora{margin:10px 0 0;text-align:center;color:var(--mut)}.fora b{color:var(--ink)}
 .pl{font-size:14px}.q{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}.q small{font-weight:400}.q.rec{color:var(--ok)}.q.nao{color:var(--bad)}.q.abe{color:var(--abe)}.lcr{color:var(--bad)}.lcr.ok{color:var(--ok)}.q.lch{color:var(--mut)}.q.lch.tem{color:#A65200}
 /* quanto do que não chegou já foi lançado no JMS */
@@ -214,3 +216,8 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}button{touch-action:man
   .soma tfoot{position:sticky;bottom:0;background:#ECEEF1;border-top:2px solid #C9CED5}.soma tfoot td{position:static;background:none}
 }
 @media (max-width:359px){nav button{font-size:12.5px;font-weight:600;letter-spacing:-.03em}}
+
+/* com "Ainda por vir" são cinco quadros */
+@media (min-width:901px){.trio.cinco{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);gap:0 4px}.trio.cinco>i{width:28px;height:28px;font-size:17px}.trio.cinco .qd{padding:4px 2px}body.tv .trio.cinco .qd>b{font-size:clamp(34px,3.7vw,80px)}body.tv .trio.cinco>i{width:38px;height:38px;font-size:23px}}
+.pilha .vir,.leg .vir{background:#B9C2CB}.pilha .ver,.leg .ver{background:#D9A514}.tp{display:inline-block!important;margin-top:3px;padding:1px 7px;border-radius:6px;font-weight:700}.tp.a{background:#E6F4EA;color:#1B6B3A}.tp.t{background:#FCE8E8;color:#A3121B}.tp.s{background:#EEF1F4;color:#4A5560}
+table.vir td{text-align:left}table.vir td.n{text-align:right}table.vir td small{display:block;color:var(--mut)}

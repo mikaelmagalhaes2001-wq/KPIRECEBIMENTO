@@ -57,8 +57,8 @@ function talvezHoje(r, dia) {
 /** leitor com memória: o detalhe só é pedido de novo quando a linha da lista muda ou depois de 3 min (previsão e paradas do caminho) */
 function criarViagens(relogio = Date.now) {
   const detalhes = new Map(), naoAchadas = new Map(), nomes = new Map(), semNome = new Map();   // nomes: toda viagem vista na lista -> { n: nome, o: origem, d: dia no CGE, cge: para aqui }, para dizer de quem é um pacote de viagem que a TV não acompanha
-  /** abertas, feitas (terminadas há pouco) e fechadas (que não interessam mais) = Set com os IDs da planilha. Devolve Map id -> viagem, com "fora" nas que não estão na planilha */
-  async function ler(api, agora, abertas, fechadas, feitas = new Set()) {
+  /** abertas, feitas (terminadas há pouco) e fechadas (que não interessam mais) = Set com os IDs da planilha; canceladas = as que ela diz canceladas. Devolve Map id -> viagem, com "fora" nas que não estão na planilha */
+  async function ler(api, agora, abertas, fechadas, feitas = new Set(), canceladas = new Set()) {
     const hoje = agora.slice(0, 10), de = somaDia(hoje, -ANTES), ate = somaDia(hoje, DEPOIS), rs = new Map(), out = new Map(), ontem = soma(agora, -1440), dia = diaOp(agora);
     const p = await periodo((a, b) => api('tmsShipment/page', { current: 1, size: 1000, searchType: 'manage', pointNetworkCode: BASE, startDateTime: a + ' 00:00:00', endDateTime: b + ' 23:59:59' }), de, ate);
     const s = await periodo((a, b) => api('tmsBranchTrackingDetail/page', { current: 1, size: 1000, startDepartureTime: a + ' 00:00:00', endDepartureTime: b + ' 23:59:59', countryId: '1' }), somaDia(hoje, -4), ate);
@@ -73,7 +73,7 @@ function criarViagens(relogio = Date.now) {
     const alvo = [];
     for (const [id, r] of rs) {
       const st = Number(r.shipmentState), chegada = txt(r.actualArrivalTime) || txt(r.appArrivalTime) || txt(r.actualUnlockTime) || txt(r.unlockTime);
-      if (fechadas.has(id)) continue;
+      if (fechadas.has(id) || (canceladas.has(id) && st !== EM_VIAGEM && !chegada && !txt(r.actualDepartureTime))) continue;   // cancelada na planilha não conta, a não ser que o JMS diga que saiu ou que chegou: ele manda
       if (abertas.has(id) || feitas.has(id)) { alvo.push([id, r]); continue; }
       // fora da planilha: interessa quem está vindo, chegou nos últimos dias (pode ter terminado hoje) ou está planejado para hoje e ainda não saiu
       if (st === CANCELADA || String(r.startCode) === BASE || !(st === EM_VIAGEM || (chegada ? chegada.slice(0, 10) >= somaDia(hoje, -4) : !txt(r.actualDepartureTime) && talvezHoje(r, dia)))) continue;

@@ -26,7 +26,16 @@
   function ligar(w) {
     const cru = w.fetch.bind(w), daqui = (a) => { try { return typeof a === 'string' && new URL(a, w.location.href).origin === w.location.origin; } catch (_) { return false; } };
     /** toda pergunta ao servidor diz que vem de uma página com esta economia: aba aberta antes dela tem cota (servidor/antigas.js) */
-    const direto = (a, op = {}) => { if (!daqui(a)) return cru(a, op); const h = new w.Headers(op.headers || {}); h.set('x-rede', '1'); return cru(a, { ...op, headers: h }); };
+    const direto = (a, op = {}) => { if (!daqui(a)) return cru(a, op); const h = new w.Headers(op.headers || {}), C = w.ContaDia; h.set('x-rede', '1'); if (C) h.set('x-conta', C.k); return cru(a, { ...op, headers: h }).then((r) => { const c = C && r.headers.get('x-conta'); if (c) C.por(c); versao(r.headers.get('x-versao')); return r; }); };
+    /* PUBLICOU, RECARREGOU (pedido de 31/12/2026): toda resposta diz a versão do site que está no ar (x-versao), e a página sabe a dela (<meta name="versao">, posta pelo servidor). Mudou: a página se recarrega sozinha.
+       Espera só não atrapalhar: janela aberta, ou alguém escrevendo há menos de um minuto. Na troca de servidores os dois atendem por instantes: a mesma versão não recarrega duas vezes em 30 s */
+    let nova = '', relogio = 0, mexeu = 0; const minha = w.document && w.document.querySelector ? (w.document.querySelector('meta[name="versao"]') || {}).content || '' : '';
+    function versao(v) { if (!v || !minha) return; nova = v === minha ? '' : v; if (nova && !relogio) { relogio = w.setInterval(recarregar, 2e3); recarregar(); } }
+    function recarregar() {
+      if (!nova) { w.clearInterval(relogio); relogio = 0; return; } const d = w.document, a = d.activeElement, escreve = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value && !/^(checkbox|radio|button|date)$/.test(a.type); if (d.querySelector('dialog[open]') || Date.now() - mexeu < (escreve ? 60e3 : 3e3)) return;
+      try { const [v, em] = (w.sessionStorage.getItem('recarga') || '|0').split('|'); if (v === nova && Date.now() - em < 30e3) return; w.sessionStorage.setItem('recarga', nova + '|' + Date.now()); } catch (_) { /* aparelho que não guarda */ } w.clearInterval(relogio); relogio = 0; w.location.reload();
+    }
+    if (minha) for (const e of ['keydown', 'pointerdown']) w.document.addEventListener(e, () => { mexeu = Date.now(); }, true);
     const tenho = new Map(), ultima = new Map(), indo = new Map(), MIN = 1500, ESCONDIDA = 5 * 60e3, FORA = /^(v|o|desde|serie|total)$/; let calma = 1, sumiu = 0;
     const doc = w.document || { addEventListener() {}, removeEventListener() {}, hidden: false };   // no Worker da Produtividade não há documento
     doc.addEventListener('visibilitychange', () => { sumiu = doc.hidden ? Date.now() : 0; }); const naTv = /^\/tv-/.test(w.location.pathname);   // a TV fala mesmo atrás de outra janela

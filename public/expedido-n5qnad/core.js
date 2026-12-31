@@ -222,7 +222,10 @@
     return Object.assign({}, x, { leve: true, pernas: x.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => { const { onde, ondeN, lanc, ...r } = g; return Object.assign(r, { itens: g.itens.length, achou: (g.achou || []).length, leve: contar(g) }); }) })) });
   }
   /** do lado da página: as listas voltam com o tamanho certo e sem conteúdo, e todas as contas valem como estão */
-  const daLeve = (t) => Object.assign({}, t, { pernas: t.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => Object.assign({}, g, { itens: Array(g.itens), achou: Array(g.achou) })) })) });
+  function daLeve(t, vivo) {
+    const x = Object.assign({}, t, { pernas: t.pernas.map((p) => Object.assign({}, p, { grupos: p.grupos.map((g) => Object.assign({}, g, { itens: Array(g.itens), achou: Array(g.achou) })) })) }), n = Math.max(0, ((vivo || {})[t.id.toUpperCase()] || 0) - (t.q0 || 0)); if (!n || !t.q0) return x;
+    for (const p of x.pernas) if (p.dir === 'chega') for (const g of p.grupos) if (g.itens.length && g.deslacre && !situacao(x, p, g).fechado) g.itens = Array(Math.max(0, g.itens.length - n)); return x;   // ainda em descarga: o que já foi bipado depois desta leitura do veículo (t.q0 = bipes dele naquela hora; vivo = bipes agora) saiu do que falta, como na TV
+  }
   /** chave: ok | transito | concluido = descarga concluída com falta, a qualquer hora ; sem conclusão: prazo = em descarga | vencido = passou das 5 h ;
       só no que chega: alerta = passou de 4h30 sem conclusão | enc = ENC já lançado, marcado na tela.
       fechado = o que falta já conta como "expedido e não chegou" ; min = minutos desde o deslacre ;
@@ -270,16 +273,18 @@
       const x = contar(g), fechou = situacao(t, p, g, agora).fechado; c.achadas += (g.achou || []).length; c.chegouLanc += x.chegouLanc || 0; if (x.prim && (!c.prim || x.prim < c.prim)) c.prim = x.prim; if (x.ult > c.ult) c.ult = x.ult;
       if (fechou) { c.outra += x.outra; c.registro += x.registro; c.semVer += x.semVer; c.foraLancar += x.foraLancar || 0; } else c.lancAberto += x.registro;
     }
-    return { ...c, lancar: falta - c.registro, desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '', deslPlanilha: com.some((g) => g.deslPlanilha), semDesl: com.some((g) => g.semDesl) };
+    // finalizado = a operação encerrou a descarga em todos os destinos: 'jms' ou, quando só a planilha diz, 'planilha'. cedo = finalizada no PDA com os bipes ainda entrando: segue em descarga
+    const fins = com.map((g) => (p.dir === 'sai' ? { fim: g.fim || '' } : terminoDe(t, g, agora || agoraBR()))), finalizado = desl && fins.every((f) => f.fim || f.feito) ? (fins.some((f) => f.planilha) ? 'planilha' : 'jms') : '', fim = fins.map((f) => f.fim || f.cedo || '').sort().pop() || '';
+    return { ...c, finalizado, fim, cedo: fins.some((f) => f.cedo), lancar: falta - c.registro, desl, falta, aberto: pend - falta, pend, sem, carregado, recebido: carregado - pend, deslacre: com.map((g) => g.deslacre).sort()[0] || '', deslPlanilha: com.some((g) => g.deslPlanilha), semDesl: com.some((g) => g.semDesl) };
   }
 
   /** soma de um sentido. carregado, recebido, aberto e falta = só veículos deslacrados; semVeic e transito = ainda sem deslacre */
   function somar(viagens, dir, agora) {
-    const s = { viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0, vencido: 0, alerta: 0, prazo: 0, concluido: 0, enc: 0, transito: 0, semVeic: 0, completos: 0, emDescarga: 0, comFalta: 0, achadas: 0, outra: 0, registro: 0, semVer: 0, lancar: 0, foraLancar: 0, lancAberto: 0, chegouLanc: 0, porLancar: 0, comChegouLanc: 0, ult: '' };   // porLancar e comChegouLanc = quantos veículos
+    const s = { viagens: 0, carregado: 0, recebido: 0, aberto: 0, falta: 0, vencido: 0, alerta: 0, prazo: 0, concluido: 0, enc: 0, transito: 0, semVeic: 0, completos: 0, finJms: 0, finPlan: 0, cedo: 0, emDescarga: 0, comFalta: 0, achadas: 0, outra: 0, registro: 0, semVer: 0, lancar: 0, foraLancar: 0, lancAberto: 0, chegouLanc: 0, porLancar: 0, comChegouLanc: 0, ult: '' };   // porLancar e comChegouLanc = quantos veículos
     for (const t of viagens) for (const p of t.pernas) {
       if (p.dir !== dir) continue;
       const c = conta(t, p, agora);
-      if (!c.desl) s.semVeic++; else { s.viagens++; if (c.falta) s.comFalta++; else if (c.aberto) s.emDescarga++; else s.completos++; }
+      if (!c.desl) s.semVeic++; else { s.viagens++; if (c.falta) s.comFalta++; else if (c.aberto) s.emDescarga++; else s.completos++; if (c.finalizado === 'jms') s.finJms++; else if (c.finalizado) s.finPlan++; else if (c.cedo && c.aberto) s.cedo++; }
       for (const k of ['achadas', 'outra', 'registro', 'semVer', 'lancar', 'foraLancar', 'lancAberto', 'chegouLanc']) s[k] += c[k]; if (c.lancar) s.porLancar++; if (c.chegouLanc) s.comChegouLanc++; if (c.ult > s.ult) s.ult = c.ult;
       s.carregado += c.carregado; s.recebido += c.recebido; s.aberto += c.aberto; s.falta += c.falta;
       for (const g of p.grupos) { const k = situacao(t, p, g, agora).chave; if (k !== 'ok') s[k] += g.itens.length; }
@@ -287,27 +292,38 @@
     return s;
   }
 
-  /** UMA regra de "o que é do período" para todas as telas (abas, painel, TV e planilhas), pelo DESLACRE e pelo dia da operação (22:00 da véspera às 21:59).
-      Cada veículo × sentido cai em UM dia só (o do primeiro deslacre), então os dias somados dão o total do período.
+  /** O DIA DO VEÍCULO, neste sentido. No que chega é o mesmo da TV de Recebimento (regras.js: pertence), para nenhum módulo ter outra conta (31/12/2026: a TV previa 261 mil pacotes em 21 veículos e aqui eram 139 mil em 10, porque aqui valia o dia do deslacre):
+      descarregado conta no dia em que a descarga terminou; ainda aberto, conta hoje. t.diaTv = o dia que a própria TV deu, posto pelo servidor. Aberto há mais de um dia e fora da TV: fica no dia do deslacre, para o período antigo não perder o veículo.
+      No que sai, o dia do primeiro deslacre no destino. '' = ainda sem deslacre */
+  function diaDe(t, p, hoje, c = conta(t, p)) {
+    if (!c.desl) return ''; const d = diaOp(c.deslacre); if (p.dir === 'sai') return d; if (t.diaTv) return t.diaTv;
+    if (c.fim) { const f = diaOp(c.fim); return f > hoje ? hoje : f; } return !c.finalizado && d >= somaDia(hoje, -1) ? hoje : d;
+  }
+
+  /** o turno dele: no que chega, o mesmo da TV (quem terminou, no turno do fim); no que sai, o do deslacre no destino */
+  const turnoDe = (t, p, c) => (p.dir === 'sai' ? turno(c.deslacre) : t.turnoTv || turno(c.fim || c.deslacre));
+
+  /** UMA regra de "o que é do período" para todas as telas (abas, painel, TV e planilhas), pelo dia do veículo (diaDe) e da operação (22:00 da véspera às 21:59).
+      Cada veículo × sentido cai em UM dia só, então os dias somados dão o total do período.
       Sem deslacre: só aparece à parte, se há remessa pendente, o período alcança hoje e a chegada prevista (ou a saída) já é de hoje ou antes.
       Devolve a viagem só com os sentidos do período, ou null. */
   function recorte(t, de, ate, hoje) {
     const ps = t.pernas.filter((p) => {
-      const c = conta(t, p); if (c.desl) { const d = diaOp(c.deslacre); return d >= de && d <= ate; }
+      const c = conta(t, p); if (c.desl) { const d = diaDe(t, p, hoje, c); return d >= de && d <= ate; }
       return c.sem > 0 && ate >= hoje && diaOp(p.dir === 'chega' ? t.previsto || t.saida : t.saida) <= hoje;
     });
     return !ps.length ? null : ps.length === t.pernas.length ? t : Object.assign({}, t, { pernas: ps });
   }
 
   /** ordem de leitura, só com o que a lista de viagens já diz (deslacre do destino final) ou, no que chega, com o deslacre da planilha (v.deslPlan):
-      0 = chegada deslacrada no período ou hoje; 1 = passa pelo CGE (o deslacre daqui só aparece lendo); 2 = saída deslacrada no período; 3 = o resto (sem deslacre);
+      0 = chegada deslacrada no período ou hoje; na véspera dele também se lê (2), porque a descarga pode ter terminado já dentro do período; 1 = passa pelo CGE (o deslacre daqui só aparece lendo); 2 = saída deslacrada no período; 3 = o resto (sem deslacre);
       null = deslacrou fora do período e do dia: não muda nenhum número, não precisa ler */
   function prioridade(v, de, ate, hoje) {
     const r = v.r, d = deslacreDe(r), ontem = somaDia(hoje, -1), chega = String(r.endCode) === BASE, sai = String(r.startCode) === BASE;
     if (!d && chega && v.deslPlan) { const dia = diaOp(v.deslPlan); return (dia >= de && dia <= ate) || dia === hoje ? 0 : 3; }
     if (d) {
-      const dia = diaOp(d); if (dia < de && (sai || dia < ontem)) return null;
-      if (chega) return (dia >= de && dia <= ate) || dia === hoje ? 0 : dia >= ontem ? 2 : null;
+      const dia = diaOp(d), vespera = chega && dia === somaDia(de, -1); if (dia < de && !vespera && (sai || dia < ontem)) return null;
+      if (chega) return (dia >= de && dia <= ate) || dia === hoje ? 0 : dia >= ontem || vespera ? 2 : null;
     }
     return !chega && !sai ? 1 : d ? 2 : 3;
   }
@@ -327,7 +343,7 @@
     return horasSaida < 96 ? idade >= 15 : idade >= 240;
   }
 
-  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, daPlanilha, deslDaPlanilha, comPlanilha, paraConferir, apareceu, conferir, comConferencia, leve, daLeve, contar, lancadaEm, lancadasFora, situacao, linhas, conta, somar, recorte, prioridade, precisaReler };
+  const API = { VERSAO, BASE, PRAZO_MIN, AVISO_MIN, msBR, agoraBR, somaDia, diaOp, turno, TURNOS, norm, ehCGE, listar, ler, semExpurgo, daPlanilha, deslDaPlanilha, comPlanilha, paraConferir, apareceu, conferir, comConferencia, leve, daLeve, contar, lancadaEm, lancadasFora, situacao, linhas, conta, somar, diaDe, turnoDe, recorte, prioridade, precisaReler };
   if (typeof module === 'object' && module.exports) module.exports = API;
   root.ENC = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -30,8 +30,8 @@ li.ok::before{background:#2F9E44}li.ok span{color:#2B8A3E}li.vai::before{backgro
     q('ul').replaceChildren(...l.map((p) => { const li = document.createElement('li'), b = document.createElement('b'), v = document.createElement('span'); li.className = !falta(p) ? 'ok' : p.feito || p.vai ? 'vai' : ''; b.textContent = p.n; v.textContent = !falta(p) ? (p.de > 1 ? fmt(p.de) + ' lidos' : 'lido') : p.nota || (p.de > 1 ? `${fmt(p.feito)} de ${fmt(p.de)}` : 'lendo'); li.append(b, v); if (falta(p) && p.erro) { const e = document.createElement('small'); e.textContent = p.erro; li.append(e); } return li; }));
   }
   function relogio() { if (aberta) return; const x = Math.round((Date.now() - inicio) / 1000); q('.t').textContent = x < 5 ? '' : 'Lendo há ' + (x < 60 ? x + ' s' : Math.floor(x / 60) + ' min ' + String(x % 60).padStart(2, '0') + ' s') + '.'; }
-  /** abriu sem alguma fonte que só completa o JMS: diz qual e por quê */
-  function avisar() { const l = [...G.values()].flatMap((g) => g.l).filter((p) => falta(p) && p.erro), t = l.map((p) => `${p.n}: ${p.erro}`).join(' · '); if (t === visto) return; visto = t; q('.av').hidden = !t; q('.av span').textContent = t && 'Faltou ler: ' + t; }
+  /** abriu sem alguma fonte que só completa o JMS: diz qual e por quê. calado = só a página que usa a fonte diz (os horários ideais, na Composição) */
+  function avisar() { const l = [...G.values()].flatMap((g) => g.l).filter((p) => falta(p) && p.erro && !p.calado), t = l.map((p) => `${p.n}: ${p.erro}`).join(' · '); if (t === visto) return; visto = t; q('.av').hidden = !t; q('.av span').textContent = t && 'Faltou ler: ' + t; }
   const espera = (ks) => { for (const k of ks) if (!G.has(k)) G.set(k, { l: [], ok: false }); pintar(); };
   function por(k, l, ok) { G.set(k, { l: l || [], ok: !!ok }); if (!aberta && [...G.values()].every((g) => g.ok)) { aberta = true; motivo(''); voltar(''); root.dispatchEvent(new Event('carga:aberta')); } pintar(); if (aberta) avisar(); }
   function cobrir(k) { const g = G.get(k); if (g) g.ok = false; else G.set(k, { l: [], ok: false }); if (aberta) { aberta = false; inicio = Date.now(); maior = 0; } pintar(); }
