@@ -103,6 +103,15 @@ test('recebidos do dia: cada pacote uma vez, sem o que já estava no CGE (dia an
   br = '2026-12-26 22:10:00'; bipar('2026-12-26 21:55:00', N(9)); await rec.ler(null, viu); assert.equal(rec.ver().dias['2026-12-26'].total, 6, 'bipe que chegou atrasado ao JMS entra no dia dele'); assert.equal(rec.ver().dias['2026-12-27'].total, 0, 'às 22h começa outro dia');
 });
 
+test('finalizado cedo com a lista parada: os bipes dos blocos do dia dizem que a descarga continua', async () => {   // 31/12/2026: 18 mil pacotes que ainda entravam apareceram como "não chegou"
+  const { criarRecebidos } = require('../servidor/recebidos.js'), zlib = require('node:zlib'), hoje = '2026-12-26'; let br = hoje + ' 07:42:00';
+  const bipes = { ler: async (api, tipo, de) => { const m = Number(de.slice(14, 16)), n = de.startsWith(hoje + ' 07:') && m >= 10 && m <= 30 ? 5 : 0; return { total: n, gz: zlib.gzipSync(JSON.stringify({ b: Array.from({ length: n }, (_, i) => String(888000000000 + m * 10 + i)), s: Array.from({ length: n }, (_, i) => i * 60), v: Array(n).fill(0), t: ['A'] })) }; }, deOnde: async () => new Map() };
+  const rec = criarRecebidos(bipes, () => R.ms(br) + 3 * 3600e3); await rec.ler(null, () => 0);
+  assert.deepEqual(rec.depois(new Map([['A', hoje + ' 07:15:00']]), br).get('A'), [10, 5, hoje + ' 07:34:00'], 'depois do fim, 10; nos 15 min antes da leitura, 5');
+  assert.deepEqual(rec.depois(new Map([['A', '']]), br).get('A'), [0, 0, hoje + ' 07:34:00'], 'aberto: só a hora do último'); assert.equal(rec.depois(new Map([['B', hoje + ' 07:15:00']]), br).size, 0);
+  br = hoje + ' 07:55:00'; assert.equal(rec.depois(new Map([['A', hoje + ' 07:15:00']]), br).get('A')[1], 5, 'sem leitura nova, vale até a hora da última'); await rec.ler(null, () => 0); br = hoje + ' 08:20:00'; await rec.ler(null, () => 0); assert.equal(rec.depois(new Map([['A', hoje + ' 07:15:00']]), br).get('A')[1], 0, 'lido de novo e sem bipe: a descarga parou');
+});
+
 test('recebidos do dia: pacote bipado em dois caminhões é do primeiro, mesmo que o bloco de depois chegue antes do JMS', async () => {
   const { criarRecebidos } = require('../servidor/recebidos.js'), zlib = require('node:zlib'), hoje = '2026-12-26', seg = (h) => R.ms(h) / 1000, bl = { [hoje + ' 07:00:00']: ['A', 60], [hoje + ' 07:20:00']: ['B', 5] };
   const bipes = { ler: async (api, tipo, de) => { const l = bl[de]; if (l) await new Promise((ok) => setTimeout(ok, l[1])); return { total: l ? 1 : 0, gz: zlib.gzipSync(JSON.stringify({ b: l ? ['888000000001'] : [], s: l ? [30] : [], v: l ? [0] : [], t: l ? [l[0]] : [] })) }; }, deOnde: async () => new Map() };

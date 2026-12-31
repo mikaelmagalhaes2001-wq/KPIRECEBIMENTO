@@ -132,6 +132,7 @@
       + conta('Pátio hoje', [um(r.estava, '', 'já estavam aqui'), um(r.chegou, '+', 'chegaram hoje'), um(r.descarregou, '−', 'descarregados'), um(r.ficou, '=', 'no pátio agora')])
       + (tarde.length ? `<div class="vv um"><div class="vs at"><h3>Atrasadas de dias anteriores, que ainda não chegaram <b>${fmtN(tarde.length)}</b> <small>${fmtN(r.deAntes.q)} pacotes</small></h3><ul>${tarde.map((x) => `<li><b>${esc(x.o)}</b><b>${x.q ? fmtN(x.q) : 'nada para o CGE'}</b><small>${esc(x.id)}</small><small>era ${dm(x.plan)} ${x.plan.slice(11, 16)}</small><small></small><small>${eta.get(x.id) ? `Techis prevê ${dm(eta.get(x.id))} ${eta.get(x.id).slice(11, 16)}` : 'Techis sem previsão'}</small></li>`).join('')}</ul></div></div>` : '')
       + (aberto.length ? `<p class="lin"><span><b>${plural(aberto.length, 'viagem', 'viagens')}</b> no pátio ${aberto.length === 1 ? 'está' : 'estão'} sem o fim da descarga, no JMS e no controle de pátio: ${fmtN(soma(aberto, 'dc'))} de ${fmtN(soma(aberto, 'q'))} pacotes já bipados.</span></p>` : '')
+      + (mais.length ? `<p class="lin"><span>O plano tem a mais que a previsão do dia: ${esc(mais.join('; '))}.</span></p>` : '')
       + (K.fora ? `<p class="lin"><span>Fora da conta: ${esc(K.fora)}.</span></p>` : '')
       + pe({ em: K.em, erro: K.erro }, `pacotes das viagens de ${dm(h)}, ${Dia.frase(h)}, com a carga inteira de cada uma; o recebido pacote a pacote está na TV`));
   }

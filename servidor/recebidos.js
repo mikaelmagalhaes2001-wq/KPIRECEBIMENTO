@@ -77,7 +77,22 @@ function criarRecebidos(bipes, relogio = Date.now, listas = new Map(), primeira 
     const o = { total: 0, turnos: { T1: 0, T2: 0, T3: 0 }, v: {}, b: {}, n: [0, 0, 0] }, somas = new Map(d.soma), mexidas = new Set(); for (const { s, id } of novos.values()) { if (!mexidas.has(id)) { mexidas.add(id); somas.set(id, (somas.get(id) || [0, 0, 0, 0, 0, 0]).slice()); } somas.get(id)[TURNOS.indexOf(R.turno(hora(s * 1000)))]++; }
     for (const [k, s] of somas) { let q = 0; TURNOS.forEach((t, i) => { q += s[i] + s[i + 3]; o.turnos[t] += s[i] + s[i + 3]; }); if (!q) continue; o.total += q; if (!k) o.n = s.slice(3); else if (k.startsWith('b:')) o.b[k.slice(2)] = s.slice(3); else o.v[k] = s.slice(); } return o;
   }
+  /** o que os blocos do dia dizem de cada caminhão: Map id -> [bipes depois do fim, quantos deles nos 15 min antes da última leitura, hora do último]. fins = Map id -> fim no JMS ('' = aberto).
+      31/12/2026: com a leitura mais calma, a lista de um caminhão finalizado cedo ficava parada mais de 30 min, e a carga que ainda entrava virava "não chegou". Os blocos são os mais novos. A conta é refeita uma vez por minuto ou com bipe novo */
+  let tardios = { k: '', r: new Map() };
+  function depois(fins, agora) {
+    const a = ms(agora) / 1000, hoje = R.diaOp(agora), l = [dias.get(hoje)].filter(Boolean); if (l.length && a - l[0].ini / 1000 < 1800 && dias.has(R.somaDia(hoje, -1))) l.push(dias.get(R.somaDia(hoje, -1)));
+    const k = agora.slice(0, 16) + '|' + l.map((d) => d.p.size) + '|' + [...fins].join(); if (k === tardios.k) return tardios.r; const r = new Map(); let ate = a - 1800;
+    for (const d of l) for (const [t, g] of d.blocos) ate = Math.max(ate, Math.min(a, (t + BLOCO) / 1000, a - (relogio() - g.em) / 1000));
+    for (const d of l) {
+      const ini = d.ini / 1000, fim = d.vs.map((v) => (fins.has(v) ? (fins.get(v) ? ms(fins.get(v)) / 1000 : Infinity) : null)), n = d.vs.map(() => [0, 0, 0]);
+      for (const x of d.p.values()) { const v = x % VS; if (fim[v] === null) continue; const s = ini + Math.floor(x / VS), y = n[v]; if (s > y[2]) y[2] = s; if (s > fim[v]) { y[0]++; if (s > ate - 900) y[1]++; } }
+      d.vs.forEach((v, i) => { const y = n[i]; if (!y[2]) return; const z = r.get(v) || [0, 0, '']; r.set(v, [z[0] + y[0], z[1] + y[1], [z[2], hora(y[2] * 1000)].sort()[1]]); });
+    }
+    tardios = { k, r }; return r;
+  }
   return {
+    depois,
     /** uma volta: lê o que mudou e decide o que é novo. listas() = espera as listas de bipes dos caminhões, que só a decisão usa */
     async ler(api, viu, listas = async () => {}, avisar = () => {}, passaAqui = async () => new Set()) {
       const hoje = R.diaOp(R.agoraBR(relogio())), antes = R.somaDia(hoje, -1), d = abrir(hoje), o = abrir(antes); for (const k of dias.keys()) if (k !== hoje && k !== antes) dias.delete(k);
