@@ -27,9 +27,14 @@ test('em dezembro de 2026 a conta começou com o aviso de 5 GB já dado: até a 
   const m = mundo('2026-12-30T15:00:00'); assert.ok(Math.abs(m.g.calma() - 3) < 0.01); m.vai('2027-01-01T00:00:01'); assert.equal(m.g.calma(), 1); const l = mundo('2026-12-30T15:00:00', { ligada: false }); assert.equal(l.g.calma(), 1); assert.equal(l.g.levar({ headers: {} }), '');
 });
 test('conta o que sai de verdade: pedidos, fetch e respostas às páginas', async (T) => {
-  const g = criarGasto({ rede: () => null }), alvo = http.createServer((q, r) => { q.resume(); q.on('end', () => r.end('y'.repeat(5000))); }), srv = medir(g, http.createServer((q, r) => r.end('z'.repeat(300e3)))); for (const s of [alvo, srv]) await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); const por = () => g.ver().por, U = (s) => `http://127.0.0.1:${s.address().port}/`; T.after(() => { for (const s of [alvo, srv]) { s.closeAllConnections(); s.close(); } });
+  const g = criarGasto({ rede: () => null, margem: 1 }), alvo = http.createServer((q, r) => { q.resume(); q.on('end', () => r.end('y'.repeat(5000))); }), srv = medir(g, http.createServer((q, r) => r.end('z'.repeat(300e3)))); for (const s of [alvo, srv]) await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); const por = () => g.ver().por, U = (s) => `http://127.0.0.1:${s.address().port}/`; T.after(() => { for (const s of [alvo, srv]) { s.closeAllConnections(); s.close(); } });
   for (let i = 0; i < 40; i++) await pedir(U(alvo), { method: 'POST', body: 'a'.repeat(10e3) }); const x = por().outros; assert.ok(x > 0.42 && x < 0.55, 'pedidos: ' + x); await (await fetch(U(srv))).text(); await new Promise((ok) => setTimeout(ok, 30)); const y = por(); assert.ok(y.paginas >= 0.3 && y.paginas < 0.34, 'página: ' + y.paginas);
-  for (let i = 0; i < 40; i++) await (await fetch(U(alvo), { method: 'POST', body: 'a'.repeat(10e3) })).text(); const z = por().outros - x; assert.ok(z > 0.42 && z < 0.6, 'fetch: ' + z); 
+  for (let i = 0; i < 40; i++) await (await fetch(U(alvo), { method: 'POST', body: 'a'.repeat(10e3) })).text(); const z = por().outros - x; assert.ok(z > 0.42 && z < 0.6, 'fetch: ' + z);
+  // de quem é cada pedido, mesmo com vários ao mesmo tempo na mesma conexão
+  const vai = (nome, n) => g.dentro(nome, async () => { for (let i = 0; i < n; i++) await pedir(U(alvo), { method: 'POST', body: 'a'.repeat(10e3) }); }); await Promise.all([vai('tv', 20), vai('curva', 60), vai('tv', 20)]); const m = g.ver().modulos; assert.ok(Math.abs(m.curva / m.tv - 1.5) < 0.05, JSON.stringify(m)); assert.ok(m.paginas > 0.4);
+});
+test('até ser comparada com a cobrança do Render, a conta daqui entra com 35% a mais', () => {
+  const m = mundo('2027-01-02T00:00:00'); m.g.receber(['2027-01', 0, m.hora(), 'x']); m.g.pagina('telas', 100 * MB); m.g.pedido('gw.jtjms-br.com', 100 * MB, 0, false, 'tv'); const v = m.g.ver(); assert.ok(v.usado > 270 && v.usado < 290, String(v.usado)); assert.equal(v.modulos.tv, v.por.jms); assert.equal(v.margem, 1.35);
 });
 
 test('presença: sem ninguém com página aberta tudo é lido três vezes mais devagar; quem chega acorda a leitura; só com a TV aberta, o que ela não mostra espera', () => {

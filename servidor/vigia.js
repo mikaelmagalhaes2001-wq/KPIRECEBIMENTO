@@ -5,12 +5,12 @@
    Quanto cada volta levou fica em ver(), só com tempos: é assim que se sabe quanto a hospedagem aguenta. */
 const PASSO = 1000, DESCANSO = 3e3, FALHOU = 15e3;
 
-/** tarefas = [{ nome, cada: ms, volta(): Promise, pesada?, depoisDe?: nome ou nomes }]; op = { pode(): tem token?, calma?(tarefa): quantas vezes mais devagar (gasto.js, presenca.js), relogio?, passo?, descanso? (os dois últimos só nos testes) } */
+/** tarefas = [{ nome, cada: ms, volta(): Promise, pesada?, depoisDe?: nome ou nomes }]; op = { pode(): tem token?, calma?(tarefa): quantas vezes mais devagar (gasto.js, presenca.js), dentro?(nome, f): roda f marcando de quem é o gasto (gasto.js), relogio?, passo?, descanso? (os dois últimos só nos testes) } */
 function criarVigia(tarefas, op) {
-  const agora = op.relogio || Date.now, calma = op.calma || (() => 1), { passo = PASSO, descanso = DESCANSO } = op, T = tarefas.map((t) => Object.assign({ indo: null, inicio: 0, proxima: 0, voltas: 0, em: 0, durou: 0, ritmo: 0, falhas: 0, erro: '' }, t)), achar = (n) => T.find((t) => t.nome === n); let relogio = null;
+  const agora = op.relogio || Date.now, calma = op.calma || (() => 1), dentro = op.dentro || ((nome, f) => f()), { passo = PASSO, descanso = DESCANSO } = op, T = tarefas.map((t) => Object.assign({ indo: null, inicio: 0, proxima: 0, voltas: 0, em: 0, durou: 0, ritmo: 0, falhas: 0, erro: '' }, t)), achar = (n) => T.find((t) => t.nome === n); let relogio = null;
   function andar(t) {
     const ini = agora(); if (t.inicio) t.ritmo = ini - t.inicio; t.inicio = ini;
-    t.indo = Promise.resolve().then(t.volta).then((pronta) => { t.durou = agora() - ini; t.erro = ''; if (pronta === false) { t.proxima = agora() + descanso; return; } t.voltas++; t.em = agora(); t.proxima = Math.max(ini + t.cada * calma(t), agora() + descanso); },
+    t.indo = Promise.resolve().then(() => dentro(t.nome, () => t.volta())).then((pronta) => { t.durou = agora() - ini; t.erro = ''; if (pronta === false) { t.proxima = agora() + descanso; return; } t.voltas++; t.em = agora(); t.proxima = Math.max(ini + t.cada * calma(t), agora() + descanso); },
       (e) => { t.durou = agora() - ini; t.falhas++; t.erro = String((e && e.message) || e).slice(0, 120); t.proxima = agora() + FALHOU; }).finally(() => { t.indo = null; });
     return t.indo;
   }

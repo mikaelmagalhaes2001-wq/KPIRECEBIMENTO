@@ -4,7 +4,7 @@
    Bloco que ainda recebe bipes: pergunta só o total; se mudou, lê só o que é novo e confere a soma. Uma hora depois do fim (coletor sem rede envia mais tarde) ele não muda mais. */
 const zlib = require('node:zlib'), { BASE } = require('../public/analiserecebcore.js');
 const { criarChegou, quemMudou } = require('./chegou.js'), { lotePor } = require('./lote.js'), { empate } = require('./empate.js'), { parte, juntar } = require('./pedacos.js'), { solto, emPedacos } = require('./passagem.js'), VIRGULA = parte(','), NULO = parte('null');
-const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描', p: '问题件扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 45e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, ATRASO = 35e3, TARDE = 3 * 60e3, FUNDO = 120e3, JANELA = 26 * 3600e3, VIRADA = 3 * 3600e3, COMPLETA = 10 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 2.5 * 3600e3, RENOVA = 2 * 3600e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 1280, PASSAGEM = 10e3, MAX_FICHAS = 90e3;
+const LISTA = 'scanRecordQuery/listPage', TIPOS = { d: '卸车扫描', c: '装车扫描', e: '建包扫描', p: '问题件扫描' }, BLOCO = 600e3, PAGINA = 100, ALVO = 70, JUNTOS = 24, POUCOS = 3, LENTO = 250, VIVO = 45e3, VIVO_RESTO = 105e3, CALMO = 300e3, POR_VOLTA = 24, DIAS_ANTES = 2, FOLGA = 3 * 60e3, ATRASO = 35e3, TARDE = 3 * 60e3, FUNDO = 120e3, JANELA = 26 * 3600e3, VIRADA = 3 * 3600e3, COMPLETA = 10 * 60e3, FECHA = 75 * 60e3, MAX_PESO = 40 * 1024 * 1024, VEZES = 3, TAMANHOS = [100, 83, 97, 71, 89, 61, 99, 79, 53, 93, 87, 67, 95, 73, 91, 81], VAZIAS = 6, INSISTE = 50, VALE_LISTA = 3 * 60e3, POR_VEZ = 5, POR_BIPE = 16, VALE_FICHA = 2.5 * 3600e3, RENOVA = 2 * 3600e3, REFAZ = 20 * 60e3, FICHAS_VOLTA = 1280, PASSAGEM = 10e3, MAX_FICHAS = 90e3;
 const msBR = (s) => Date.parse(s.replace(' ', 'T') + 'Z'), hora = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' '), txt = (x) => String(x == null ? '' : x).trim(), up = (x) => txt(x).toUpperCase();
 
 /* FICHA de uma remessa, tirada do histórico inteiro (o JMS responde em português: o servidor pede lang PT). Bipe de pacote problemático não prova onde ela está: outra base registra
@@ -196,7 +196,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500, calma = () => 1)
   }
   /** os bipes de carregamento de cada pacote, em todas as bases: Map remessa -> [{ d: hora, b: base, v: viagem }] */
   async function carregamentos(api, ids) { const r = new Map(), o = new Map(), l = [], por = cabe[TIPOS.c](); for (let i = 0; i < ids.length; i += por) l.push(ids.slice(i, i + por)); await Promise.all(l.map((x) => trazer(api, x, r, TIPOS.c))); for (const [b, x] of r) o.set(b, x.map((y) => ({ d: txt(y.scanDate), b: txt(y.inputDept), v: up(y.transferCode) }))); return o; }
-  const conferir = criarChegou(relogio, nossos), enche = (t) => t + BLOCO + FOLGA > msBR(agoraBR()), fresco = (g, t) => g.final || relogio() - g.visto < (enche(t) ? VIVO : 1.2 * CALMO) * calma(), refaz = (g) => !g.exato && relogio() - (g.em || g.visto) > CALMO * Math.min(24, 2 ** Math.max(0, (g.tenta || 1) - 1));   // refaz: o JMS não entregou o bloco inteiro. Tenta de novo em 5, 10, 20 min… até 2 h
+  const conferir = criarChegou(relogio, nossos), enche = (t) => t + BLOCO + FOLGA > msBR(agoraBR()), fresco = (g, t, tipo) => g.final || relogio() - g.visto < (enche(t) ? (tipo === 'd' ? VIVO : VIVO_RESTO) : 1.2 * CALMO) * calma(), refaz = (g) => !g.exato && relogio() - (g.em || g.visto) > CALMO * Math.min(24, 2 ** Math.max(0, (g.tenta || 1) - 1));   // refaz: o JMS não entregou o bloco inteiro. Tenta de novo em 5, 10, 20 min… até 2 h
   /* os bipes daqui das últimas 26 horas já estão na memória: a remessa que a viagem mostra sem descarga é procurada neles antes de se perguntar ao JMS (30/12/2026: eram 80 MB de perguntas por dia, e quase todas achavam a remessa aqui).
      Cada bloco tem um índice de 4 bytes por bipe; só os que podem ter alguma das procuradas são abertos. lista = [[remessa, hora do carregamento na origem]] -> Map remessa -> hora do 1º bipe aqui depois dela; null = falta bloco */
   const respiro = () => new Promise((ok) => setImmediate(ok)), indice = (l) => Uint32Array.from(l, (x) => Number(x[0]) >>> 0);
@@ -221,7 +221,7 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500, calma = () => 1)
     /** o dia de agora, conferido pela soma (aoVivo): descarga, carregamento, ensacamento e pacote problemático. Entra na frente da fila */
     async agora(api, quais = ['d', 'c', 'e', 'p']) { const f = jaJa(api); await Promise.all(quais.map((tipo) => aoVivo(f, tipo))); return true; },
     /** o bloco guardado, se está conferido há pouco; senão null. Quem conta em cima dele compara a marca com a que já contou, sem perguntar nada ao JMS: ela muda a cada leitura do bloco */
-    emDia(tipo, de) { const g = blocos.get(tipo + de); return g && fresco(g, msBR(de)) ? (g.em || 0) + '|' + g.total : ''; },
+    emDia(tipo, de) { const g = blocos.get(tipo + de); return g && fresco(g, msBR(de), tipo) ? (g.em || 0) + '|' + g.total : ''; },
     diaPassado: (api, tipo, d0, vale) => diaPassado(semPressa(api), tipo, d0, vale),
     /** os dois dias operacionais anteriores, que o piso também usa: sem isto, cada aparelho novo esperava o JMS por eles (5 min em 28/12/2026; prontos, 0,1 s e 6 MB). Lidos uma vez, são conferidos pela soma do dia: ontem a cada 10 minutos, anteontem a cada 30 */
     async anteriores(api) {
@@ -254,14 +254,14 @@ function criarBipes(agoraBR, relogio = Date.now, espera = 1500, calma = () => 1)
         Bloco lido inteiro mais de 3 min depois de acabar sai da memória: o servidor o confere a cada 5 min, e o bipe chega ao JMS em até 2 min (7.166 bipes de 27/12/2026: o mais atrasado, 2,1 min).
         null = não está aqui ou ainda pode ter mudado: a página pede esse sozinho, e aí o JMS é perguntado */
     lote(pede) {
-      const serve = (g, t) => fresco(g, t) || (g.exato && !enche(t) && relogio() - g.visto < 2 * CALMO * calma());
-      const l = [parte('[')]; pede.forEach(([tipo, de, sabe], i) => { const g = blocos.get(tipo + de); if (i) l.push(VIRGULA); l.push(!g || !serve(g, msBR(de)) ? NULO : g.exato && g.total === sabe ? parte(JSON.stringify({ igual: true, total: g.total })) : g.p); });
+      const serve = (g, t, tipo) => fresco(g, t, tipo) || (g.exato && !enche(t) && relogio() - g.visto < 2 * CALMO * calma());
+      const l = [parte('[')]; pede.forEach(([tipo, de, sabe], i) => { const g = blocos.get(tipo + de); if (i) l.push(VIRGULA); l.push(!g || !serve(g, msBR(de), tipo) ? NULO : g.exato && g.total === sabe ? parte(JSON.stringify({ igual: true, total: g.total })) : g.p); });
       l.push(parte(']')); return juntar(l);
     },
     /** de = início do bloco; sabe = total que a página já tem (ou -1). Devolve { igual: true, total } ou { gz, total } */
     async ler(api, tipo, de, sabe = -1) {
       const k = tipo + de; let g = blocos.get(k);
-      if (!g || !fresco(g, msBR(de))) { if (!indo.has(k)) indo.set(k, buscar(msBR(de) + BLOCO + FOLGA > msBR(agoraBR()) ? jaJa(api) : api, tipo, de, k, sabe).finally(() => indo.delete(k))); g = await indo.get(k); if (g.igual && g.total !== sabe) return this.ler(api, tipo, de, sabe); }
+      if (!g || !fresco(g, msBR(de), tipo)) { if (!indo.has(k)) indo.set(k, buscar(msBR(de) + BLOCO + FOLGA > msBR(agoraBR()) ? jaJa(api) : api, tipo, de, k, sabe).finally(() => indo.delete(k))); g = await indo.get(k); if (g.igual && g.total !== sabe) return this.ler(api, tipo, de, sabe); }
       return g.igual || (g.exato && g.total === sabe) ? { igual: true, total: g.total } : g;
     }
   };
