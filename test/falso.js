@@ -101,6 +101,7 @@ async function subir(n = 60, passo = 5, comExpedicao = false, expurgo = null) {
       const horas = (de, ate) => Array.from({ length: 24 }, (_, h) => h).filter((h) => h >= de && h <= ate && h !== 3), dia = q.startTime.slice(0, 10), l = dia >= hoje ? [] : c === 'sdp_equipment_sorting_total' ? [Object.assign({ scanTime: dia, sortingTotal: horas(0, 23).reduce((n, h) => n + 1000 + 10 * h, 0) }, Object.fromEntries(horas(0, 23).map((h) => ['cnt' + h, 1000 + 10 * h])))] : [horas(Number(q.startTime.slice(11, 13)), Number(q.endTime.slice(11, 13)))].filter((x) => x.length).map((x) => ({ abnormalVotes: x.reduce((n, h) => n + h, 0), overLoopVotes: x.reduce((n, h) => n + (h >> 1), 0) }));
       return json({ code: 1, data: { records: l, total: l.length } });
     }
+    if (/^\/smartdevice\/(first|second)Code\/page$/.test(u.pathname)) { const c = await lerCorpo(req); if (req.headers.authtoken !== TOKEN) return json({ code: 401, msg: 'token inválido', data: null }); return json({ code: 1, data: { total: 1, pages: 1, records: [{ networkName: 'TESTE -MG', networkCode: c.networkCode, code: 'A100-00', expressCenterShortCode: 'MGX', createByName: 'NOME TESTE', updateByName: 'NOME TESTE' }] } }); }
     if (u.pathname.startsWith('/transportation/')) {
       if (req.headers.origin !== 'https://jmsbr.jtjms-br.com') return res.writeHead(403).end('<html>bloqueado</html>');
       if (req.headers.authtoken !== TOKEN) return json({ code: 135010037, msg: 'token inválido', data: null });

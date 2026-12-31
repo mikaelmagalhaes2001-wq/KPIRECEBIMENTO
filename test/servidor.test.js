@@ -150,3 +150,9 @@ test('Techis: desligada avisa, senha errada não é repetida', async () => {
   for (let i = 0; i < 3; i++) { const r = await pega(b + '/api/techis?ids=TESTE00001', TOKEN); assert.equal(r.status, 502); assert.match(r.j.erro, /recusou o usuário ou a senha/); } assert.equal(n() - antes, 1);
   assert.equal((await (await fetch(b + '/saude')).json()).techis, 'ligado');
 });
+
+test('cadastro de segmentos: só consulta, com token, e sem o nome de quem criou ou alterou', async () => {
+  const pede = (c, token, metodo = 'POST') => fetch(base + '/api/jms/' + c, { method: metodo, headers: { 'Content-Type': 'application/json', ...(token && { authToken: token }) }, body: metodo === 'POST' ? JSON.stringify({ current: 1, size: 1, networkCode: '777' }) : undefined });
+  for (const c of ['firstCode/page', 'secondCode/page']) { const r = await pede(c, TOKEN), t = await r.text(); assert.equal(r.status, 200); assert.doesNotMatch(t, /NOME TESTE|ByName/); assert.equal((await pede(c)).status, 401); assert.equal((await pede(c, TOKEN, 'GET')).status, 405); }
+  assert.equal(JSON.parse(await (await pede('secondCode/page', TOKEN)).text()).data.records[0].code, 'A100-00'); assert.ok([404, 405].includes((await pede('secondCode/add', TOKEN)).status)); assert.ok([404, 405].includes((await pede('firstCode/update', TOKEN)).status));
+});

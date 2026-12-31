@@ -29,6 +29,9 @@ const CONSULTAS = new Map(Object.entries({
   'tmsShipment/traceDetail': { url: '/transportation/tmsShipment/traceDetail', rota: 'monitoringSearch' },
   'scanRecordQuery/listPage': { url: '/operatingplatform/scanRecordQuery/listPage', rota: 'scanQueryConstantlyNew', corpo: true, prazo: 40,
     campos: ['billNo', 'scanDate', 'inputDate', 'dataSource', 'baGunId', 'transferCode', 'scanEmp', 'belongNo', 'dispatchNetworkName', 'upOrNextStation'] },
+  // cadastro de segmentos do JMS: telas Primeiro Segmento (dos centros) e Segundo Segmento (das bases). Sem os nomes de quem criou ou alterou
+  'firstCode/page': { url: '/smartdevice/firstCode/page', rota: 'oneSegmentCode', corpo: true, campos: ['expressOrgName', 'expressOrgCode', 'consolidationName', 'expressCenterShortCode', 'name', 'typeName', 'attributesName', 'destinationProvinceName', 'destinationCityName', 'updateTime'] },
+  'secondCode/page': { url: '/smartdevice/secondCode/page', rota: 'TwoSegmentCode', corpo: true, campos: ['networkName', 'networkCode', 'code', 'centerName', 'centerCode', 'provinceName', 'cityName', 'isEnable', 'updateTime'] },
   // carga e descarga de cada viagem, principal ("trackingDeatil" é assim mesmo no JMS) e secundária
   'tmsBranchTrackingDetail/page': { url: '/transportation/tmsBranchTrackingDetail/page', rota: 'brancTaskTrackSearch', corpo: true, prazo: 90,
     campos: ['shipmentNo', 'shipmentState', 'startCode', 'endCode', 'endName', 'actualUnlockTime', 'unlockTime', 'actualArrivalTime', 'appTrackArrivalTime', 'appArrivalTime', 'shipmentName', 'lineName', 'plateNumber', 'carrierName', 'actualDepartureTime', 'plannedDepartureTime', 'plannedArrivalTime'] },
