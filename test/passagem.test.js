@@ -40,3 +40,6 @@ for (const [nome, rota, falsoDe] of [['a TV, com o recebido do dia', 'estado?r=1
     const sem = (d) => JSON.parse(JSON.stringify(d, (k, v) => (['visto', 'em'].includes(k) ? undefined : v))); assert.deepEqual(sem(y.dados), sem(e.dados)); if (rota === 'ordem') assert.deepEqual(sem(y.ordem), sem(e.ordem)); else assert.ok(Object.values(y.dados.recebidos).some((d) => d.total > 100), 'o recebido do dia veio junto');
   } finally { for (const s of [A, B]) { s.close(); s.closeAllConnections(); } falso.fechar(); }
 });
+test('servidor anterior sem token (na volta de uma suspensão): as partes vêm vazias e nenhuma tarefa conta como lida', async () => {
+  const novo = (mais) => criarServidor({ jms: 'http://127.0.0.1:9', vigiar: true, secret: SEGREDO, ritmoVigia: { passo: 20, descanso: 0 }, ...mais }), A = novo(), B = novo({ passar: true }); try { const r = await B.passar(await noAr(A)), b = await noAr(B); assert.ok(r && r.partes.includes('tv')); const s = await (await fetch(b + '/saude')).json(); assert.equal(s.token, 'falta'); assert.deepEqual(Object.entries(s.tarefas).filter(([, t]) => t.voltas).map(([n]) => n), []); } finally { for (const x of [A, B]) { x.closeAllConnections(); x.close(); } }
+});
