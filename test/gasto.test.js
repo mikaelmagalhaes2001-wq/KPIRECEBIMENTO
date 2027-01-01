@@ -48,6 +48,20 @@ test('vigia: quem chega depois de um tempo sem ninguém não espera o ritmo lent
   V.olhar(); await passa(); await passa(); t += 40e3; V.olhar(); await passa(); assert.equal(n, 1, 'sozinho: 90 s'); k = 1; V.acordar(); await passa(); await passa(); assert.equal(n, 2); t += 29e3; V.acordar(); assert.equal(n, 2, 'dentro do ritmo normal não repete');
 });
 
+test('vigia: o ritmo melhorou sozinho (virou o mês), e a próxima volta não espera a hora marcada no ritmo lento', async () => {
+  const { criarVigia } = require('../servidor/vigia.js'); let t = 1e9, k = 60, n = 0; const V = criarVigia([{ nome: 'a', cada: 30e3, volta: async () => { n++; } }], { pode: () => true, relogio: () => t, calma: () => k, descanso: 1 }), passa = () => new Promise((ok) => setImmediate(ok));
+  V.olhar(); await passa(); await passa(); t += 300e3; V.olhar(); await passa(); assert.equal(n, 1, 'no ritmo lento, só em 30 min'); k = 1; V.olhar(); await passa(); await passa(); assert.equal(n, 2); t += 20e3; V.olhar(); assert.equal(n, 2, 'dentro do ritmo de agora não repete');
+});
+test('memória apertada: as pesadas andam uma de cada vez, a mais atrasada primeiro, e a TV não espera', async () => {
+  const { criarVigia } = require('../servidor/vigia.js'), { criarAperto } = require('../servidor/aperto.js'); let t = 1e9, aperto = true; const andou = [], soltar = {}, tarefa = (nome, mais) => ({ nome, cada: 10e3, volta: () => { andou.push(nome); return new Promise((ok) => { soltar[nome] = ok; }); }, ...mais }), passa = async () => { for (let i = 0; i < 4; i++) await new Promise((ok) => setImmediate(ok)); };
+  const V = criarVigia([tarefa('tv', { daTv: true }), tarefa('a'), tarefa('b'), tarefa('c')], { pode: () => true, relogio: () => t, apertado: () => aperto, descanso: 1 });
+  V.olhar(); await passa(); assert.deepEqual(andou, ['tv', 'a']); V.olhar(); await passa(); assert.deepEqual(andou, ['tv', 'a'], 'uma só além da TV'); t += 60e3; soltar.a(); await passa(); t += 60e3; V.olhar(); await passa(); assert.deepEqual(andou, ['tv', 'a', 'b'], 'a que já andou volta para o fim da fila');
+  aperto = false; V.olhar(); await passa(); assert.deepEqual(andou.slice(3).sort(), ['a', 'c'], 'sem aperto, todas juntas');
+  let m = { heapUsed: 150 * 1048576, rss: 300 * 1048576 }, h = 0; const A = criarAperto({ relogio: () => (h += 5e3), memoria: () => m }); A.limpou(); assert.equal(A.apertado(), false); m = { heapUsed: 260 * 1048576, rss: 400 * 1048576 }; assert.equal(A.apertado(), false, 'entre as limpezas o número inclui o que já não serve'); A.limpou(); assert.equal(A.apertado(), true); assert.equal(A.viva(), 260);
+  m = { heapUsed: 100 * 1048576, rss: 440 * 1048576 }; A.limpou(); assert.equal(A.apertado(), true, 'o total também conta'); m.rss = 300 * 1048576; assert.equal(A.apertado(), false);
+  assert.equal(criarAperto({ ligada: false, memoria: () => ({ heapUsed: 9e9, rss: 9e9 }) }).apertado(), false, 'fora da hospedagem não há limite');
+});
+
 test('aba aberta antes da atualização tem cota: passou dela, a resposta espera e manda recarregar; a página nova não tem', async () => {
   const { criarAntigas } = require('../servidor/antigas.js'); let t = Date.parse('2026-12-30T17:00:00Z'); const a = criarAntigas({ relogio: () => t, segura: 5 }), req = (url, mais = {}) => ({ url, headers: { 'x-forwarded-for': '10.0.0.1, 10.0.0.9', 'user-agent': 'X', ...mais } }), velha = req('/api/curva/cargas');
   assert.equal(await a.pode(velha), true); a.levou(velha, 4 * MB); assert.equal(await a.pode(velha), true); a.levou(velha, 3 * MB); assert.equal(await a.pode(velha), false); assert.equal(a.recusadas(), 1);

@@ -21,7 +21,7 @@ function criarTv(op, Falha) {
   async function comVaga(f) { if (livres) livres--; else await new Promise((ok) => espera.push(ok)); try { return await f(); } finally { const p = espera.shift(); if (p) p(); else livres++; } }
   /** lê a fonte se já passou a hora; uma leitura por vez */
   function manter(nome, ler) {
-    const f = fontes[nome], t = agoraMs(); if (f.lendo || t < (f.proxima || 0)) return;
+    const f = fontes[nome], t = agoraMs(); if (f.lendo || t < Math.min(f.proxima || 0, f.em && !f.erro ? f.em + A_CADA[nome] * (op.calma ? op.calma() : 1) : Infinity)) return;   // o ritmo melhorou desde a última leitura: vale o de agora (vigia.js)
     f.lendo = ler().then(() => { f.em = agoraMs(); f.erro = ''; f.falhou = 0; f.proxima = t + A_CADA[nome] * (op.calma ? op.calma() : 1); }, (e) => { f.erro = String((e && e.message) || e); f.falhou = (f.falhou || 0) + 1; f.proxima = agoraMs() + DESCANSO_FALHA; }).finally(() => { f.lendo = null; (DA_ORDEM.has(nome) ? montarOrdem : montar)(); });
   }
   /** a planilha não diz a que hora o caminhão foi lançado como finalizado: fica a hora em que o servidor viu a mudança (x.lanc). Na primeira leitura não há com o que comparar, e vale o TÉRMINO DESCARGA dela */
